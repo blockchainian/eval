@@ -1,0 +1,6 @@
+.DS_Store
+.scratchpad/
+node_modules/
+target/
+__pycache__/
+*.pyc
