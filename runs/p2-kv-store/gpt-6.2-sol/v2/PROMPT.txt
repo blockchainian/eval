@@ -1,0 +1,5 @@
+Coding style:
+- Separate distinct logical steps within functions with a blank line so code reads in clear visual paragraphs rather than dense blocks.
+- Organize tests hierarchically by component or behavior (grouped suites/classes/modules) rather than as a flat list.
+
+implement SPEC.md; spec is the only input; DO NOT use anything else as input
