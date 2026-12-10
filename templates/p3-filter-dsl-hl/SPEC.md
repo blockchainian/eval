@@ -22,7 +22,7 @@ Design the module layout, public API, AST/token representations, and exception h
      - **Evaluation errors**: include an error message for runtime type mismatches.
 2. **Lexical Rules**:
    - Every token records its token kind, text value, and 0-based start character offset in the source string.
-   - Always append a final end-of-input sentinel token with an empty text value and offset equal to `len(source)`.
+   - Always append a final end-of-input sentinel token with an empty text value and offset equal to the length of the input string.
    - Skip ASCII whitespace (`' '`, `'\t'`, `'\n'`, `'\r'`).
    - Identifiers match `[A-Za-z_][A-Za-z0-9_]*`.
    - Keywords are matched case-insensitively when scanning identifiers and are reserved (distinct from plain identifiers): `AND`, `OR`, `NOT`, `IN`, `CONTAINS`, `true`, `false`, `null`. Boolean literal tokens normalize their stored text to lowercase `"true"` or `"false"`, and `null` tokens store `"null"`.
@@ -32,18 +32,18 @@ Design the module layout, public API, AST/token representations, and exception h
    - Any other unexpected character raises a lexical error at its offset.
 3. **Grammar & Parsing**:
    - Operator precedence from highest to lowest: parentheses `( ... )`, unary `NOT` (right-recursive, allowing chained `NOT NOT`), `AND` (left-associative), `OR` (left-associative).
-   - Atomic predicates have the form `<field_path> <operator> <rhs>`, where `<field_path>` is a dot-separated sequence of non-keyword identifiers (e.g. `user.profile.age`).
+   - Atomic predicates consist of a dot-separated field path of non-keyword identifiers (for example `user.profile.age`), followed by a comparison operator, followed by a right-hand operand.
    - For `==`, `!=`, `<`, `<=`, `>`, `>=`, and `contains`, the right-hand side must be a single scalar literal (string, number, boolean, or `null`). Number literals without a decimal point parse as `int`; those with a decimal point parse as `float`.
    - For `in`, the right-hand side must be a bracketed list of zero or more comma-separated scalar literals (`[...]`). Empty lists `[]` are valid; trailing commas such as `[1,]` are parse errors.
    - Operator normalization in parsed AST nodes: lowercase `"in"` and `"contains"`, exact comparison symbols (`"=="`, `"!="`, `"<"`, `"<="`, `">"`, `">="`), and uppercase `"NOT"`, `"AND"`, `"OR"`.
-   - Any syntax error (empty/whitespace-only input, unexpected token, unclosed parenthesis or bracket, trailing tokens, missing right-hand side, or wrong right-hand side kind such as `x == [1]` or `x in 1`) raises a parse error carrying the offending token's 0-based offset (which is `len(source)` when the error occurs at end of input).
+   - Any syntax error (empty/whitespace-only input, unexpected token, unclosed parenthesis or bracket, trailing tokens, missing right-hand side, or wrong right-hand side kind such as `x == [1]` or `x in 1`) raises a parse error carrying the offending token's 0-based offset (which equals the input string length when the error occurs at end of input).
 4. **Field Resolution**:
    - Resolve dotted field paths step-by-step starting from the input `Mapping` record.
    - If at any step the current object is not a `Mapping` or does not contain the key, the field resolves to a missing state strictly distinct from a present `None` (`null`) value.
 5. **Strict Equality (`==` / `!=`)**:
    - Do **not** inherit Python's `True == 1` / `False == 0` quirk: booleans must never compare equal to `int` or `float` (`True == 1`, `False == 0`, and `True == 1.0` are all `False`), while numeric equality between `int` and `float` is preserved (`1 == 1.0` is `True`).
-   - If the field is missing: `field == <anything>` (including `null`) evaluates to `False`, and `field != <anything>` (including `null`) evaluates to `True`.
-   - If the field is present with value `None`: `field == null` is `True` and `field != null` is `False`.
+   - If the field is missing: comparing with `==` against any value (including `null`) evaluates to `False`, and comparing with `!=` against any value (including `null`) evaluates to `True`.
+   - If the field is present with value `None`: comparing with `== null` evaluates to `True`, and `!= null` evaluates to `False`.
 6. **Ordering Comparisons (`<`, `<=`, `>`, `>=`)**:
    - If the field is missing, evaluates to `False`.
    - Valid only when both values are numeric (`int` or `float`, explicitly excluding `bool`) or both values are `str`.

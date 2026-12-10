@@ -19,7 +19,7 @@ Design the module layout, public API, types, and error hierarchy yourself so the
 1. **Task Registration, Validation Timing & Error Hierarchy**:
    - Tasks are identified by string IDs, may declare zero or more dependency task IDs, may specify a retry policy (maximum retry count and optional retry delay in milliseconds), and provide a synchronous or asynchronous execution function.
    - Tasks may be registered in any order, including before their dependencies have been registered. Duplicate dependency IDs on a registered task must be deduplicated rather than treated as an error.
-   - All custom scheduler errors must inherit from a common base scheduler error class (which extends `Error`) and set `this.name` to their exact class name.
+   - All custom scheduler errors must inherit from a common base scheduler error class (extending standard `Error`) and set their error name to their exact class name.
    - Validation must distinguish four specific error types:
      - **Invalid configuration**: empty or whitespace-only task ID; invalid concurrency limit (must be `Infinity` or a positive integer `>= 1`); invalid failure mode; invalid retry policy (maximum retries must be a finite integer `>= 0`; retry delay, if provided, must be a finite number `>= 0`). The error must identify which configuration field failed.
      - **Duplicate task**: two tasks with the same ID. The error must expose the duplicate task ID.
@@ -32,7 +32,7 @@ Design the module layout, public API, types, and error hierarchy yourself so the
      - Starting a run always validates the graph first—even if a cancellation signal is already aborted—and rejects with the corresponding scheduler error without invoking any task.
 2. **Deterministic Topological Ordering**:
    - Provide standalone deterministic topological sorting that validates the graph first and returns all task IDs such that every dependency appears before its dependents.
-   - Tie-breaking must be deterministic: whenever multiple tasks have no remaining unsatisfied dependencies, always choose the lexicographically smallest ID using standard JavaScript string comparison (`a < b ? -1 : a > b ? 1 : 0`).
+   - Tie-breaking must be deterministic: whenever multiple tasks have no remaining unsatisfied dependencies, always choose the lexicographically smallest ID using standard JavaScript string comparison.
 3. **Empty Graph & Reusability**:
    - Running a scheduler with no registered tasks resolves immediately as succeeded with empty results and an empty completion order.
    - Each run executes with fresh runtime state and must not mutate the registered task definitions, so calling run multiple times on the same scheduler produces independent runs.
@@ -46,14 +46,14 @@ Design the module layout, public API, types, and error hierarchy yourself so the
 5. **Concurrency Limit & Deterministic Dispatch**:
    - Default concurrency is unbounded (`Infinity`). When a finite limit is set, at most that many tasks may be active simultaneously.
    - A task occupies its concurrency slot for the full duration of its execution—including any delay between retry attempts—until it reaches a terminal state.
-   - Whenever multiple tasks are ready to start and concurrency slots are available, dispatch them in lexicographical ID order (`a < b`).
+   - Whenever multiple tasks are ready to start and concurrency slots are available, dispatch them in standard lexicographical ID order.
 6. **Retries**:
    - Default retry policy is `0` retries and `0` ms delay; if a custom retry policy omits the delay, it defaults to `0` ms.
-   - Attempt numbering starts at `1`. A task with maximum retries `N` may be retried up to `N` times after the initial attempt (up to `N + 1` total invocations).
-   - If a task throws synchronously or returns a rejected promise, attempts remain within its retry limit (`attempt <= maxRetries`), and the run is not aborted:
+   - Attempt numbering starts at 1. A task may be retried up to its configured maximum retry count after the initial attempt (one initial attempt plus up to the configured retries).
+   - If a task throws synchronously or returns a rejected promise, retries remain, and the run is not aborted:
      - Emit a retry lifecycle event containing the task ID, the attempt number that failed, and the error.
      - Wait for the configured retry delay. If cancellation occurs during the wait, cancel the wait immediately and settle the task as cancelled without starting the next attempt.
-     - Start the next attempt (`attempt + 1`), emitting a start event.
+     - Start the next attempt with the attempt number incremented by 1, emitting a start event.
 7. **Failure Modes**:
    - **Fail-fast (default)**:
      - As soon as any task fails after exhausting retries, trigger internal cancellation so all in-flight tasks receive an aborted `AbortSignal`.

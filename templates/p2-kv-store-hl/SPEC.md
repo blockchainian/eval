@@ -17,8 +17,8 @@ Design the module layout, public API, types, traits, and error model yourself so
 1. **Data Model & Clock Injection**:
    - Store arbitrary byte values indexed by non-empty UTF-8 string keys, along with per-entry metadata consisting of a per-key version (`u64`) and an optional expiration timestamp in milliseconds (`u64`).
    - Abstract time through a thread-safe (`Send + Sync`) clock trait returning the current timestamp in milliseconds (`u64`), injected into the store rather than reading system time directly.
-   - Provide both a real system clock (Unix epoch milliseconds, defaulting/saturating to `0` if the system clock precedes the Unix epoch) and a controllable manual clock for deterministic tests supporting initialization, saturating advancement, and direct timestamp updates through shared references (`&self` interior mutability).
-   - Provide shared-reference (`&self`) access to the injected clock from the store.
+   - Provide both a real system clock (Unix epoch milliseconds, defaulting/saturating to 0 if the system clock precedes the Unix epoch) and a controllable manual clock for deterministic tests supporting initialization, saturating advancement, and direct timestamp updates through shared (non-exclusive) references.
+   - Provide read-only (shared-reference) access to the injected clock from the store.
 2. **Structured Errors**:
    - Represent all store errors with a structured error type implementing clear human-readable `Display` formatting and `std::error::Error` (as well as debug/equality/cloning support appropriate for idiomatic Rust errors and tests).
    - Distinct error cases must cover:
@@ -30,7 +30,7 @@ Design the module layout, public API, types, traits, and error model yourself so
 3. **Reads, Writes & Key Validation**:
    - An empty key (`""`) must be rejected with the empty-key error on point reads, writes, deletes, and conditional deletes.
    - Prefix scanning with an empty prefix (`""`) is valid and scans all currently live keys.
-   - Point reads are non-mutating (`&self`), return the full entry (key, byte value, version, optional expiration timestamp) when a live entry exists, and succeed with an absent result (rather than a key-not-found error) when the key is missing or expired.
+   - Point reads must not require mutable access to the store; they return the full entry (key, byte value, version, optional expiration timestamp) when a live entry exists, and succeed with an absent result (rather than a key-not-found error) when the key is missing or expired.
    - Successful writes return the written entry's metadata (assigned version and optional expiration timestamp).
    - Default write options perform an unconditional write with no TTL.
 4. **TTL & Expiration**:
@@ -40,7 +40,7 @@ Design the module layout, public API, types, traits, and error model yourself so
    - Expired entries must be invisible to reads, prefix scans, live counts, emptiness checks, deletes, conditional deletes, and conditional write checks—an expired key behaves identically to an absent key.
 5. **Per-Key Versioning**:
    - Creating a key when no live entry currently exists (including after deletion or expiration) assigns version `1`.
-   - Overwriting an existing live key increments its version by `1` (`previous_version + 1`).
+   - Overwriting an existing live key increments its version by 1.
 6. **Conditional Writes**:
    - Writes support optional TTL plus conditional preconditions: only-if-absent, only-if-present, and expected version.
    - Preconditions are evaluated against the currently visible live state (expired entries count as absent) in this exact validation order:
@@ -54,16 +54,16 @@ Design the module layout, public API, types, traits, and error model yourself so
    - Unconditional delete rejects an empty key, returns `true` if a live key existed and was removed, and returns `false` if the key was absent or already expired.
    - Conditional delete by expected version rejects an empty key, fails with a version-mismatch error if no live key exists (no actual version) or if the live version differs (actual live version), and otherwise removes the key and returns `true`.
 8. **Ordered Prefix Scans**:
-   - Non-mutating (`&self`) and infallible: return all currently live full entries whose keys start with the given prefix, ordered lexicographically by key (`String::cmp`).
-   - Support an optional result limit (a limit of `0` returns empty; a limit of `n` returns at most `n` entries).
+   - Must not require mutable access and cannot fail: return all currently live full entries whose keys start with the given prefix, ordered lexicographically by key.
+   - Support an optional result limit (a limit of 0 returns empty; any positive limit returns at most that many entries).
    - Must accurately reflect uncommitted writes and deletes from active transactions without duplicate entries.
 9. **Counting & Explicit Expiration Purging**:
-   - Live key count and emptiness check are non-mutating (`&self`) and reflect the currently visible view (including active transactions and excluding expired entries).
+   - Live key count and emptiness check must not require mutable access and reflect the currently visible view (including active transactions and excluding expired entries).
    - Explicit expired-entry purging:
-     - When no transaction is active (depth `0`), removes all expired entries from the base store and returns the number removed.
-     - When inside a transaction (depth `> 0`), removes expired entries stored in the innermost transaction layer and returns the number removed from that layer.
+     - When no transaction is active (depth 0), removes all expired entries from the base store and returns the number removed.
+     - When inside a transaction (depth greater than 0), removes expired entries stored in the innermost transaction layer and returns the number removed from that layer.
 10. **Arbitrarily Nested Transactions**:
-    - Support beginning a transaction (pushing a new layer), inspecting the current nesting depth (`&self`, `0` when none active), committing, and rolling back.
+    - Support beginning a transaction (pushing a new layer), inspecting the current nesting depth without mutable access (0 when none active), committing, and rolling back.
     - Committing when no transaction is active returns the no-active-transaction error; at depth `1` it merges writes and deletes into the base store; at depth `> 1` it merges the innermost layer into its parent transaction layer without modifying the base store yet.
     - Rolling back when no transaction is active returns the no-active-transaction error; otherwise it completely discards the innermost transaction layer, restoring visibility to the parent transaction or base store.
     - Reads, scans, counts, and conditional checks resolve each key from the innermost transaction outward to the base store; a delete in an inner layer shadows any entry in an outer layer or base store.
