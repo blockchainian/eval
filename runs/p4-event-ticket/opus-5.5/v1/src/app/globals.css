@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+:root {
+  --surface-canvas: #f3f5f7;
+  --surface-card: #f8f8fa;
+  --surface-elevated: #ffffff;
+  --surface-control: #eeedf1;
+  --surface-control-hover: #e6e5ea;
+  --surface-control-active: #dddce2;
+  --text-primary: #131517;
+  --text-secondary: #5c6168;
+  --text-tertiary: #878c94;
+  --border-subtle: rgba(19, 21, 23, 0.08);
+  --border-dashed: rgba(19, 21, 23, 0.14);
+  --accent-event: #d9132d;
+  --accent-countdown: #c85d17;
+  --accent-destructive: #c4162a;
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --color-canvas: var(--surface-canvas);
+  --color-card: var(--surface-card);
+  --color-elevated: var(--surface-elevated);
+  --color-control: var(--surface-control);
+  --color-control-hover: var(--surface-control-hover);
+  --color-control-active: var(--surface-control-active);
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-tertiary: var(--text-tertiary);
+  --color-hairline: var(--border-subtle);
+  --color-event: var(--accent-event);
+  --color-countdown: var(--accent-countdown);
+  --color-destructive: var(--accent-destructive);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
