@@ -1,0 +1,155 @@
+.dialog-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.dialog-heading > div {
+  min-width: 0;
+}
+
+.dialog-heading > button {
+  margin: -5px -6px 0 0;
+}
+
+.dialog-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.dialog-form > label {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.dialog-form input:not([type="radio"], [type="hidden"]),
+.dialog-form textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1px solid #8b9098;
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  font-size: 16px;
+}
+
+.dialog-form textarea {
+  resize: vertical;
+}
+
+.dialog-form > [type="submit"] {
+  margin-top: 4px;
+}
+
+.form-error,
+.form-success {
+  padding: 9px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.form-error {
+  background: #fceef0;
+  color: #962a3a;
+}
+
+.form-success {
+  background: #e9f4ed;
+  color: #255f43;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dialog-actions button {
+  padding-inline: 12px;
+}
+
+.reminder-options {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.reminder-options label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding-inline: 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: #29313b;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.reminder-options label:has(:checked) {
+  border-color: #8b9098;
+  background: var(--surface-canvas);
+}
+
+.reminder-options input {
+  width: 16px;
+  height: 16px;
+  accent-color: #252a31;
+}
+
+.ticket-pass {
+  margin-top: 14px;
+  padding: 15px;
+  border: 1px dashed rgba(19, 21, 23, 0.14);
+  border-radius: 13px;
+  background: #fbfbfc;
+}
+
+.ticket-qr {
+  display: grid;
+  place-items: center;
+  max-width: 240px;
+  margin-inline: auto;
+  padding: 19px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.ticket-qr img {
+  width: 100%;
+  max-width: 200px;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.ticket-event-title {
+  margin: 12px 0 14px;
+  font-size: 15px;
+  font-weight: 650;
+  text-align: center;
+}
+
+.ticket-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(19, 21, 23, 0.17);
+}
+
+.ticket-meta dt {
+  margin-bottom: 2px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.ticket-meta dd {
+  font-size: 13px;
+  font-weight: 600;
+}
