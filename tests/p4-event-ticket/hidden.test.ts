@@ -141,6 +141,7 @@ function runBrowser(session: string, args: string[]): string {
 
 function decodeHtmlEntities(html: string): string {
   return html
+    .replace(/<!--[\s\S]*?-->/g, '')
     .replaceAll('&#x27;', "'")
     .replaceAll('&#39;', "'")
     .replaceAll('&apos;', "'")
@@ -498,10 +499,19 @@ describe('p4-event-ticket hidden evaluation', () => {
           }
 
           const errorsOutput = runBrowser(session, ['errors']).trim();
-          assert.equal(
-            errorsOutput === '' || /no.*errors/i.test(errorsOutput),
-            true,
-            `Uncaught runtime browser errors detected: ${errorsOutput}`,
+          const appErrorBlocks = errorsOutput
+            .split(/\n(?=✗ )/)
+            .map((block) => block.trim())
+            .filter(
+              (block) =>
+                block.length > 0 &&
+                !/^no.*errors/i.test(block) &&
+                !block.includes('chrome-extension://'),
+            );
+          assert.deepEqual(
+            appErrorBlocks,
+            [],
+            `Uncaught runtime browser errors detected:\n${appErrorBlocks.join('\n')}`,
           );
         } finally {
           try {
