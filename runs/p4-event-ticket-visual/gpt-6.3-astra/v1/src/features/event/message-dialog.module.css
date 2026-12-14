@@ -1,0 +1,46 @@
+.panel {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  background: #f8f9fa;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 18px;
+  color: #454a50;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.form :is(input, textarea) {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #84878b;
+  border-radius: 10px;
+  background: white;
+  color: #10161b;
+  font-size: 16px;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.form [role='alert'] {
+  color: #ab1730;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.form :focus-visible {
+  outline: 2px solid #303942;
+  outline-offset: 2px;
+}
