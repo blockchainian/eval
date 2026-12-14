@@ -142,6 +142,7 @@ function runBrowser(session: string, args: string[]): string {
 function decodeHtmlEntities(html: string): string {
   return html
     .replace(/<!--[\s\S]*?-->/g, '')
+    .replaceAll('\u2019', "'")
     .replaceAll('&#x27;', "'")
     .replaceAll('&#39;', "'")
     .replaceAll('&apos;', "'")
