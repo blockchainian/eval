@@ -1,0 +1,118 @@
+.registration {
+  margin-top: 28px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 21px;
+  overflow: hidden;
+  container-type: inline-size;
+  color: var(--text-secondary);
+}
+
+.card-body { padding: 23px 24px 20px; }
+.confirmed {
+  position: absolute;
+  right: -3px;
+  bottom: -1px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: white;
+  background: #198456;
+  border: 2px solid var(--surface-card);
+  width: 21px;
+  height: 21px;
+}
+
+.countdown {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 20px;
+  padding: 6px 11px;
+  background: #f9eee2;
+  color: #745030;
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.countdown svg { margin-right: 2px; }
+.countdown b { color: color-mix(in srgb, var(--accent-countdown) 80%, black); font-weight: 700; }
+.registration h2 {
+  font-size: 27px;
+  line-height: 1.2;
+  letter-spacing: -.04em;
+  font-weight: 680;
+  color: var(--text-primary);
+  margin: 15px 0 6px;
+}
+
+.confirmation { overflow-wrap: anywhere; }
+.confirmation strong { font-weight: 540; color: #35393f; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 21px 0 15px; }
+.control {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 550;
+  height: 39px;
+  padding: 0 14px;
+  color: #25282c;
+  background: #e9eaee;
+  border-radius: 10px;
+  letter-spacing: -.015em;
+}
+
+.control:not(.justify-between) { justify-content: center; }
+.control.icon { padding: 0; width: 39px; }
+.control.invite { margin-left: auto; }
+.control:hover:not(:disabled) { background: #dfe1e6; }
+.control.primary { background: #1d1e21; color: white; }
+.control.primary:hover { background: #36383d; }
+.control.destructive { background: #b7202e; color: white; }
+.control.destructive:hover:not(:disabled) { background: #991421; }
+.control:active:not(:disabled), .ready:active, .subscribe:active { opacity: .75; }
+.cancellation { font-size: 13px; }
+.cancel-link { text-decoration: underline; text-underline-offset: 2px; }
+.cancel-link:hover { color: #17191b; }
+
+.ready {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 14px;
+  border-top: 1px solid var(--border-subtle);
+  padding: 17px 24px;
+  width: 100%;
+  font-size: 13px;
+  background: #13151702;
+}
+
+.ready strong { display: block; font-size: 15px; color: var(--text-primary); margin-bottom: 2px; }
+.ready:hover { background: #edeef1; }
+.ready:focus-visible { outline-offset: -4px; }
+
+.close { position: absolute; top: 10px; right: 10px; color: #5c6168; }
+[data-slot="dialog-content"] { max-height: 92dvh; overflow-y: auto; }
+[data-slot="dialog-content"] .control { min-height: 44px; }
+.pass { width: min(384px, 92vw); padding: 40px 24px 24px; border-radius: 24px; }
+.qr-frame {
+  padding: 14px;
+  width: min(244px, 100%, 52dvh);
+  margin: 0 auto 20px;
+  border: 1px dashed rgba(19, 21, 23, .14);
+  border-radius: 18px;
+}
+
+.qr-frame img { image-rendering: pixelated; width: 100%; height: auto; }
+.pass dl { border-top: 1px dashed #13151726; margin-top: 22px; padding-top: 20px; }
+.pass dt { font-size: 13px; color: var(--text-secondary); }
+.pass dd { font-weight: 550; margin-top: 3px; }
+
+@container (max-width: 490px) {
+  .card-body { padding: 19px 18px 16px; }
+  .ready { padding: 16px 18px; }
+  .actions .primary { flex: 1; padding: 0 8px; }
+  .control.invite { width: 100%; }
+}
+
