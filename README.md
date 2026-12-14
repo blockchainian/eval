@@ -14,9 +14,6 @@
 | `p3-filter-dsl-hl` | v1 | GPT-6.3-Astra | medium | **2m 43s** | **343** | 0/0/2 (2) | 5/3 (8) |
 | `p3-filter-dsl-hl` | v3 | Gemini-4-neon | medium | 4m 48s | 712 | 0/1/2 (3) | 0/4 (4) |
 | `p3-filter-dsl-hl` | v2 | Opus 5.5 | high | 5m 14s | 596 | 0/1/2 (3) | 0/4 (4) |
-| `p4-event-ticket` | v1 | Gemini-4-neon | medium | 6m 40s | 3,023 | N/A | N/A |
-| `p4-event-ticket` | v1 | GPT-6.2-Sol | medium | 7m 57s | 1,592 | N/A | N/A |
-| `p4-event-ticket` | v1 | Opus 5.5 | high | >15m | 2,524 | N/A | N/A |
 | `p4-event-ticket` | v2 | GPT-6.2-Astra | low | **3m 16s** | **1,304** | N/A | N/A |
 | `p4-event-ticket` | v2 | GPT-6.3-Astra | medium | 5m 6s | 1,413 | N/A | N/A |
 | `p4-event-ticket` | v2 | **Gemini-4-neon** | **medium** | 6m 4s | 2,673 | N/A | N/A |
