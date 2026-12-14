@@ -4,7 +4,7 @@
 
 | Version | Model | Effort | Time | LoC | Fable (H/M/L) | Sol (P1/P2) |
 | --- | --- | --- | ---: | ---: | --- | --- |
-| v3 | **GPT-6.2-Sol** | **medium** | 5m 45s | 537 | 0/0/2 | 2/2 |
+| v3 | **GPT-6.2-Sol** | **medium** | 5m 45s | 537 | **0/0/2** | **2/2** |
 | v1 | GPT-6.3-Astra | medium | **4m 36s** | **519** | 0/1/3 | 10/3 |
 | v3 | Gemini-4-neon | medium | 6m 26s | 1,200 | 1/1/2 | 2/6 |
 | v2 | Opus 5.5 | high | 6m 37s | 700 | 1/1/3 | 3/7 |
@@ -22,7 +22,7 @@
 
 | Version | Model | Effort | Time | LoC | Fable (H/M/L) | Sol (P1/P2) |
 | --- | --- | --- | ---: | ---: | --- | --- |
-| v3 | **GPT-6.2-Sol** | **medium** | 3m 17s | 425 | | 0/3 |
+| v3 | **GPT-6.2-Sol** | **medium** | 3m 17s | 425 | | **0/3** |
 | v1 | GPT-6.3-Astra | medium | **2m 43s** | **343** | 0/0/2 | 5/3 |
 | v3 | Gemini-4-neon | medium | 4m 48s | 712 | 0/1/2 | 0/4 |
 | v2 | Opus 5.5 | high | 5m 14s | 596 | 0/1/2 | 0/4 |
