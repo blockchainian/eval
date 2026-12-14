@@ -31,17 +31,19 @@
 
 | Version | Model | Effort | Time | LoC | Fable (H/M/L) | Sol (P1/P2) |
 | --- | --- | --- | ---: | ---: | --- | --- |
-| v2 | GPT-6.2-Astra | low | **3m 16s** | **1,304** | N/A | N/A |
-| v2 | GPT-6.3-Astra | medium | 5m 6s | 1,413 | N/A | N/A |
-| v2 | **Gemini-4-neon** | **medium** | 6m 4s | 2,673 | N/A | N/A |
-| v2 | GPT-6.2-Sol | medium | 7m 13s | 1,943 | N/A | N/A |
-| v2 | Opus 5.5 | high | 8m 46s | 1,843 | N/A | N/A |
+| v2 | GPT-6.2-Astra | low | **3m 16s** | **1,304** | 0/7/4 | 0/12 |
+| v2 | GPT-6.3-Astra | medium | 5m 6s | 1,413 | 0/6/4 | 0/9 |
+| v2 | Gemini-4-neon<sup>1</sup> | medium | 6m 4s | 2,673 | 0/5/8 | 0/14 |
+| v2 | **GPT-6.2-Sol** | **medium** | 7m 13s | 1,943 | 0/**4/3** | 0/**6** |
+| v2 | Opus 5.5 | high | 8m 46s | 1,843 | 0/6/4 | 0/11 |
 
 ## `p4-event-ticket-visual`
 
 | Version | Model | Effort | Time | LoC | Fable (H/M/L) | Sol (P1/P2) |
 | --- | --- | --- | ---: | ---: | --- | --- |
-| v1 | GPT-6.3-Astra | medium | **6m 56s** | **1,343** | N/A | N/A |
-| v1 | Gemini-4-neon | medium | 10m 57s | 2,557 | N/A | N/A |
-| v1 | GPT-6.2-Sol | medium | ~12m | 1,492 | N/A | N/A |
-| v1 | **Opus 5.5** | **high** | 16m 22s | 1,907 | N/A | N/A |
+| v1 | GPT-6.3-Astra | medium | **6m 56s** | **1,343** | 0/1/5 | 0/9 |
+| v1 | Gemini-4-neon | medium | 10m 57s | 2,557 | 0/0/9 | 0/15 |
+| v1 | **GPT-6.2-Sol** | **medium** | ~12m | 1,492 | 0/**1/4** | 0/**8** |
+| v1 | Opus 5.5<sup>1</sup> | high | 16m 22s | 1,907 | 0/**1/4** | 0/11 |
+
+<sup>1</sup> Best UX/visual pick.
