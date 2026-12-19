@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+:root {
+  --surface-canvas: #f3f5f7;
+  --surface-card: #f8f8fa;
+  --surface-elevated: #ffffff;
+  --surface-control: #eeedf1;
+  --text-primary: #131517;
+  --text-secondary: #5c6168;
+  --text-tertiary: #878c94;
+  --border-subtle: rgba(19, 21, 23, 0.08);
+  --accent-event: #d9132d;
+  --accent-countdown: #a5490b;
+}
+
+body {
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+@layer base {
+  button:enabled, a {
+    cursor: pointer;
+    transition: background-color 150ms, color 150ms;
+  }
+
+  :focus-visible {
+    outline: 2px solid #235dba;
+    outline-offset: 3px;
+  }
+
+  @media (width < 768px) {
+    button, a {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

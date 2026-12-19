@@ -1,0 +1,18 @@
+Verification: `npm run typecheck` passed; `npm test` passed all 34 tests across 15 suites, with zero failures or skips. Valid class-based task definitions are rejected, synchronous completion ordering can be reversed, and active retry-delay cancellation lacks effective test coverage. COUNTS: H=2 M=1 L=2
+
+Full review comments:
+
+- [P1] Preserve prototype methods when snapshotting task definitions — /tmp/eval-all-reviews/ws/p1-dag-scheduler-hl/gemini-4-neon/astra/src/scheduler.ts:20-20
+  Object spread copies only enumerable own properties. A class instance with an `id` field and a `run()` method satisfies `TaskDefinition` and passes `validateGraph`, but constructing a `DagScheduler` drops its prototype method, causing `run()` to reject with `InvalidConfigError('task.run')`. Snapshot the declared interface properties explicitly so valid task definitions remain executable. The same issue affects inherited configuration getters in `snapshotOptions` at line 50.
+
+- [P1] Preserve completion order for synchronous successes and failures — /tmp/eval-all-reviews/ws/p1-dag-scheduler-hl/gemini-4-neon/astra/src/executor.ts:321-329
+  With two independent synchronous tasks where `a` returns a value and `b` throws, the unconditional `await` defers recording `a`'s success, whereas `b`'s exception is handled immediately. Consequently, both completion notifications and `completionOrder` report `['b', 'a']` even though `a` finished before `b` was invoked. This violates the chronological completion requirement in SPEC.md:38. Handle synchronous returns and throws consistently while retaining asynchronous settlement for promises.
+
+- [P2] Exercise cancellation after the retry timer has started — /tmp/eval-all-reviews/ws/p1-dag-scheduler-hl/gemini-4-neon/astra/tests/retries-and-modes.test.ts:244-248
+  The retry-delay cancellation test aborts synchronously inside the retry subscriber. The executor therefore returns at `src/executor.ts:359` before calling `waitForRetryDelay` at line 369. The test would still pass if cancellation of an active retry timer were completely broken, leaving the explicit testing requirement in SPEC.md:75 uncovered. Schedule the abort after the retry notification returns and retain the prompt-completion and invocation-count assertions.
+
+- [P3] Isolate lifecycle listener exceptions from task execution — /tmp/eval-all-reviews/ws/p1-dag-scheduler-hl/gemini-4-neon/astra/src/scheduler.ts:102-108
+  A synchronous subscriber exception propagates directly into the executor. If a completion listener throws after a successful invocation, `runTask` catches it as a task failure and can retry already-successful work; if a start listener throws, the discarded `runTask` promise rejects without recording an outcome, leaving the run pending. Although SPEC.md does not define subscriber-error handling, establish an explicit listener-error boundary so notification failures cannot corrupt task state.
+
+- [P3] Consolidate duplicated ordering and test helpers — /tmp/eval-all-reviews/ws/p1-dag-scheduler-hl/gemini-4-neon/astra/src/executor.ts:23-30
+  The binary-search insertion logic here is repeated with the opposite comparison in `src/graph.ts:231–247`, and the entire deferred-promise and abort-wait helper block is duplicated in `tests/retries-and-modes.test.ts:10–42` and `tests/cancellation-and-lifecycle.test.ts:10–42`. Share the ordering implementation and test utilities so their behavior does not need to be maintained independently.
