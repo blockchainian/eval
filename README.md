@@ -2,7 +2,7 @@
 
 ## `p1-dag-scheduler-hl`
 
-| Model | Effort | Time | Source | Tests | Issues (H/M/L) | Issues / KLOC |
+| Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
 | GPT-6.3-Astra | medium | 3m 22s | 457 | 514 | [0/2/2](reviews/reports/p1-dag-scheduler-hl/gpt-6.3-astra/v1) | 8.8 |
 | GPT-6.2-Sol<sup>★</sup> | medium | 5m 15s | 470 | 575 | [0/1/3](reviews/reports/p1-dag-scheduler-hl/gpt-6.2-sol/v1) | 8.5 |
@@ -11,7 +11,7 @@
 
 ## `p2-kv-store-hl`
 
-| Model | Effort | Time | Source | Tests | Issues (H/M/L) | Issues / KLOC |
+| Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
 | GPT-6.3-Astra<sup>★</sup> | medium | 2m 23s | 335 | 541 | | |
 | GPT-6.2-Sol | medium | 2m 54s | 417 | 742 | [0/0/3](reviews/reports/p2-kv-store-hl/gpt-6.2-sol/v1) | 7.2 |
@@ -20,7 +20,7 @@
 
 ## `p3-filter-dsl-hl`
 
-| Model | Effort | Time | Source | Tests | Issues (H/M/L) | Issues / KLOC |
+| Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
 | GPT-6.3-Astra<sup>★</sup> | medium | 1m 53s | 316 | 279 | [0/0/1](reviews/reports/p3-filter-dsl-hl/gpt-6.3-astra/v1) | 3.2 |
 | GPT-6.2-Sol | medium | 2m 23s | 406 | 361 | [0/1/2](reviews/reports/p3-filter-dsl-hl/gpt-6.2-sol/v1) | 7.4 |
@@ -29,7 +29,7 @@
 
 ## `p4-event-ticket`
 
-| Model | Effort | Time | Source | Tests | Issues (H/M/L) | Issues / KLOC |
+| Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
 | GPT-6.3-Astra<sup>★</sup> | medium | 6m 33s | 1,188 | | [0/2/4](reviews/reports/p4-event-ticket/gpt-6.3-astra/v1) | 5.1 |
 | GPT-6.2-Sol | medium | 5m 25s | 2,250 | | [0/4/8](reviews/reports/p4-event-ticket/gpt-6.2-sol/v1) | 5.3 |
@@ -38,7 +38,7 @@
 
 ## `p4-event-ticket-visual`
 
-| Model | Effort | Time | Source | Tests | Issues (H/M/L) | Issues / KLOC |
+| Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
 | GPT-6.3-Astra | medium | 5m 57s | 1,285 | | [0/3/5](reviews/reports/p4-event-ticket-visual/gpt-6.3-astra/v1) | 6.2 |
 | GPT-6.2-Sol<sup>★</sup> | medium | 6m 39s | 1,789 | | [0/2/5](reviews/reports/p4-event-ticket-visual/gpt-6.2-sol/v1) | 3.9 |
