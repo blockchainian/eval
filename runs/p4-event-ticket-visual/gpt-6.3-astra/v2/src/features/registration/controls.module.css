@@ -1,0 +1,59 @@
+.subscribe {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 5%);
+  color: var(--text-secondary);
+}
+
+.link {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.cancel {
+  text-decoration: underline;
+  text-decoration-color: #c4c8cb;
+  text-underline-offset: 3px;
+}
+
+.reminder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+  text-align: left;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.field {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid #73777e;
+  border-radius: 8px;
+  font-size: 16px;
+}
+
+.link:hover, .reminder:hover, .cancel:hover, .subscribe:hover {
+  color: var(--text-primary);
+}
+
+@media (width < 768px) {
+  .subscribe, .link, .cancel {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+}
