@@ -1,54 +1,18 @@
-## Verification
+`npm run typecheck` passed and `npm test` passed all 189 tests across 42 suites. Static review nevertheless identified observable fail-fast and retry-cancellation violations, along with signal cleanup, performance, and subscriber-error issues. Counts: H=2 M=2 L=1.
 
-- `npm run typecheck`：通过，退出码 0，无诊断错误。
-- `npm test`：通过，退出码 0。42 个测试套件，189 个测试全部通过，失败、取消、跳过均为 0。
+Full review comments:
 
-## Findings
+- [P1] Handle synchronous failures before dispatching more tasks — src/execution.ts:112-112
+  The async `callTask` wrapper converts a synchronous throw into a deferred rejection. With default concurrency, if task `a` throws immediately without retries, `#dispatch` still invokes independent task `b` before processing the failure. This violates fail-fast cancellation of unstarted tasks. Invoke `node.run(context)` directly inside the existing `try` so synchronous failures can stop dispatch immediately.
 
-### High
+- [P1] Recheck cancellation before starting a retry — src/execution.ts:127-132
+  For a zero-delay retry, `waitForRetry` resolves with a snapshot of `!signal.aborted`. If a caller awaits a promise resolved by the `taskRetry` notification and then aborts the run, cancellation occurs before the retry continuation resumes, but the saved boolean is still true. The scheduler invokes another attempt with an already-aborted signal and can even report success. Recheck `signal.aborted` after the await and before starting the next attempt.
 
-1. **同步失败后仍会启动新任务** (`src/execution.ts:97`)
-   - **Evidence**：`callTask` 在第 232–234 行将同步抛错转换成异步拒绝。第 91–98 行的调度循环会继续启动任务，直到第 112–123 行处理拒绝。例如默认并发下，`a` 同步抛错且没有重试，独立任务 `b` 仍会被调用。
-   - **Impact**：违反 SPEC §7 的 fail-fast 要求。失败发生时尚未启动的任务可能产生实际副作用，无法按要求以 0 次调用取消。
+- [P2] Unlink external signals when a later signal is pre-aborted — src/execution.ts:74-84
+  With a live scheduler-level signal and a pre-aborted per-run signal, the first listener is registered before the second signal synchronously triggers `#cancelUnstarted` and `#finishIfSettled`. At that point `#unlinkSignals` is still the initial no-op, and `#done` prevents subsequent cleanup. Repeated pre-cancelled runs therefore retain completed executions through the scheduler-level signal. Install cleanup before aborting or check all signals for pre-cancellation before registering listeners.
 
-2. **取消后仍可能执行零延迟重试** (`src/execution.ts:129`)
-   - **Evidence**：第 238–239 行提前计算 `!signal.aborted`，返回已兑现的 Promise。若 `taskRetry` 监听器通过 `queueMicrotask` 触发取消，取消会发生在 `await` 恢复之前，但返回值仍为 `true`。第 107–112 行再次调用任务前没有检查信号。
-   - **Impact**：违反 SPEC §6、§8。取消后可能额外调用一次任务，甚至将本应取消的任务记录为成功。
+- [P2] Avoid quadratic ready-queue processing on wide DAGs — src/graph.ts:155-164
+  `takeSmallest` scans the entire ready list and splices it for every task, making validation quadratic for independent tasks or a wide fan-out. Execution independently maintains another ordered array using `shift` and `splice` (`src/execution.ts:93,270`), repeating the same scaling problem. A shared minimum-priority queue would preserve lexical ordering while reducing ready-queue operations to logarithmic time.
 
-3. **监听器异常会破坏任务终态，甚至导致执行无法结束** (`src/execution.ts:114`)
-   - **Evidence**：`src/scheduler.ts:41-43` 直接调用监听器。成功通知位于任务执行的 `try` 内，若监听器在收到成功通知时抛错，第 116–124 行会把它当成任务失败，再次结算同一任务。第 108 行的启动通知抛错则会使 `#runTask` 拒绝，而第 97 行丢弃了该 Promise。
-   - **Impact**：违反 SPEC §4、§9。可能重复发送完成通知、重复写入完成顺序、错误重试已成功的任务，或产生未处理的拒绝并使 `run()` 一直未完成。
-
-4. **空重试策略绕过配置错误契约** (`src/graph.ts:47`)
-   - **Evidence**：仅判断 `retry === undefined`，随后在第 51 行直接访问 `retry.maxRetries`。运行时传入 `retry: null` 会抛出原生 `TypeError`，无法得到标明无效设置的 `InvalidConfigError`。
-   - **Impact**：违反 SPEC §1 对无效重试策略的校验及错误分类要求。
-
-5. **合法的大延迟会被缩短到约 1 毫秒** (`src/execution.ts:247`)
-   - **Evidence**：`src/graph.ts:55-57` 接受所有非负有限延迟，但第 247–250 行直接将其传给 `setTimeout`。例如 `delayMs: 2147483648` 超出 Node.js 定时器的上限，会被调整为 1 毫秒。
-   - **Impact**：违反 SPEC §1、§6。合法配置可能导致任务提前重试。
-
-6. **构造器会丢失通过原型访问器提供的配置** (`src/scheduler.ts:27`)
-   - **Evidence**：`{ ...options }` 只复制自身可枚举属性。满足 `SchedulerOptions` 类型的类实例若通过原型上的 `get concurrency()` 返回 `1`，复制后该配置消失，第 58 行将采用 `Infinity`。`failureMode` 和 `signal` 同样受影响。
-   - **Impact**：违反 SPEC §5、§7、§8。有效配置可能被静默忽略，导致并发超限、失败模式错误或取消失效。
-
-### Medium
-
-1. **组合取消信号时会残留外部监听器** (`src/execution.ts:74`)
-   - **Evidence**：调度器信号尚未取消、单次运行信号已经取消时，第 80 行先注册调度器监听器。第 76 行随后同步触发取消和结算，但第 84 行尚未设置清理函数，第 215 行调用的是默认空函数。之后 `#done` 阻止再次清理。
-   - **Impact**：复用长期存活的调度器信号时，每次预取消运行都会额外保留一个监听器及其引用的执行状态，直至该信号取消或被回收。
-
-2. **宽图和大量独立失败会产生平方级开销** (`src/graph.ts:155`)
-   - **Evidence**：拓扑排序每次取最小值都扫描整个就绪数组并执行 `splice`。`src/execution.ts:93,270` 也反复移动数组元素。继续执行模式下，第 180、190 行还会在每次失败后遍历整个拓扑序，即使失败任务没有任何后继。
-   - **Impact**：大量独立任务的稀疏图也需要 O(V²) 时间。每次运行都会重新构图，重复承担这部分开销。
-
-### Low
-
-1. **缺少两级取消信号同时配置的测试** (`tests/cancellation.test.ts:33`)
-   - **Evidence**：现有参数化测试分别验证调度器级和单次运行级信号，第 176–222 行验证运行隔离，但没有同时提供两个不同信号并分别取消。
-   - **Impact**：SPEC §8 要求任一信号均可取消运行，现有测试无法发现只监听其中一个信号的回归。
-
-2. **测试辅助函数保留了未使用的拒绝接口** (`tests/helpers.ts:12`)
-   - **Evidence**：`createDeferred` 在第 17–23 行保存并返回 `reject`，所有调用方均只使用 `promise` 和 `resolve`。
-   - **Impact**：增加了没有实际用途的测试接口和初始化逻辑。
-
-COUNTS: H=6 M=2 L=2
+- [P3] Keep subscriber exceptions separate from task outcomes — src/scheduler.ts:40-43
+  A throwing lifecycle subscriber escapes the notification loop. For `taskStart`, this rejects the discarded `#runTask` promise and leaves the run unsettled; for a successful `taskComplete`, the exception enters the task's failure handler after its success was already recorded, potentially producing duplicate completion events. Define an observer-error policy and isolate notification failures from task settlement so they cannot corrupt scheduler state.

@@ -1,39 +1,21 @@
-## Verification
+`npm run typecheck` and `npm run lint` passed; `npm run build` failed because Turbopack could not resolve `next/package.json` within the workspace root, an apparent environment issue rather than a candidate defect. The manifest, runtime telemetry, and screenshots were absent, so rendered routes, console and hydration errors, overflow, and CLS could not be verified. Static review found accessibility and UX discrepancies. COUNTS: H=0 M=2 L=4
 
-- `npm run typecheck`：通过，退出码 0。
-- `npm run lint`：通过，退出码 0，无警告。
-- `npm run build`：通过，退出码 0。
-- `runtime.json`：`/` 和 `/api/calendar` 均返回 200，二维码弹窗成功打开。三个目标尺寸均无横向溢出、图片加载失败、页面异常或 hydration 错误。控制台有 6 条浏览器扩展相关警告。
-- `manifest.json`：只读 fixture、图片资源和依赖清单均未修改。预录证据未提供 CLS 测量值。
+Full review comments:
 
-## Findings
+- [P2] Add spacing between mobile navigation tap targets — src/features/navigation/components/mobile-nav-menu.tsx:23-25
+  The mobile menu renders Events, Calendars, and Discover as consecutive 44px-high links with no spacing between them. The `gap-3` on each link only separates its icon and label. Add at least 8px between adjacent menu items to satisfy the mobile touch-target requirement in `SPEC.md:17`.
 
-### High
+- [P2] Increase contrast of form controls and focus indicators — src/features/registration/components/reminder-settings-dialog.tsx:113-116
+  Unchecked reminder radios use `ring-neutral-300` against white, giving approximately 1.5:1 contrast instead of the required 3:1. The same issue affects the input borders in `src/components/text-form-dialog.tsx:113` and the low-opacity focus rings in `src/components/ui/button.tsx:7` and `subscribe-toggle.tsx:39`. Use sufficiently contrasting control boundaries and keyboard focus indicators to meet `SPEC.md:11`.
 
-None.
+- [P3] Preserve dialog input when server validation fails — src/components/text-form-dialog.tsx:94-97
+  The uncontrolled form fields reset after a normally resolved React form action, including when the action returns `{ok: false}`. For example, an invitation address such as `alex@example` passes native email validation but fails the Zod schema, leaving the user with an error and an empty field. Preserve submitted values on failure so users can correct them rather than retype them across all three text dialogs.
 
-### Medium
+- [P3] Avoid presenting the QR dialog as an Apple Wallet action — src/features/registration/components/ticket-pass-dialog.tsx:39-41
+  The Apple Wallet control is a second trigger for the same QR dialog, despite its accessible name promising to add the ticket to Apple Wallet. Activating it therefore performs a different action from the one announced. Keep the required Wallet icon distinct from the QR trigger and communicate its availability accurately without implying an unsupported Wallet integration.
 
-1. **移动端菜单项之间没有间距** (`src/features/navigation/components/mobile-nav-menu.tsx:23`)
-   - **Evidence**: 第 9–10 行为每个菜单项设置了 `min-h-11`，但第 23–35 行连续排列的 Events、Calendars 和 Discover 没有设置间距或外边距，相邻点击区域直接接触。
-   - **Impact**: 不符合 `SPEC.md` 对移动端相邻交互控件至少间隔 8px 的要求，增加误触风险。
+- [P3] Retain the viewer clock at tablet widths — src/features/navigation/components/top-nav.tsx:57-59
+  The `hidden lg:inline` classes remove `viewer.clockDisplay` at the specified 834px tablet viewport, even though the full desktop navigation remains visible there. Keep the clock available in the tablet header as required by `SPEC.md:24`, or provide an accessible collapsed alternative where space is insufficient.
 
-2. **多个交互控件的焦点指示对比度不足** (`src/components/ui/button.tsx:7`)
-   - **Evidence**: 通用按钮移除了默认轮廓，仅使用 `ring-neutral-900/20` 表示键盘焦点。`src/features/community/components/subscribe-toggle.tsx:39` 使用 25% 不透明度，`src/features/registration/components/reminder-settings-dialog.tsx:93` 使用 30%。这些焦点环在浅色背景上的对比度均低于 3:1。
-   - **Impact**: 键盘用户难以辨认当前焦点，违反 `SPEC.md` 的交互控件对比度要求。
-
-3. **Apple Wallet 按钮的无障碍名称与实际操作不符** (`src/features/registration/components/ticket-pass-dialog.tsx:39`)
-   - **Evidence**: 第 36–41 行把二维码和 Apple Wallet 按钮都设为同一个 `Dialog` 的触发器。后者的名称是 `Add ticket to Apple Wallet`，实际打开的仍是二维码弹窗。
-   - **Impact**: 屏幕阅读器用户会收到错误的操作提示。规格没有要求完整的 Wallet 集成，但现有控件明确承诺了它无法执行的操作。
-
-### Low
-
-1. **订阅按钮形状不符合规格** (`src/features/community/components/subscribe-toggle.tsx:39`)
-   - **Evidence**: 按钮采用固定高度、水平内边距和可见文字。`desktop-1440x900.png` 与 `mobile-390x844.png` 均显示为长胶囊形。
-   - **Impact**: `SPEC.md` 要求右对齐的圆形订阅按钮。订阅功能和 `aria-pressed` 状态不受影响。
-
-2. **平板端隐藏了用户时间** (`src/features/navigation/components/top-nav.tsx:57`)
-   - **Evidence**: `viewer.clockDisplay` 使用 `hidden lg:inline`，仅在宽度达到 1024px 时显示。`tablet-834x1194.png` 中导航栏没有时间。
-   - **Impact**: 平板端缺少规格要求的顶部导航信息。
-
-COUNTS: H=0 M=3 L=2
+- [P3] Make the subscription toggle circular — src/features/community/components/subscribe-toggle.tsx:38-42
+  The subscription toggle combines a fixed height with horizontal padding and visible text, producing a wide pill rather than the circular control specified in `SPEC.md:29`. Use equal width and height with the existing state icons, retaining an accessible Subscribe/Subscribed name and `aria-pressed` state.
