@@ -2,6 +2,7 @@
 
 import { QrCode } from 'lucide-react';
 import Image from 'next/image';
+import { buttonVariants } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -9,53 +10,65 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { cardIconButtonClassName } from '@/features/registration/card-controls';
-import type { EventTicket } from '@/types/event';
+import { cn } from '@/utils/cn';
 
-interface TicketPassDialogProps {
-  ticket: Pick<
-    EventTicket,
-    'eventTitle' | 'attendeeName' | 'attendeeEmail' | 'qrCodeImageUrl' | 'checkInCode'
-  >;
+export interface TicketPassDialogProps {
+  eventTitle: string;
+  attendeeName: string;
+  attendeeEmail: string;
+  qrCodeImageUrl: string;
+  checkInCode: string;
 }
 
-export function TicketPassDialog({ ticket }: TicketPassDialogProps) {
+const TRIGGER_CLASS_NAME = cn(
+  buttonVariants({ variant: 'secondary', size: 'icon' }),
+  'text-ink-secondary',
+);
+
+export function TicketPassDialog({
+  eventTitle,
+  attendeeName,
+  attendeeEmail,
+  qrCodeImageUrl,
+  checkInCode,
+}: TicketPassDialogProps) {
   return (
     <Dialog>
-      <DialogTrigger aria-label="Show ticket QR code" className={cardIconButtonClassName}>
-        <QrCode aria-hidden />
+      <DialogTrigger aria-label="Show ticket QR code" className={TRIGGER_CLASS_NAME}>
+        <QrCode aria-hidden className="size-[18px]" strokeWidth={1.75} />
       </DialogTrigger>
-      <DialogTrigger aria-label="Show ticket pass for Apple Wallet" className={cardIconButtonClassName}>
-        <Image src="/images/apple-wallet.svg" alt="" width={18} height={18} unoptimized className="size-[18px]" />
+      <DialogTrigger aria-label="Add to Apple Wallet" className={TRIGGER_CLASS_NAME}>
+        <Image src="/images/apple-wallet.svg" alt="" width={20} height={17} className="h-[13px] w-[15px]" />
       </DialogTrigger>
-      <DialogContent className="w-[min(calc(100vw-2rem),340px)] rounded-[20px] md:top-[15dvh] md:translate-y-0 bg-ticket p-0 shadow-[0_24px_64px_-12px_rgba(19,21,23,0.28)] ring-black/[0.06]">
+
+      <DialogContent className="top-[max(1rem,15vh)] w-[min(calc(100vw-2rem),21.25rem)] translate-y-0 overflow-hidden rounded-2xl bg-[#fafafa] p-0 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.28)]">
         <div className="px-7 pt-7">
-          <div className="flex aspect-[282/272] items-center justify-center rounded-2xl border border-dashed border-black/15">
+          <div className="flex aspect-[281/275] items-center justify-center rounded-xl border-[1.5px] border-dashed border-ink/[0.12]">
             <Image
-              src={ticket.qrCodeImageUrl}
-              alt={`Ticket QR code for ${ticket.eventTitle}`}
+              src={qrCodeImageUrl}
+              alt={`Ticket QR code for check-in code ${checkInCode}`}
               width={200}
               height={200}
-              className="aspect-square w-[71%] max-w-[200px] mix-blend-multiply"
+              className="size-[72%]"
             />
           </div>
-          <DialogTitle className="mt-4 text-[18px] leading-6 font-semibold tracking-tight text-ink">
-            {ticket.eventTitle}
+          <DialogTitle className="mt-3 text-[17px] leading-6 font-semibold text-ink">
+            {eventTitle}
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Show this code at check-in. Check-in code {ticket.checkInCode}.
+            Show this QR code at the venue to check in.
           </DialogDescription>
         </div>
-        <div aria-hidden className="mt-3 border-t-2 border-dotted border-black/[0.08]" />
-        <dl className="grid grid-cols-2 gap-3 px-7 pt-3 pb-4">
+
+        <dl className="mt-3.5 grid grid-cols-2 gap-3 border-t-2 border-dotted border-ink/[0.08] px-7 pt-4 pb-5">
           <div className="min-w-0">
-            <dt className="text-[12px] leading-5 text-ink">Name</dt>
-            <dd className="truncate text-[15.5px] leading-6 font-medium text-ink">{ticket.attendeeName}</dd>
+            <dt className="text-[12.5px] leading-5 text-ink">Name</dt>
+            <dd className="truncate text-[15.5px] leading-6 font-medium text-ink">{attendeeName}</dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-[12px] leading-5 text-ink">Email</dt>
-            <dd title={ticket.attendeeEmail} className="truncate text-[15.5px] leading-6 font-medium text-ink">
-              {ticket.attendeeEmail}
+            <dt className="text-[12.5px] leading-5 text-ink">Email</dt>
+            <dd title={attendeeEmail} className="truncate text-[15.5px] leading-6 font-medium text-ink">
+              {attendeeEmail}
             </dd>
           </div>
         </dl>

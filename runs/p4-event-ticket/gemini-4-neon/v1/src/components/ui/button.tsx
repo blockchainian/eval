@@ -4,24 +4,23 @@ import type { ComponentProps } from 'react';
 import { cn } from '@/utils/cn';
 
 export const buttonVariants = cva(
-  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-colors duration-150 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#131517]/25 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0',
+  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-neutral-900/20 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        default: 'bg-[#131517] text-white hover:bg-[#262a2e] active:bg-[#0c0e10]',
+        default: 'bg-neutral-900 text-white hover:bg-neutral-800',
         secondary:
-          'bg-[#eeedf1] text-[#131517] hover:bg-[#e4e3e8] active:bg-[#dad8df]',
+          'bg-neutral-200/75 text-neutral-800 hover:bg-neutral-200 active:bg-neutral-300/80',
         outline:
-          'border border-[rgba(19,21,23,0.12)] bg-white text-[#131517] hover:bg-[#f8f8fa] active:bg-[#eeedf1]',
-        ghost:
-          'text-[#5c6168] hover:bg-[rgba(19,21,23,0.06)] hover:text-[#131517] active:bg-[rgba(19,21,23,0.1)]',
-        destructive: 'bg-[#d92d20] text-white hover:bg-[#b42318] active:bg-[#912018]',
+          'border border-neutral-200 bg-white text-neutral-800 hover:bg-neutral-50',
+        ghost: 'text-neutral-600 hover:bg-neutral-200/60 hover:text-neutral-900',
+        destructive: 'bg-red-600 text-white hover:bg-red-700',
       },
       size: {
-        default: 'min-h-11 px-3.5 py-2 md:min-h-9 md:h-9',
-        sm: 'min-h-11 rounded-lg px-3 text-xs md:min-h-8 md:h-8',
+        default: 'h-9 px-3.5 py-2',
+        sm: 'h-8 rounded-md px-3 text-xs',
         lg: 'h-11 rounded-xl px-5 text-sm',
-        icon: 'size-11 rounded-lg md:size-9',
+        icon: 'size-9 rounded-lg',
       },
     },
     defaultVariants: {

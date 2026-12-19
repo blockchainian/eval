@@ -1,15 +1,17 @@
-import { CommunityCard } from '@/features/event/components/community-card';
+import { CommunitySection } from '@/features/event/components/community-section';
 import { EventAbout } from '@/features/event/components/event-about';
 import { EventCover } from '@/features/event/components/event-cover';
 import { EventGoing } from '@/features/event/components/event-going';
 import { EventHeading } from '@/features/event/components/event-heading';
 import { EventHosts } from '@/features/event/components/event-hosts';
 import { EventSupportLinks } from '@/features/event/components/event-support-links';
+import { SiteHeader } from '@/features/navigation/components/site-header';
 import { RegistrationCard } from '@/features/registration/components/registration-card';
-import { SiteHeader } from '@/features/site-header/components/site-header';
 import { fetchEventDetail, fetchEventTicket, fetchViewer } from '@/lib/api/client';
 
 export const dynamic = 'force-dynamic';
+
+const CALENDAR_HREF = '/api/calendar';
 
 export default async function HomePage() {
   const [viewer, event, ticket] = await Promise.all([
@@ -20,42 +22,51 @@ export default async function HomePage() {
 
   return (
     <>
-      <SiteHeader viewer={viewer} />
-      <main className="mx-auto w-full max-w-[calc(928px+2rem)] px-4 pt-2 pb-20 md:pt-4">
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-[minmax(0,330fr)_minmax(0,566fr)] md:grid-rows-[auto_1fr] md:gap-x-8 md:gap-y-6">
-          <EventCover
-            title={event.title}
-            coverImageUrl={event.coverImageUrl}
-            themeColor={event.themeColor}
-            className="md:col-start-1 md:row-start-1"
-          />
+      <SiteHeader
+        viewerName={viewer.name}
+        viewerAvatarUrl={viewer.avatarUrl}
+        clockDisplay={viewer.clockDisplay}
+        unreadNotifications={viewer.unreadNotifications}
+      />
 
-          <div className="flex min-w-0 flex-col gap-6 md:col-start-2 md:row-span-2 md:row-start-1">
+      {/*
+        Mobile: the two column wrappers use `display: contents`, so `order` sets the
+        task-first sequence: cover, heading, registration, about, community details.
+      */}
+      <main className="mx-auto flex w-full max-w-[976px] flex-col gap-6 px-4 pt-3 pb-16 md:flex-row md:gap-8 md:px-6 md:pt-4">
+        <div className="contents md:flex md:w-[280px] md:shrink-0 md:flex-col md:gap-7 lg:w-[330px]">
+          <div className="order-1 md:order-none">
+            <EventCover src={event.coverImageUrl} title={event.title} themeColor={event.themeColor} />
+          </div>
+          <div className="order-5 flex flex-col gap-6 md:order-none">
+            <CommunitySection community={event.presentedBy} />
+            <EventHosts hosts={event.hostedBy} />
+            <EventGoing going={event.going} />
+            <EventSupportLinks eventTitle={event.title} />
+          </div>
+        </div>
+
+        <div className="contents md:flex md:min-w-0 md:flex-1 md:flex-col md:gap-6">
+          <div className="order-2 md:order-none">
             <EventHeading
               title={event.title}
               featuredIn={event.featuredIn}
               schedule={event.schedule}
               venue={event.venue}
             />
+          </div>
+          <div className="order-3 md:order-none">
             <RegistrationCard
-              eventSlug={event.slug}
               eventTitle={event.title}
               startsInLabel={event.schedule.startsInLabel}
+              calendarHref={CALENDAR_HREF}
               registration={event.registration}
               ticket={ticket}
             />
+          </div>
+          <div className="order-4 md:order-none">
             <EventAbout heading={event.about.heading} blocks={event.about.blocks} />
           </div>
-
-          <aside
-            aria-label="Community and guests"
-            className="flex min-w-0 flex-col gap-6 md:col-start-1 md:row-start-2 md:self-start"
-          >
-            <CommunityCard eventSlug={event.slug} community={event.presentedBy} />
-            <EventHosts hosts={event.hostedBy} />
-            <EventGoing going={event.going} />
-            <EventSupportLinks eventSlug={event.slug} />
-          </aside>
         </div>
       </main>
     </>

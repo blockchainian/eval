@@ -1,21 +1,19 @@
 import Image from 'next/image';
-import { CalendarPlus, Forward, ScanQrCode } from 'lucide-react';
+import { CalendarPlus, ScanQrCode } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import type { EventRegistration, EventTicket } from '@/types/event';
-import { ChangeRegistration, Reminder } from './preferences';
-import { MessageDialog } from './message-dialog';
+import { EventAction, Reminder } from './controls';
 
 function TicketPass({ ticket }: { ticket: EventTicket }) {
   return (
     <Dialog>
-      <DialogTrigger className="control icon" aria-label="Show ticket QR code"><ScanQrCode /></DialogTrigger>
-      <DialogTrigger className="control icon" aria-label="View pass">
-        <Image src="/images/apple-wallet.svg" width={15} height={13} alt="" />
+      <DialogTrigger className="action icon" aria-label="Show ticket QR code">
+        <ScanQrCode size={16} />
       </DialogTrigger>
-      <DialogContent className="pass">
+      <DialogContent className="ticket-pass">
         <div className="qr">
-          <Image width={200} height={200} src={ticket.qrCodeImageUrl} alt="Ticket QR code" unoptimized loading="eager" />
+          <Image src={ticket.qrCodeImageUrl} alt="Ticket QR code" width={200} height={200} unoptimized />
         </div>
         <DialogTitle>{ticket.eventTitle}</DialogTitle>
         <dl>
@@ -27,38 +25,48 @@ function TicketPass({ ticket }: { ticket: EventTicket }) {
   );
 }
 
-interface Props {
+interface RegistrationProps {
   registration: EventRegistration;
-  startsIn: string;
   ticket: EventTicket;
+  startsIn: string;
 }
 
-export function Registration({ registration, startsIn, ticket }: Props) {
-  const cancelled = registration.status === 'cancelled';
+export function Registration({ registration, ticket, startsIn }: RegistrationProps) {
+  if (registration.status === 'cancelled') {
+    return (
+      <section className="registration">
+        <h2>Registration cancelled</h2>
+        <EventAction kind="restore" />
+      </section>
+    );
+  }
+
   const { attendeeEmail, confirmationMessage } = registration;
-  const [before, after] = confirmationMessage.split(attendeeEmail);
 
   return (
     <section className="registration">
-      <div className="countdown">
-        <Image src={registration.attendeeAvatarUrl} width={40} height={40} alt={registration.attendeeName} unoptimized />
-        <span>Starting in <b>{startsIn}</b></span>
+      <div className="confirmation">
+        <div className="attendee">
+          <Image src={registration.attendeeAvatarUrl} alt={registration.attendeeName} width={40} height={40} />
+          <span>Starting in <strong>{startsIn}</strong></span>
+        </div>
+        <h2>You’re In</h2>
+        <p>{confirmationMessage.split(attendeeEmail).map((part, index) => (
+          <span key={index}>{index > 0 && <strong>{attendeeEmail}</strong>}{part}</span>
+        ))}</p>
+        <div className="actions">
+          <a href="/api/calendar" download className={buttonVariants({ variant: 'secondary', className: 'action' })}>
+            <CalendarPlus size={16} />Add to Calendar
+          </a>
+          {ticket.status === 'valid' && <TicketPass ticket={ticket} />}
+          <span className="action icon">
+            <Image src="/images/apple-wallet.svg" width={14} height={12} alt="Apple Wallet" />
+          </span>
+          <EventAction kind="invite" />
+        </div>
+        <p className="cancel">No longer able to attend? Notify the host by <EventAction kind="cancel" /><span className="period">.</span></p>
       </div>
-      <h2>{cancelled ? 'Registration cancelled' : 'You’re In'}</h2>
-      {!cancelled && (
-        <>
-          <p>{before}{after !== undefined && <><b>{attendeeEmail}</b>{after}</>}</p>
-          <div className="actions">
-            <a className={buttonVariants({ variant: 'secondary', className: 'control' })} href="/api/calendar" download>
-              <CalendarPlus />Add to Calendar
-            </a>
-            {ticket.status === 'valid' && <TicketPass ticket={ticket} />}
-            <MessageDialog kind="invite" className="control invite"><Forward />Invite a Friend</MessageDialog>
-          </div>
-        </>
-      )}
-      <ChangeRegistration cancelled={cancelled} />
-      {!cancelled && <Reminder readiness={registration.readiness} />}
+      <Reminder readiness={registration.readiness} />
     </section>
   );
 }

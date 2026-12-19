@@ -7,23 +7,27 @@ export function EventHeader({ event }: { event: EventDetail }) {
 
   return (
     <header>
-      <a className="featured" href={featuredIn.href}>
-        <Image src={featuredIn.iconUrl} width={18} height={18} unoptimized alt="" />
-        <span>{featuredIn.label} <b>{featuredIn.region}</b></span>
+      <a className="region" href={featuredIn.href}>
+        <Image src={featuredIn.iconUrl} alt="" width={18} height={18} />
+        <span>{featuredIn.label} <strong>{featuredIn.region}</strong></span>
         <ChevronRight size={15} />
       </a>
       <h1>{event.title}</h1>
-      <div className="detail-row">
-        <div aria-hidden className="tile">
+      <div className="detail">
+        <div className="tile" aria-hidden>
           <span>{schedule.monthShort}</span>{schedule.dayOfMonth}
         </div>
-        <div><time dateTime={schedule.startAt}>{schedule.displayDate}</time>
-          <p>{schedule.displayTimeRange}</p></div>
+        <div>
+          <time dateTime={schedule.startAt}>{schedule.displayDate}</time>
+          <p>{schedule.displayTimeRange}</p>
+        </div>
       </div>
-      <a className="detail-row" href={venue.mapUrl} title={venue.address}>
-        <div className="tile"><MapPin size={21} /></div>
-        <div>{venue.name} <ArrowUpRight size={16} className="inline opacity-50" />
-          <p>{venue.city}</p></div>
+      <a className="detail" href={venue.mapUrl} title={venue.address}>
+        <div className="tile"><MapPin size={20} /></div>
+        <div>
+          {venue.name} <ArrowUpRight className="inline text-neutral-500" size={16} />
+          <p>{venue.city}</p>
+        </div>
       </a>
     </header>
   );
@@ -32,16 +36,16 @@ export function EventHeader({ event }: { event: EventDetail }) {
 export function About({ about }: { about: EventDetail['about'] }) {
   return (
     <section className="about">
-      <h2 className="section-heading">{about.heading}</h2>
-      {about.blocks.map(block => {
-        const Tag = block.type === 'subheading' ? 'h3' : 'p';
+      <h2>{about.heading}</h2>
+      {about.blocks.map(({ id, type, segments }) => {
+        const Tag = type === 'subheading' ? 'h3' : 'p';
 
         return (
-          <Tag key={block.id}>
-            {block.segments.map(({ text, href, bold }, i) => {
+          <Tag key={id}>
+            {segments.map(({ href, text, bold }, index) => {
               const content = bold ? <strong>{text}</strong> : text;
 
-              return href ? <a key={i} href={href}>{content}</a> : <span key={i}>{content}</span>;
+              return href ? <a key={index} href={href}>{content}</a> : <span key={index}>{content}</span>;
             })}
           </Tag>
         );

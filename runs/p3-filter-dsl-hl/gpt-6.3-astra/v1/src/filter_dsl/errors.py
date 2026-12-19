@@ -7,19 +7,15 @@ class FilterError(Exception):
 
 
 class FilterSyntaxError(FilterError):
-    position: int
+    offset: int
 
-    def __init__(self, message: str, position: int) -> None:
-        self.position = position
+    def __init__(self, message: str, offset: int) -> None:
         super().__init__(message)
-
-    @property
-    def offset(self) -> int:
-        return self.position
+        self.offset = offset
 
     def __str__(self) -> str:
-        return f"{self.message} at position {self.position}"
+        return f"{self.message} at offset {self.offset}"
 
 
 class FilterEvaluationError(FilterError):
-    pass
+    """An operator received incompatible values."""

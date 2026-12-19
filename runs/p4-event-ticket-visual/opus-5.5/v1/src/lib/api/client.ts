@@ -79,7 +79,10 @@ export async function fetchEventCalendar(
   });
 
   if (!response.ok) {
-    throw new ApiRequestError(response.status, `API request failed (${response.status}) for ${path}`);
+    throw new ApiRequestError(
+      response.status,
+      `API request failed (${response.status}) for ${path}`,
+    );
   }
 
   return response.text();

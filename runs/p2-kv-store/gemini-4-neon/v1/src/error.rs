@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,14 +28,14 @@ impl fmt::Display for StoreError {
                 expected,
                 actual,
             } => match actual {
-                Some(v) => write!(
+                Some(actual_version) => write!(
                     f,
-                    "version mismatch for key '{}': expected {}, actual {}",
-                    key, expected, v
+                    "version mismatch for key '{}': expected {}, got {}",
+                    key, expected, actual_version
                 ),
                 None => write!(
                     f,
-                    "version mismatch for key '{}': expected {}, actual none",
+                    "version mismatch for key '{}': expected {}, but key does not exist",
                     key, expected
                 ),
             },
@@ -48,4 +49,4 @@ impl fmt::Display for StoreError {
     }
 }
 
-impl std::error::Error for StoreError {}
+impl Error for StoreError {}

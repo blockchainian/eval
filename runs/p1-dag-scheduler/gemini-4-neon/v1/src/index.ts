@@ -5,7 +5,8 @@ export {
   SchedulerError,
   UnknownDependencyError,
 } from './errors.ts';
-
+export { topologicalSort, validateGraph } from './graph.ts';
+export { DagScheduler } from './scheduler.ts';
 export type {
   FailureMode,
   RetryPolicy,
@@ -18,7 +19,3 @@ export type {
   TaskStatus,
   TerminalTaskStatus,
 } from './types.ts';
-
-export { topologicalSort, validateGraph } from './graph.ts';
-
-export { DagScheduler } from './scheduler.ts';

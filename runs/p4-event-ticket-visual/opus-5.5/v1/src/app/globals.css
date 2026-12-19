@@ -5,34 +5,36 @@
   --surface-card: #f8f8fa;
   --surface-elevated: #ffffff;
   --surface-control: #eeedf1;
-  --surface-ticket: #f9f9f9;
+  --surface-control-hover: #e4e3e8;
   --text-primary: #131517;
   --text-secondary: #5c6168;
-  --text-tertiary: #666b73;
+  --text-tertiary: #686d75;
   --border-subtle: rgba(19, 21, 23, 0.08);
+  --border-strong: rgba(19, 21, 23, 0.14);
   --accent-event: #d9132d;
-  --accent-countdown: #a84c10;
+  --accent-countdown: #a34a10;
 }
 
 @theme inline {
+  --font-sans: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --color-canvas: var(--surface-canvas);
   --color-card: var(--surface-card);
   --color-elevated: var(--surface-elevated);
   --color-control: var(--surface-control);
-  --color-ticket: var(--surface-ticket);
+  --color-control-hover: var(--surface-control-hover);
   --color-ink: var(--text-primary);
   --color-ink-secondary: var(--text-secondary);
   --color-ink-tertiary: var(--text-tertiary);
-  --color-hairline: var(--border-subtle);
-  --color-event: var(--accent-event);
-  --color-countdown: var(--accent-countdown);
-  --font-sans: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+  --color-accent-event: var(--accent-event);
+  --color-accent-countdown: var(--accent-countdown);
 }
 
 body {
   background-color: var(--surface-canvas);
   color: var(--text-primary);
-  font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 

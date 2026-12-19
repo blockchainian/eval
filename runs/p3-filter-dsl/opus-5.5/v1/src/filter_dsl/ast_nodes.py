@@ -24,19 +24,19 @@ class ListLiteral:
 @dataclass(frozen=True)
 class ComparisonExpr:
     field: FieldRef
-    operator: str  # "==", "!=", "<", "<=", ">", ">=", "in", "contains"
+    operator: str
     value: Literal | ListLiteral
 
 
 @dataclass(frozen=True)
 class UnaryExpr:
-    operator: str  # "NOT"
+    operator: str
     operand: Expr
 
 
 @dataclass(frozen=True)
 class BinaryExpr:
-    operator: str  # "AND" | "OR"
+    operator: str
     left: Expr
     right: Expr
 

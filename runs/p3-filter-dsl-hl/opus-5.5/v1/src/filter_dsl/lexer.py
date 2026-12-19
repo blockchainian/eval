@@ -1,161 +1,215 @@
-"""Tokenizer for the filter DSL."""
+"""Tokenizer turning filter source text into a list of tokens."""
 
 from dataclasses import dataclass
 from enum import Enum, auto
 
 from .errors import FilterSyntaxError
-
-Scalar = str | int | float | bool | None
+from .nodes import Scalar
 
 
 class TokenKind(Enum):
-    IDENT = auto()
-    KEYWORD = auto()
+    IDENTIFIER = auto()
     STRING = auto()
     NUMBER = auto()
-    OPERATOR = auto()
-    PUNCT = auto()
+    TRUE = auto()
+    FALSE = auto()
+    NULL = auto()
+    AND = auto()
+    OR = auto()
+    NOT = auto()
+    IN = auto()
+    CONTAINS = auto()
+    LPAREN = auto()
+    RPAREN = auto()
+    LBRACKET = auto()
+    RBRACKET = auto()
+    COMMA = auto()
+    DOT = auto()
+    EQ = auto()
+    NE = auto()
+    LT = auto()
+    LE = auto()
+    GT = auto()
+    GE = auto()
     EOF = auto()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Token:
     kind: TokenKind
-    text: str
     position: int
     value: Scalar = None
 
 
-KEYWORDS: frozenset[str] = frozenset({"AND", "OR", "NOT", "IN", "CONTAINS", "TRUE", "FALSE", "NULL"})
+KEYWORDS: dict[str, TokenKind] = {
+    "and": TokenKind.AND,
+    "or": TokenKind.OR,
+    "not": TokenKind.NOT,
+    "in": TokenKind.IN,
+    "contains": TokenKind.CONTAINS,
+    "true": TokenKind.TRUE,
+    "false": TokenKind.FALSE,
+    "null": TokenKind.NULL,
+}
 
-_WHITESPACE = " \t\n\r"
-_PUNCTUATION = "()[],."
-_ESCAPES = {"\\": "\\", '"': '"', "'": "'", "n": "\n", "t": "\t"}
+_WHITESPACE = frozenset(" \t\n\r")
+
+_PUNCTUATION: dict[str, TokenKind] = {
+    "(": TokenKind.LPAREN,
+    ")": TokenKind.RPAREN,
+    "[": TokenKind.LBRACKET,
+    "]": TokenKind.RBRACKET,
+    ",": TokenKind.COMMA,
+    ".": TokenKind.DOT,
+}
+
+_TWO_CHAR_OPERATORS: dict[str, TokenKind] = {
+    "==": TokenKind.EQ,
+    "!=": TokenKind.NE,
+    "<=": TokenKind.LE,
+    ">=": TokenKind.GE,
+}
+
+_ONE_CHAR_OPERATORS: dict[str, TokenKind] = {
+    "<": TokenKind.LT,
+    ">": TokenKind.GT,
+}
+
+_ESCAPES: dict[str, str] = {
+    "\\": "\\",
+    '"': '"',
+    "'": "'",
+    "n": "\n",
+    "t": "\t",
+}
 
 
-def _is_ident_start(char: str) -> bool:
-    return char == "_" or ("A" <= char <= "Z") or ("a" <= char <= "z")
-
-
-def _is_ident_char(char: str) -> bool:
-    return _is_ident_start(char) or _is_digit(char)
-
-
-def _is_digit(char: str) -> bool:
+def _is_ascii_digit(char: str) -> bool:
     return "0" <= char <= "9"
 
 
-def _read_string(source: str, start: int) -> tuple[Token, int]:
-    quote = source[start]
-    chars: list[str] = []
-    index = start + 1
+def _is_identifier_start(char: str) -> bool:
+    return char == "_" or "a" <= char <= "z" or "A" <= char <= "Z"
 
-    while index < len(source):
-        char = source[index]
 
-        if char == quote:
-            text = source[start : index + 1]
-            return Token(TokenKind.STRING, text, start, "".join(chars)), index + 1
+def _is_identifier_part(char: str) -> bool:
+    return _is_identifier_start(char) or _is_ascii_digit(char)
 
-        if char == "\\":
-            if index + 1 >= len(source):
+
+class _Lexer:
+    def __init__(self, source: str) -> None:
+        self._source = source
+        self._index = 0
+
+    def tokenize(self) -> list[Token]:
+        tokens: list[Token] = []
+        while True:
+            self._skip_whitespace()
+            if self._index >= len(self._source):
+                tokens.append(Token(TokenKind.EOF, len(self._source)))
+                return tokens
+            tokens.append(self._read_token())
+
+    def _peek(self, offset: int = 0) -> str:
+        index = self._index + offset
+        if index < len(self._source):
+            return self._source[index]
+        return ""
+
+    def _skip_whitespace(self) -> None:
+        while self._peek() in _WHITESPACE:
+            self._index += 1
+
+    def _read_token(self) -> Token:
+        start = self._index
+        char = self._peek()
+
+        pair = char + self._peek(1)
+        if pair in _TWO_CHAR_OPERATORS:
+            self._index += 2
+            return Token(_TWO_CHAR_OPERATORS[pair], start)
+        if char in _ONE_CHAR_OPERATORS:
+            self._index += 1
+            return Token(_ONE_CHAR_OPERATORS[char], start)
+        if char in _PUNCTUATION:
+            self._index += 1
+            return Token(_PUNCTUATION[char], start)
+
+        if char in ("'", '"'):
+            return self._read_string()
+        if char == "-" or _is_ascii_digit(char):
+            return self._read_number()
+        if _is_identifier_start(char):
+            return self._read_word()
+
+        raise FilterSyntaxError(f"Unexpected character {char!r}", start)
+
+    def _read_string(self) -> Token:
+        start = self._index
+        quote = self._peek()
+        self._index += 1
+
+        chars: list[str] = []
+        while True:
+            char = self._peek()
+            if char == "":
                 raise FilterSyntaxError("Unterminated string literal", start)
+            if char == quote:
+                self._index += 1
+                return Token(TokenKind.STRING, start, "".join(chars))
+            if char == "\\":
+                escaped = self._peek(1)
+                if escaped == "":
+                    raise FilterSyntaxError("Unterminated string literal", start)
+                if escaped not in _ESCAPES:
+                    raise FilterSyntaxError(
+                        f"Invalid escape sequence '\\{escaped}'", self._index
+                    )
+                chars.append(_ESCAPES[escaped])
+                self._index += 2
+                continue
+            chars.append(char)
+            self._index += 1
 
-            escaped = _ESCAPES.get(source[index + 1])
-            if escaped is None:
-                raise FilterSyntaxError("Invalid escape sequence", index)
+    def _read_number(self) -> Token:
+        start = self._index
+        if self._peek() == "-":
+            self._index += 1
+            if not _is_ascii_digit(self._peek()):
+                raise FilterSyntaxError("Expected digit after '-'", start)
 
-            chars.append(escaped)
-            index += 2
-            continue
+        self._consume_digits()
 
-        chars.append(char)
-        index += 1
+        if self._peek() != ".":
+            return Token(TokenKind.NUMBER, start, int(self._source[start : self._index]))
 
-    raise FilterSyntaxError("Unterminated string literal", start)
-
-
-def _read_number(source: str, start: int) -> tuple[Token, int]:
-    index = start
-    if source[index] == "-":
-        index += 1
-
-    if index >= len(source) or not _is_digit(source[index]):
-        raise FilterSyntaxError("Expected digit after '-'", start)
-
-    while index < len(source) and _is_digit(source[index]):
-        index += 1
-
-    is_float = index < len(source) and source[index] == "."
-    if is_float:
-        dot = index
-        index += 1
-        if index >= len(source) or not _is_digit(source[index]):
+        dot = self._index
+        self._index += 1
+        if not _is_ascii_digit(self._peek()):
             raise FilterSyntaxError("Expected digit after decimal point", dot)
+        self._consume_digits()
+        return Token(TokenKind.NUMBER, start, float(self._source[start : self._index]))
 
-        while index < len(source) and _is_digit(source[index]):
-            index += 1
+    def _consume_digits(self) -> None:
+        while _is_ascii_digit(self._peek()):
+            self._index += 1
 
-    text = source[start:index]
-    value: int | float = float(text) if is_float else int(text)
-    return Token(TokenKind.NUMBER, text, start, value), index
+    def _read_word(self) -> Token:
+        start = self._index
+        while _is_identifier_part(self._peek()):
+            self._index += 1
 
-
-def _read_word(source: str, start: int) -> tuple[Token, int]:
-    index = start + 1
-    while index < len(source) and _is_ident_char(source[index]):
-        index += 1
-
-    text = source[start:index]
-    upper = text.upper()
-    if upper not in KEYWORDS:
-        return Token(TokenKind.IDENT, text, start), index
-
-    literals: dict[str, Scalar] = {"TRUE": True, "FALSE": False, "NULL": None}
-    return Token(TokenKind.KEYWORD, upper, start, literals.get(upper)), index
-
-
-def _read_operator(source: str, start: int) -> tuple[Token, int]:
-    pair = source[start : start + 2]
-    if pair in ("==", "!=", "<=", ">="):
-        return Token(TokenKind.OPERATOR, pair, start), start + 2
-
-    char = source[start]
-    if char in "<>":
-        return Token(TokenKind.OPERATOR, char, start), start + 1
-
-    raise FilterSyntaxError(f"Unexpected character {char!r}", start)
+        word = self._source[start : self._index]
+        kind = KEYWORDS.get(word.lower())
+        if kind is None:
+            return Token(TokenKind.IDENTIFIER, start, word)
+        if kind is TokenKind.TRUE:
+            return Token(kind, start, True)
+        if kind is TokenKind.FALSE:
+            return Token(kind, start, False)
+        return Token(kind, start)
 
 
 def tokenize(source: str) -> list[Token]:
-    """Split ``source`` into tokens, ending with an EOF token at ``len(source)``."""
-    tokens: list[Token] = []
-    index = 0
-
-    while index < len(source):
-        char = source[index]
-
-        if char in _WHITESPACE:
-            index += 1
-            continue
-
-        if char in _PUNCTUATION:
-            tokens.append(Token(TokenKind.PUNCT, char, index))
-            index += 1
-        elif char in "\"'":
-            token, index = _read_string(source, index)
-            tokens.append(token)
-        elif char == "-" or _is_digit(char):
-            token, index = _read_number(source, index)
-            tokens.append(token)
-        elif _is_ident_start(char):
-            token, index = _read_word(source, index)
-            tokens.append(token)
-        elif char in "=!<>":
-            token, index = _read_operator(source, index)
-            tokens.append(token)
-        else:
-            raise FilterSyntaxError(f"Unexpected character {char!r}", index)
-
-    tokens.append(Token(TokenKind.EOF, "", len(source)))
-    return tokens
+    """Split source text into tokens, ending with an EOF token at len(source)."""
+    return _Lexer(source).tokenize()

@@ -1,4 +1,22 @@
-export * from './types.ts';
-export * from './errors.ts';
-export { compileGraph } from './graph.ts';
 export { DagScheduler } from './scheduler.ts';
+export {
+  CycleError,
+  DuplicateTaskError,
+  GraphValidationError,
+  InvalidConfigurationError,
+  UnknownDependencyError,
+} from './errors.ts';
+export type {
+  FailureMode,
+  RetryPolicy,
+  RunOptions,
+  RunResult,
+  SchedulerEvent,
+  SchedulerListener,
+  SchedulerOptions,
+  TaskContext,
+  TaskDefinition,
+  TaskFunction,
+  TaskResult,
+  TaskStatus,
+} from './types.ts';

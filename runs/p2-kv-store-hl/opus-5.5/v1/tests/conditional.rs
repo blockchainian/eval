@@ -1,18 +1,69 @@
-//! Conditional writes through `set_with` and conditional deletes through
-//! `delete_if_version`, on absent, live and expired keys.
+use p2_kv_store::{Entry, EntryMeta, KvError, KvStore, ManualClock, WriteOptions};
 
-use p2_kv_store::{EntryMeta, KvError, ManualClock, Store, WriteOptions};
+const START_MS: u64 = 1_000;
+
+fn new_store() -> (KvStore<ManualClock>, ManualClock) {
+    let clock = ManualClock::new(START_MS);
+    let store = KvStore::with_clock(clock.clone());
+
+    (store, clock)
+}
+
+/// Returns a store whose key `k` is live with version 2 and value `v2`.
+fn store_with_live_key() -> (KvStore<ManualClock>, ManualClock) {
+    let (mut store, clock) = new_store();
+    store.set("k", "v1").unwrap();
+    store.set_with("k", "v2", options().ttl(500)).unwrap();
+
+    (store, clock)
+}
+
+/// Returns a store whose key `k` reached version 2 and then expired.
+fn store_with_expired_key() -> (KvStore<ManualClock>, ManualClock) {
+    let (mut store, clock) = new_store();
+    store.set("k", "v1").unwrap();
+    store.set_with("k", "v2", options().ttl(10)).unwrap();
+    clock.advance(10);
+
+    (store, clock)
+}
+
+fn options() -> WriteOptions {
+    WriteOptions::default()
+}
+
+fn already_exists(key: &str) -> KvError {
+    KvError::KeyAlreadyExists {
+        key: key.to_owned(),
+    }
+}
+
+fn not_found(key: &str) -> KvError {
+    KvError::KeyNotFound {
+        key: key.to_owned(),
+    }
+}
+
+fn mismatch(key: &str, expected: u64, actual: Option<u64>) -> KvError {
+    KvError::VersionMismatch {
+        key: key.to_owned(),
+        expected,
+        actual,
+    }
+}
+
+fn snapshot(store: &KvStore<ManualClock>) -> (Vec<Entry>, usize) {
+    (store.scan("", None), store.len())
+}
 
 mod if_absent {
     use super::*;
 
     #[test]
-    fn creates_absent_key_with_version_one() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn succeeds_on_missing_key_with_version_one() {
+        let (mut store, _clock) = new_store();
 
-        let meta = store
-            .set_with("k", "v", WriteOptions::new().if_absent())
-            .unwrap();
+        let meta = store.set_with("k", "v", options().if_absent()).unwrap();
 
         assert_eq!(
             meta,
@@ -21,42 +72,37 @@ mod if_absent {
                 expires_at: None
             }
         );
-        assert_eq!(store.get("k").unwrap().unwrap().value, b"v");
+        assert_eq!(store.get("k").unwrap().unwrap().value, b"v".to_vec());
     }
 
     #[test]
-    fn rejects_live_key_without_changing_it() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "old").unwrap();
-        let before = store.get("k").unwrap();
+    fn fails_on_live_key() {
+        let (mut store, _clock) = store_with_live_key();
 
-        let result = store.set_with("k", "new", WriteOptions::new().if_absent());
+        let err = store
+            .set_with("k", "new", options().if_absent())
+            .unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::KeyAlreadyExists {
-                key: "k".to_string()
-            })
-        );
-        assert_eq!(store.get("k").unwrap(), before);
-        assert_eq!(store.len(), 1);
+        assert_eq!(err, already_exists("k"));
     }
 
     #[test]
-    fn treats_expired_key_as_absent() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v1").unwrap();
-        store
-            .set_with("k", "v2", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.clock().advance(10);
+    fn succeeds_on_expired_key_with_version_one() {
+        let (mut store, _clock) = store_with_expired_key();
 
-        let meta = store
-            .set_with("k", "v3", WriteOptions::new().if_absent())
-            .unwrap();
+        let meta = store.set_with("k", "new", options().if_absent()).unwrap();
 
         assert_eq!(meta.version, 1);
-        assert_eq!(store.get("k").unwrap().unwrap().value, b"v3");
+    }
+
+    #[test]
+    fn succeeds_on_deleted_key_with_version_one() {
+        let (mut store, _clock) = store_with_live_key();
+        store.delete("k").unwrap();
+
+        let meta = store.set_with("k", "new", options().if_absent()).unwrap();
+
+        assert_eq!(meta.version, 1);
     }
 }
 
@@ -64,405 +110,413 @@ mod if_present {
     use super::*;
 
     #[test]
-    fn rejects_absent_key_without_creating_it() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn fails_on_missing_key() {
+        let (mut store, _clock) = new_store();
 
-        let result = store.set_with("k", "v", WriteOptions::new().if_present());
+        let err = store
+            .set_with("k", "v", options().if_present())
+            .unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::KeyNotFound {
-                key: "k".to_string()
-            })
-        );
-        assert_eq!(store.get("k").unwrap(), None);
-        assert!(store.is_empty());
+        assert_eq!(err, not_found("k"));
     }
 
     #[test]
-    fn overwrites_live_key_and_increments_version() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "old").unwrap();
+    fn succeeds_on_live_key_and_increments_version() {
+        let (mut store, _clock) = store_with_live_key();
 
-        let meta = store
-            .set_with("k", "new", WriteOptions::new().if_present())
-            .unwrap();
+        let meta = store.set_with("k", "v3", options().if_present()).unwrap();
 
-        assert_eq!(meta.version, 2);
-        let entry = store.get("k").unwrap().unwrap();
-        assert_eq!(entry.value, b"new");
-        assert_eq!(entry.version, 2);
+        assert_eq!(
+            meta,
+            EntryMeta {
+                version: 3,
+                expires_at: None
+            }
+        );
+        assert_eq!(store.get("k").unwrap().unwrap().value, b"v3".to_vec());
     }
 
     #[test]
-    fn rejects_expired_key_without_reviving_it() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("k", "old", WriteOptions::new().ttl(10))
-            .unwrap();
-        let before = store.get("k").unwrap();
-        store.clock().advance(10);
+    fn fails_on_expired_key() {
+        let (mut store, _clock) = store_with_expired_key();
 
-        let result = store.set_with("k", "new", WriteOptions::new().if_present());
+        let err = store
+            .set_with("k", "new", options().if_present())
+            .unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::KeyNotFound {
-                key: "k".to_string()
-            })
-        );
-        assert_eq!(store.get("k").unwrap(), None);
-        assert!(store.is_empty());
-
-        store.clock().set(0);
-
-        assert_eq!(store.get("k").unwrap(), before);
+        assert_eq!(err, not_found("k"));
     }
 }
 
-mod expect_version {
+mod if_version {
     use super::*;
 
     #[test]
-    fn rejects_absent_key_with_no_actual_version() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn fails_on_missing_key_without_actual() {
+        let (mut store, _clock) = new_store();
 
-        let result = store.set_with("k", "v", WriteOptions::new().expect_version(1));
+        let err = store
+            .set_with("k", "v", options().if_version(1))
+            .unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::VersionMismatch {
-                key: "k".to_string(),
-                expected: 1,
-                actual: None
-            })
-        );
-        assert!(store.is_empty());
+        assert_eq!(err, mismatch("k", 1, None));
     }
 
     #[test]
-    fn overwrites_live_key_on_matching_version() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn fails_on_missing_key_even_when_expecting_zero() {
+        let (mut store, _clock) = new_store();
+
+        let err = store
+            .set_with("k", "v", options().if_version(0))
+            .unwrap_err();
+
+        assert_eq!(err, mismatch("k", 0, None));
+    }
+
+    #[test]
+    fn succeeds_on_matching_live_version() {
+        let (mut store, _clock) = store_with_live_key();
+
+        let meta = store.set_with("k", "v3", options().if_version(2)).unwrap();
+
+        assert_eq!(meta.version, 3);
+    }
+
+    #[test]
+    fn fails_on_lower_live_version_with_actual() {
+        let (mut store, _clock) = store_with_live_key();
+
+        let err = store
+            .set_with("k", "v3", options().if_version(1))
+            .unwrap_err();
+
+        assert_eq!(err, mismatch("k", 1, Some(2)));
+    }
+
+    #[test]
+    fn fails_on_higher_live_version_with_actual() {
+        let (mut store, _clock) = store_with_live_key();
+
+        let err = store
+            .set_with("k", "v3", options().if_version(3))
+            .unwrap_err();
+
+        assert_eq!(err, mismatch("k", 3, Some(2)));
+    }
+
+    #[test]
+    fn fails_on_expired_key_without_actual() {
+        let (mut store, _clock) = store_with_expired_key();
+
+        let err = store
+            .set_with("k", "new", options().if_version(2))
+            .unwrap_err();
+
+        assert_eq!(err, mismatch("k", 2, None));
+    }
+
+    #[test]
+    fn chained_writes_track_versions() {
+        let (mut store, _clock) = new_store();
         store.set("k", "v1").unwrap();
-        store.set("k", "v2").unwrap();
+
+        let second = store.set_with("k", "v2", options().if_version(1)).unwrap();
+        let third = store.set_with("k", "v3", options().if_version(2)).unwrap();
+        let stale = store
+            .set_with("k", "v4", options().if_version(2))
+            .unwrap_err();
+
+        assert_eq!(second.version, 2);
+        assert_eq!(third.version, 3);
+        assert_eq!(stale, mismatch("k", 2, Some(3)));
+    }
+}
+
+mod combined {
+    use super::*;
+
+    #[test]
+    fn if_present_and_matching_version_succeeds_on_live_key() {
+        let (mut store, _clock) = store_with_live_key();
 
         let meta = store
-            .set_with("k", "v3", WriteOptions::new().expect_version(2))
+            .set_with("k", "v3", options().if_present().if_version(2))
             .unwrap();
 
         assert_eq!(meta.version, 3);
-        assert_eq!(store.get("k").unwrap().unwrap().value, b"v3");
     }
 
     #[test]
-    fn rejects_live_key_on_mismatched_version() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v1").unwrap();
-        store.set("k", "v2").unwrap();
-        let before = store.get("k").unwrap();
+    fn if_present_and_version_fails_with_not_found_on_missing_key() {
+        let (mut store, _clock) = new_store();
 
-        let result = store.set_with("k", "v3", WriteOptions::new().expect_version(1));
+        let err = store
+            .set_with("k", "v", options().if_present().if_version(1))
+            .unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::VersionMismatch {
-                key: "k".to_string(),
-                expected: 1,
-                actual: Some(2)
-            })
-        );
-        assert_eq!(store.get("k").unwrap(), before);
-        assert_eq!(store.len(), 1);
+        assert_eq!(err, not_found("k"));
     }
 
     #[test]
-    fn rejects_expired_key_even_with_its_former_version() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("k", "v1", WriteOptions::new().ttl(10))
-            .unwrap();
-        let before = store.get("k").unwrap();
-        store.clock().advance(10);
+    fn if_present_and_version_fails_with_not_found_on_expired_key() {
+        let (mut store, _clock) = store_with_expired_key();
 
-        let result = store.set_with("k", "v2", WriteOptions::new().expect_version(1));
+        let err = store
+            .set_with("k", "v", options().if_present().if_version(2))
+            .unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::VersionMismatch {
-                key: "k".to_string(),
-                expected: 1,
-                actual: None
-            })
-        );
-        assert!(store.is_empty());
-
-        store.clock().set(0);
-
-        assert_eq!(store.get("k").unwrap(), before);
+        assert_eq!(err, not_found("k"));
     }
 
     #[test]
-    fn rejects_version_zero_for_absent_key() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn if_present_and_wrong_version_fails_with_mismatch_on_live_key() {
+        let (mut store, _clock) = store_with_live_key();
 
-        let result = store.set_with("k", "v", WriteOptions::new().expect_version(0));
+        let err = store
+            .set_with("k", "v3", options().if_present().if_version(7))
+            .unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::VersionMismatch {
-                key: "k".to_string(),
-                expected: 0,
-                actual: None
-            })
-        );
-        assert!(store.is_empty());
-    }
-}
-
-mod combined_preconditions {
-    use super::*;
-
-    #[test]
-    fn overwrites_live_key_with_if_present_and_matching_version() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v1").unwrap();
-
-        let options = WriteOptions::new().if_present().expect_version(1);
-        let meta = store.set_with("k", "v2", options).unwrap();
-
-        assert_eq!(meta.version, 2);
-        assert_eq!(store.get("k").unwrap().unwrap().value, b"v2");
+        assert_eq!(err, mismatch("k", 7, Some(2)));
     }
 
     #[test]
-    fn rejects_absent_key_with_if_absent_and_version() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn if_absent_and_version_fails_with_already_exists_on_live_key() {
+        let (mut store, _clock) = store_with_live_key();
 
-        let options = WriteOptions::new().if_absent().expect_version(1);
-        let result = store.set_with("k", "v", options);
+        let err = store
+            .set_with("k", "v3", options().if_absent().if_version(2))
+            .unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::VersionMismatch {
-                key: "k".to_string(),
-                expected: 1,
-                actual: None
-            })
-        );
-        assert!(store.is_empty());
+        assert_eq!(err, already_exists("k"));
     }
 
     #[test]
-    fn rejects_expired_key_with_if_present_and_version_as_not_found() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("k", "v1", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.clock().advance(10);
+    fn if_absent_and_version_fails_with_mismatch_on_missing_key() {
+        let (mut store, _clock) = new_store();
 
-        let options = WriteOptions::new().if_present().expect_version(1);
-        let result = store.set_with("k", "v2", options);
+        let err = store
+            .set_with("k", "v", options().if_absent().if_version(1))
+            .unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::KeyNotFound {
-                key: "k".to_string()
-            })
-        );
-        assert!(store.is_empty());
+        assert_eq!(err, mismatch("k", 1, None));
     }
 
     #[test]
-    fn rejects_live_key_with_if_absent_and_matching_version() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v1").unwrap();
+    fn if_absent_and_if_present_fails_with_already_exists_on_live_key() {
+        let (mut store, _clock) = store_with_live_key();
 
-        let options = WriteOptions::new().if_absent().expect_version(1);
-        let result = store.set_with("k", "v2", options);
+        let err = store
+            .set_with("k", "v", options().if_absent().if_present())
+            .unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::KeyAlreadyExists {
-                key: "k".to_string()
-            })
-        );
-        assert_eq!(store.get("k").unwrap().unwrap().value, b"v1");
+        assert_eq!(err, already_exists("k"));
+    }
+
+    #[test]
+    fn if_absent_and_if_present_fails_with_not_found_on_missing_key() {
+        let (mut store, _clock) = new_store();
+
+        let err = store
+            .set_with("k", "v", options().if_absent().if_present())
+            .unwrap_err();
+
+        assert_eq!(err, not_found("k"));
+    }
+
+    #[test]
+    fn if_absent_and_if_present_fails_with_not_found_on_expired_key() {
+        let (mut store, _clock) = store_with_expired_key();
+
+        let err = store
+            .set_with("k", "v", options().if_absent().if_present())
+            .unwrap_err();
+
+        assert_eq!(err, not_found("k"));
     }
 }
 
 mod precedence {
     use super::*;
 
-    #[test]
-    fn reports_empty_key_before_every_precondition() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
-        let options = WriteOptions::new()
-            .ttl(10)
-            .if_absent()
-            .if_present()
-            .expect_version(7);
-        let result = store.set_with("", "v", options);
-
-        assert_eq!(result, Err(KvError::EmptyKey));
-        assert!(store.is_empty());
+    fn all_conditions(expected: u64) -> WriteOptions {
+        options().if_absent().if_present().if_version(expected)
     }
 
     #[test]
-    fn reports_already_exists_before_not_found_and_version_on_live_key() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v1").unwrap();
+    fn empty_key_wins_over_every_condition() {
+        let (mut store, _clock) = store_with_live_key();
 
-        let options = WriteOptions::new()
-            .if_absent()
-            .if_present()
-            .expect_version(9);
-        let result = store.set_with("k", "v2", options);
+        let err = store.set_with("", "v", all_conditions(99)).unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::KeyAlreadyExists {
-                key: "k".to_string()
-            })
-        );
+        assert_eq!(err, KvError::EmptyKey);
     }
 
     #[test]
-    fn reports_not_found_before_version_on_absent_key() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn already_exists_wins_over_not_found_and_mismatch() {
+        let (mut store, _clock) = store_with_live_key();
 
-        let options = WriteOptions::new()
-            .if_absent()
-            .if_present()
-            .expect_version(1);
-        let result = store.set_with("k", "v", options);
+        let err = store.set_with("k", "v", all_conditions(99)).unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::KeyNotFound {
-                key: "k".to_string()
-            })
-        );
+        assert_eq!(err, already_exists("k"));
     }
 
     #[test]
-    fn reports_not_found_before_version_on_expired_key() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("k", "v1", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.clock().advance(10);
+    fn not_found_wins_over_mismatch() {
+        let (mut store, _clock) = new_store();
 
-        let options = WriteOptions::new()
-            .if_absent()
-            .if_present()
-            .expect_version(1);
-        let result = store.set_with("k", "v2", options);
+        let err = store
+            .set_with("k", "v", options().if_present().if_version(99))
+            .unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::KeyNotFound {
-                key: "k".to_string()
-            })
-        );
+        assert_eq!(err, not_found("k"));
     }
 
     #[test]
-    fn reports_version_mismatch_when_presence_check_passes() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v1").unwrap();
+    fn mismatch_is_reported_last() {
+        let (mut store, _clock) = store_with_live_key();
 
-        let options = WriteOptions::new().if_present().expect_version(5);
-        let result = store.set_with("k", "v2", options);
+        let err = store
+            .set_with("k", "v", options().if_present().if_version(99))
+            .unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::VersionMismatch {
-                key: "k".to_string(),
-                expected: 5,
-                actual: Some(1)
-            })
-        );
+        assert_eq!(err, mismatch("k", 99, Some(2)));
+    }
+
+    #[test]
+    fn expired_key_counts_as_absent_for_every_level() {
+        let (mut store, _clock) = store_with_expired_key();
+
+        let all = store.set_with("k", "v", all_conditions(2)).unwrap_err();
+        let absent_and_version = store
+            .set_with("k", "v", options().if_absent().if_version(2))
+            .unwrap_err();
+
+        assert_eq!(all, not_found("k"));
+        assert_eq!(absent_and_version, mismatch("k", 2, None));
     }
 }
 
-mod failed_write_state {
+mod failed_write_keeps_state {
     use super::*;
 
+    fn assert_rejected_without_change(
+        store: &mut KvStore<ManualClock>,
+        key: &str,
+        options: WriteOptions,
+    ) {
+        let before = snapshot(store);
+
+        assert!(store.set_with(key, "changed", options).is_err());
+
+        assert_eq!(snapshot(store), before);
+    }
+
     #[test]
-    fn keeps_value_version_expiry_and_len_after_every_failure() {
-        let mut store = Store::with_clock(ManualClock::new(100));
-        store.set("other", "x").unwrap();
-        store
-            .set_with("k", "v1", WriteOptions::new().ttl(1_000))
-            .unwrap();
-        store
-            .set_with("k", "v2", WriteOptions::new().ttl(1_000))
-            .unwrap();
-        let before = store.get("k").unwrap().unwrap();
-        let scan_before = store.scan_prefix("", None);
-        assert_eq!(before.version, 2);
-        assert_eq!(before.expires_at, Some(1_100));
+    fn on_live_key() {
+        let (mut store, _clock) = store_with_live_key();
+        store.set("other", "o").unwrap();
 
-        let failures = [
-            WriteOptions::new().ttl(5).if_absent(),
-            WriteOptions::new().ttl(5).expect_version(1),
-            WriteOptions::new().ttl(5).expect_version(3),
-            WriteOptions::new().ttl(5).if_present().expect_version(1),
-        ];
-        for options in failures {
-            assert!(store.set_with("k", "changed", options).is_err());
-        }
+        assert_rejected_without_change(&mut store, "k", options().if_absent().ttl(1));
+        assert_rejected_without_change(&mut store, "k", options().if_version(1).ttl(1));
+        assert_rejected_without_change(&mut store, "", options().ttl(1));
 
-        assert_eq!(store.get("k").unwrap().unwrap(), before);
-        assert_eq!(store.scan_prefix("", None), scan_before);
+        let entry = store.get("k").unwrap().unwrap();
+        assert_eq!(entry.value, b"v2".to_vec());
+        assert_eq!(entry.version, 2);
+        assert_eq!(entry.expires_at, Some(START_MS + 500));
         assert_eq!(store.len(), 2);
     }
 
     #[test]
-    fn creates_nothing_after_failures_on_absent_key() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn on_missing_key() {
+        let (mut store, _clock) = new_store();
+        store.set("other", "o").unwrap();
 
-        let failures = [
-            WriteOptions::new().ttl(5).if_present(),
-            WriteOptions::new().ttl(5).expect_version(1),
-            WriteOptions::new().ttl(5).if_absent().expect_version(1),
-        ];
-        for options in failures {
-            assert!(store.set_with("k", "v", options).is_err());
-        }
+        assert_rejected_without_change(&mut store, "k", options().if_present());
+        assert_rejected_without_change(&mut store, "k", options().if_version(1));
 
         assert_eq!(store.get("k").unwrap(), None);
-        assert!(store.is_empty());
-
-        let meta = store.set("k", "v").unwrap();
-
-        assert_eq!(meta.version, 1);
+        assert_eq!(store.len(), 1);
     }
 
     #[test]
-    fn keeps_transaction_and_store_unchanged_after_failure_in_transaction() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v1").unwrap();
+    fn on_expired_key_keeps_it_expired() {
+        let (mut store, clock) = store_with_expired_key();
+
+        assert_rejected_without_change(&mut store, "k", options().if_present());
+        assert_rejected_without_change(&mut store, "k", options().if_version(2));
+
+        assert!(store.is_empty());
+        assert_eq!(store.purge_expired(), 1);
+
+        clock.set(START_MS);
+        assert_eq!(store.get("k").unwrap(), None);
+    }
+
+    #[test]
+    fn next_success_continues_from_unchanged_version() {
+        let (mut store, _clock) = store_with_live_key();
+        store
+            .set_with("k", "x", options().if_version(9))
+            .unwrap_err();
+
+        let meta = store.set_with("k", "v3", options().if_version(2)).unwrap();
+
+        assert_eq!(meta.version, 3);
+    }
+
+    #[test]
+    fn inside_transaction() {
+        let (mut store, _clock) = store_with_live_key();
         store.begin();
+        store.set("k", "tx").unwrap();
+        store.set("t", "t").unwrap();
 
-        let result = store.set_with("k", "v2", WriteOptions::new().expect_version(4));
-
-        assert_eq!(
-            result,
-            Err(KvError::VersionMismatch {
-                key: "k".to_string(),
-                expected: 4,
-                actual: Some(1)
-            })
-        );
+        assert_rejected_without_change(&mut store, "k", options().if_absent());
+        assert_rejected_without_change(&mut store, "k", options().if_version(2));
+        assert_rejected_without_change(&mut store, "missing", options().if_present());
+        assert_eq!(store.get("k").unwrap().unwrap().version, 3);
+        assert_eq!(store.len(), 2);
 
         store.commit().unwrap();
 
         let entry = store.get("k").unwrap().unwrap();
-        assert_eq!(entry.value, b"v1");
-        assert_eq!(entry.version, 1);
-        assert_eq!(entry.expires_at, None);
+        assert_eq!(entry.value, b"tx".to_vec());
+        assert_eq!(entry.version, 3);
+        assert_eq!(store.get("missing").unwrap(), None);
+    }
+
+    #[test]
+    fn inside_transaction_does_not_leak_into_outer_scope_on_rollback() {
+        let (mut store, _clock) = store_with_live_key();
+        let before = snapshot(&store);
+        store.begin();
+
+        assert!(store.set_with("k", "x", options().if_version(1)).is_err());
+        assert!(store.set_with("n", "x", options().if_present()).is_err());
+
+        store.rollback().unwrap();
+
+        assert_eq!(snapshot(&store), before);
+    }
+
+    #[test]
+    fn delete_in_transaction_is_respected_by_conditions() {
+        let (mut store, _clock) = store_with_live_key();
+        store.begin();
+        store.delete("k").unwrap();
+
+        let present = store
+            .set_with("k", "x", options().if_present())
+            .unwrap_err();
+        let version = store
+            .set_with("k", "x", options().if_version(2))
+            .unwrap_err();
+        let absent = store.set_with("k", "x", options().if_absent()).unwrap();
+
+        assert_eq!(present, not_found("k"));
+        assert_eq!(version, mismatch("k", 2, None));
+        assert_eq!(absent.version, 1);
     }
 }
 
@@ -470,85 +524,64 @@ mod conditional_write_with_ttl {
     use super::*;
 
     #[test]
-    fn sets_expiry_on_if_absent_create() {
-        let mut store = Store::with_clock(ManualClock::new(1_000));
+    fn if_absent_sets_expires_at() {
+        let (mut store, clock) = new_store();
+        clock.advance(25);
 
-        let options = WriteOptions::new().if_absent().ttl(50);
-        let meta = store.set_with("k", "v", options).unwrap();
+        let meta = store
+            .set_with("k", "v", options().if_absent().ttl(100))
+            .unwrap();
 
         assert_eq!(
             meta,
             EntryMeta {
                 version: 1,
-                expires_at: Some(1_050)
+                expires_at: Some(START_MS + 125)
             }
         );
+        assert_eq!(
+            store.get("k").unwrap().unwrap().expires_at,
+            Some(START_MS + 125)
+        );
+    }
 
-        store.clock().set(1_050);
+    #[test]
+    fn if_version_sets_expires_at() {
+        let (mut store, _clock) = store_with_live_key();
 
+        let meta = store
+            .set_with("k", "v3", options().if_version(2).ttl(40))
+            .unwrap();
+
+        assert_eq!(
+            meta,
+            EntryMeta {
+                version: 3,
+                expires_at: Some(START_MS + 40)
+            }
+        );
+    }
+
+    #[test]
+    fn if_present_sets_expires_at_and_expires() {
+        let (mut store, clock) = store_with_live_key();
+
+        let meta = store
+            .set_with("k", "v3", options().if_present().ttl(40))
+            .unwrap();
+        clock.advance(40);
+
+        assert_eq!(meta.expires_at, Some(START_MS + 40));
         assert_eq!(store.get("k").unwrap(), None);
     }
 
     #[test]
-    fn replaces_expiry_on_if_present_overwrite() {
-        let mut store = Store::with_clock(ManualClock::new(1_000));
-        store
-            .set_with("k", "v1", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.clock().advance(5);
+    fn if_present_without_ttl_clears_expires_at() {
+        let (mut store, _clock) = store_with_live_key();
 
-        let options = WriteOptions::new().if_present().ttl(100);
-        let meta = store.set_with("k", "v2", options).unwrap();
+        let meta = store.set_with("k", "v3", options().if_present()).unwrap();
 
-        assert_eq!(
-            meta,
-            EntryMeta {
-                version: 2,
-                expires_at: Some(1_105)
-            }
-        );
-
-        store.clock().set(1_010);
-
-        assert!(store.get("k").unwrap().is_some());
-    }
-
-    #[test]
-    fn sets_expiry_on_matching_version_overwrite() {
-        let mut store = Store::with_clock(ManualClock::new(1_000));
-        store.set("k", "v1").unwrap();
-
-        let options = WriteOptions::new().expect_version(1).ttl(20);
-        let meta = store.set_with("k", "v2", options).unwrap();
-
-        assert_eq!(
-            meta,
-            EntryMeta {
-                version: 2,
-                expires_at: Some(1_020)
-            }
-        );
-        assert_eq!(store.get("k").unwrap().unwrap().expires_at, Some(1_020));
-    }
-
-    #[test]
-    fn recreates_expired_key_with_if_absent_and_new_ttl() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("k", "v1", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.clock().set(10);
-
-        let options = WriteOptions::new().if_absent().ttl(10);
-        let meta = store.set_with("k", "v2", options).unwrap();
-
-        assert_eq!(
-            meta,
-            EntryMeta {
-                version: 1,
-                expires_at: Some(20)
-            }
-        );
+        assert_eq!(meta.expires_at, None);
     }
 }
 
@@ -556,108 +589,98 @@ mod delete_if_version {
     use super::*;
 
     #[test]
-    fn deletes_key_on_matching_version() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v1").unwrap();
-        store.set("k", "v2").unwrap();
-        store.set("other", "x").unwrap();
+    fn deletes_on_matching_version() {
+        let (mut store, _clock) = store_with_live_key();
 
         assert_eq!(store.delete_if_version("k", 2), Ok(true));
-        assert_eq!(store.get("k").unwrap(), None);
-        assert_eq!(store.len(), 1);
 
-        let meta = store.set("k", "v3").unwrap();
+        assert_eq!(store.get("k").unwrap(), None);
+        assert!(store.is_empty());
+    }
+
+    #[test]
+    fn recreate_after_delete_starts_at_version_one() {
+        let (mut store, _clock) = store_with_live_key();
+        store.delete_if_version("k", 2).unwrap();
+
+        let meta = store.set("k", "v").unwrap();
 
         assert_eq!(meta.version, 1);
     }
 
     #[test]
-    fn rejects_mismatched_version_without_deleting() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v1").unwrap();
-        store.set("k", "v2").unwrap();
-        store.set("k", "v3").unwrap();
-        let before = store.get("k").unwrap();
+    fn mismatch_reports_actual_version() {
+        let (mut store, _clock) = store_with_live_key();
 
-        let result = store.delete_if_version("k", 2);
+        let err = store.delete_if_version("k", 1).unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::VersionMismatch {
-                key: "k".to_string(),
-                expected: 2,
-                actual: Some(3)
-            })
-        );
-        assert_eq!(store.get("k").unwrap(), before);
-        assert_eq!(store.len(), 1);
+        assert_eq!(err, mismatch("k", 1, Some(2)));
     }
 
     #[test]
-    fn rejects_absent_key_with_no_actual_version() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn missing_key_reports_mismatch_without_actual() {
+        let (mut store, _clock) = new_store();
 
-        let result = store.delete_if_version("missing", 1);
+        let err = store.delete_if_version("k", 1).unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::VersionMismatch {
-                key: "missing".to_string(),
-                expected: 1,
-                actual: None
-            })
-        );
-        assert!(store.is_empty());
+        assert_eq!(err, mismatch("k", 1, None));
     }
 
     #[test]
-    fn rejects_expired_key_with_no_actual_version() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("k", "v", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.clock().advance(10);
+    fn expired_key_reports_mismatch_without_actual() {
+        let (mut store, _clock) = store_with_expired_key();
 
-        let result = store.delete_if_version("k", 1);
+        let err = store.delete_if_version("k", 2).unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::VersionMismatch {
-                key: "k".to_string(),
-                expected: 1,
-                actual: None
-            })
-        );
-        assert!(store.is_empty());
+        assert_eq!(err, mismatch("k", 2, None));
     }
 
     #[test]
-    fn rejects_empty_key() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn empty_key_is_rejected() {
+        let (mut store, _clock) = new_store();
 
         assert_eq!(store.delete_if_version("", 1), Err(KvError::EmptyKey));
     }
 
     #[test]
-    fn rejects_key_deleted_in_transaction() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v").unwrap();
+    fn failure_keeps_state() {
+        let (mut store, _clock) = store_with_live_key();
+        store.set("other", "o").unwrap();
+        let before = snapshot(&store);
+
+        assert!(store.delete_if_version("k", 1).is_err());
+        assert!(store.delete_if_version("k", 3).is_err());
+        assert!(store.delete_if_version("missing", 1).is_err());
+
+        assert_eq!(snapshot(&store), before);
+        assert_eq!(store.get("k").unwrap().unwrap().version, 2);
+    }
+
+    #[test]
+    fn failure_keeps_expired_entry_for_purge() {
+        let (mut store, _clock) = store_with_expired_key();
+
+        assert!(store.delete_if_version("k", 2).is_err());
+
+        assert_eq!(store.purge_expired(), 1);
+    }
+
+    #[test]
+    fn inside_transaction_respects_uncommitted_version() {
+        let (mut store, _clock) = store_with_live_key();
         store.begin();
-        store.delete("k").unwrap();
+        store.set("k", "tx").unwrap();
 
-        let result = store.delete_if_version("k", 1);
+        let stale = store.delete_if_version("k", 2).unwrap_err();
 
-        assert_eq!(
-            result,
-            Err(KvError::VersionMismatch {
-                key: "k".to_string(),
-                expected: 1,
-                actual: None
-            })
-        );
+        assert_eq!(stale, mismatch("k", 2, Some(3)));
+        assert_eq!(store.get("k").unwrap().unwrap().value, b"tx".to_vec());
+
+        assert_eq!(store.delete_if_version("k", 3), Ok(true));
+        assert_eq!(store.get("k").unwrap(), None);
 
         store.rollback().unwrap();
 
-        assert_eq!(store.delete_if_version("k", 1), Ok(true));
+        assert_eq!(store.get("k").unwrap().unwrap().version, 2);
     }
 }

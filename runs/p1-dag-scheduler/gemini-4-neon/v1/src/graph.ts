@@ -6,81 +6,14 @@ import {
 } from './errors.ts';
 import type { RetryPolicy, TaskDefinition } from './types.ts';
 
-export function compareIds(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-export class StringMinHeap {
-  private readonly items: string[] = [];
-
-  get size(): number {
-    return this.items.length;
+export function compareTaskIds(a: string, b: string): number {
+  if (a < b) {
+    return -1;
   }
-
-  push(value: string): void {
-    this.items.push(value);
-    this.siftUp(this.items.length - 1);
+  if (a > b) {
+    return 1;
   }
-
-  pop(): string | undefined {
-    const items = this.items;
-    if (items.length === 0) {
-      return undefined;
-    }
-    const min = items[0];
-    const last = items.pop()!;
-    if (items.length > 0) {
-      items[0] = last;
-      this.siftDown(0);
-    }
-    return min;
-  }
-
-  clear(): void {
-    this.items.length = 0;
-  }
-
-  private siftUp(index: number): void {
-    const items = this.items;
-    let current = index;
-    while (current > 0) {
-      const parent = (current - 1) >> 1;
-      if (compareIds(items[current]!, items[parent]!) < 0) {
-        const tmp = items[parent]!;
-        items[parent] = items[current]!;
-        items[current] = tmp;
-        current = parent;
-      } else {
-        break;
-      }
-    }
-  }
-
-  private siftDown(index: number): void {
-    const items = this.items;
-    const len = items.length;
-    let current = index;
-    while (true) {
-      const left = current * 2 + 1;
-      const right = left + 1;
-      let smallest = current;
-
-      if (left < len && compareIds(items[left]!, items[smallest]!) < 0) {
-        smallest = left;
-      }
-      if (right < len && compareIds(items[right]!, items[smallest]!) < 0) {
-        smallest = right;
-      }
-      if (smallest !== current) {
-        const tmp = items[current]!;
-        items[current] = items[smallest]!;
-        items[smallest] = tmp;
-        current = smallest;
-      } else {
-        break;
-      }
-    }
-  }
+  return 0;
 }
 
 export function validateTaskId(id: string): void {
@@ -95,91 +28,198 @@ export function validateRetryPolicy(retry: RetryPolicy): void {
     !Number.isInteger(retry.maxRetries) ||
     retry.maxRetries < 0
   ) {
-    throw new InvalidConfigError('retry', 'maxRetries must be a finite integer >= 0');
+    throw new InvalidConfigError('retry', 'retry.maxRetries must be a finite integer >= 0');
   }
+
   if (
     retry.delayMs !== undefined &&
     (typeof retry.delayMs !== 'number' || !Number.isFinite(retry.delayMs) || retry.delayMs < 0)
   ) {
-    throw new InvalidConfigError('retry', 'delayMs must be a finite number >= 0');
+    throw new InvalidConfigError('retry', 'retry.delayMs must be a finite number >= 0');
   }
 }
 
-function deduplicateDeps(deps: readonly string[] | undefined): string[] {
+export function deduplicateDeps(deps: readonly string[] | undefined): readonly string[] {
   if (!deps || deps.length === 0) {
     return [];
   }
-  return Array.from(new Set(deps));
+
+  const seen = new Set<string>();
+  const unique: string[] = [];
+
+  for (const depId of deps) {
+    if (!seen.has(depId)) {
+      seen.add(depId);
+      unique.push(depId);
+    }
+  }
+
+  return unique;
+}
+
+function findCycle(
+  taskIds: readonly string[],
+  depsByTask: ReadonlyMap<string, readonly string[]>
+): string[] | null {
+  const visitState = new Map<string, 0 | 1 | 2>();
+  const path: string[] = [];
+  const pathIndex = new Map<string, number>();
+
+  for (const id of taskIds) {
+    visitState.set(id, 0);
+  }
+
+  function visit(nodeId: string): string[] | null {
+    visitState.set(nodeId, 1);
+    pathIndex.set(nodeId, path.length);
+    path.push(nodeId);
+
+    const deps = depsByTask.get(nodeId) ?? [];
+    for (const depId of deps) {
+      const state = visitState.get(depId);
+      if (state === 1) {
+        const startIdx = pathIndex.get(depId) ?? 0;
+        return [...path.slice(startIdx), depId];
+      }
+
+      if (state === 0) {
+        const cycle = visit(depId);
+        if (cycle !== null) {
+          return cycle;
+        }
+      }
+    }
+
+    path.pop();
+    pathIndex.delete(nodeId);
+    visitState.set(nodeId, 2);
+    return null;
+  }
+
+  for (const id of taskIds) {
+    if (visitState.get(id) === 0) {
+      const cycle = visit(id);
+      if (cycle !== null) {
+        return cycle;
+      }
+    }
+  }
+
+  return null;
 }
 
 export function validateGraph(tasks: readonly TaskDefinition[]): void {
-  const taskIds = new Set<string>();
-  const depsMap = new Map<string, string[]>();
+  const taskIds: string[] = [];
+  const registeredIds = new Set<string>();
 
   for (const task of tasks) {
     validateTaskId(task.id);
-    if (taskIds.has(task.id)) {
+
+    if (registeredIds.has(task.id)) {
       throw new DuplicateTaskError(task.id);
     }
+
     if (task.retry !== undefined) {
       validateRetryPolicy(task.retry);
     }
-    taskIds.add(task.id);
-    depsMap.set(task.id, deduplicateDeps(task.deps));
+
+    registeredIds.add(task.id);
+    taskIds.push(task.id);
   }
 
+  const depsByTask = new Map<string, readonly string[]>();
+
   for (const task of tasks) {
-    for (const depId of task.deps ?? []) {
-      if (!taskIds.has(depId)) {
+    const rawDeps = task.deps ?? [];
+    for (const depId of rawDeps) {
+      if (!registeredIds.has(depId)) {
         throw new UnknownDependencyError(task.id, depId);
       }
     }
+    depsByTask.set(task.id, deduplicateDeps(rawDeps));
   }
 
-  const UNVISITED = 0;
-  const VISITING = 1;
-  const VISITED = 2;
+  const cycle = findCycle(taskIds, depsByTask);
+  if (cycle !== null) {
+    throw new CycleDetectedError(cycle);
+  }
+}
 
-  const state = new Map<string, number>();
-  const stack: string[] = [];
-  const stackIndex = new Map<string, number>();
+export class MinTaskHeap {
+  private readonly items: string[] = [];
 
-  for (const task of tasks) {
-    if ((state.get(task.id) ?? UNVISITED) !== UNVISITED) {
-      continue;
+  get size(): number {
+    return this.items.length;
+  }
+
+  push(id: string): void {
+    this.items.push(id);
+    this.siftUp(this.items.length - 1);
+  }
+
+  pop(): string | undefined {
+    if (this.items.length === 0) {
+      return undefined;
     }
 
-    state.set(task.id, VISITING);
-    stackIndex.set(task.id, stack.length);
-    stack.push(task.id);
+    const top = this.items[0];
+    const last = this.items.pop();
 
-    const frames: Array<{ id: string; nextIdx: number }> = [{ id: task.id, nextIdx: 0 }];
+    if (this.items.length > 0 && last !== undefined) {
+      this.items[0] = last;
+      this.siftDown(0);
+    }
 
-    while (frames.length > 0) {
-      const top = frames[frames.length - 1]!;
-      const deps = depsMap.get(top.id) ?? [];
+    return top;
+  }
 
-      if (top.nextIdx < deps.length) {
-        const depId = deps[top.nextIdx]!;
-        top.nextIdx += 1;
+  clear(): void {
+    this.items.length = 0;
+  }
 
-        const depState = state.get(depId) ?? UNVISITED;
-        if (depState === VISITING) {
-          const startIdx = stackIndex.get(depId)!;
-          throw new CycleDetectedError([...stack.slice(startIdx), depId]);
-        }
-        if (depState === UNVISITED) {
-          state.set(depId, VISITING);
-          stackIndex.set(depId, stack.length);
-          stack.push(depId);
-          frames.push({ id: depId, nextIdx: 0 });
-        }
-      } else {
-        frames.pop();
-        stack.pop();
-        stackIndex.delete(top.id);
-        state.set(top.id, VISITED);
+  private siftUp(index: number): void {
+    let current = index;
+
+    while (current > 0) {
+      const parent = Math.floor((current - 1) / 2);
+      const currentVal = this.items[current]!;
+      const parentVal = this.items[parent]!;
+
+      if (compareTaskIds(currentVal, parentVal) >= 0) {
+        break;
       }
+
+      this.items[current] = parentVal;
+      this.items[parent] = currentVal;
+      current = parent;
+    }
+  }
+
+  private siftDown(index: number): void {
+    let current = index;
+    const length = this.items.length;
+
+    while (true) {
+      const left = 2 * current + 1;
+      const right = 2 * current + 2;
+      let smallest = current;
+
+      if (left < length && compareTaskIds(this.items[left]!, this.items[smallest]!) < 0) {
+        smallest = left;
+      }
+
+      if (right < length && compareTaskIds(this.items[right]!, this.items[smallest]!) < 0) {
+        smallest = right;
+      }
+
+      if (smallest === current) {
+        break;
+      }
+
+      const temp = this.items[current]!;
+      this.items[current] = this.items[smallest]!;
+      this.items[smallest] = temp;
+      current = smallest;
     }
   }
 }
@@ -187,23 +227,24 @@ export function validateGraph(tasks: readonly TaskDefinition[]): void {
 export function topologicalSort(tasks: readonly TaskDefinition[]): string[] {
   validateGraph(tasks);
 
-  const inDegree = new Map<string, number>();
   const dependents = new Map<string, string[]>();
+  const inDegree = new Map<string, number>();
 
   for (const task of tasks) {
-    inDegree.set(task.id, 0);
     dependents.set(task.id, []);
+    inDegree.set(task.id, 0);
   }
 
   for (const task of tasks) {
     const uniqueDeps = deduplicateDeps(task.deps);
     inDegree.set(task.id, uniqueDeps.length);
+
     for (const depId of uniqueDeps) {
       dependents.get(depId)!.push(task.id);
     }
   }
 
-  const ready = new StringMinHeap();
+  const ready = new MinTaskHeap();
   for (const [id, degree] of inDegree) {
     if (degree === 0) {
       ready.push(id);
@@ -211,13 +252,15 @@ export function topologicalSort(tasks: readonly TaskDefinition[]): string[] {
   }
 
   const sorted: string[] = [];
+
   while (ready.size > 0) {
     const id = ready.pop()!;
     sorted.push(id);
 
-    for (const dependentId of dependents.get(id)!) {
-      const nextDegree = inDegree.get(dependentId)! - 1;
+    for (const dependentId of dependents.get(id) ?? []) {
+      const nextDegree = (inDegree.get(dependentId) ?? 0) - 1;
       inDegree.set(dependentId, nextDegree);
+
       if (nextDegree === 0) {
         ready.push(dependentId);
       }

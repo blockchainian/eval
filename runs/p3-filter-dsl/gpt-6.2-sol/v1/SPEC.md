@@ -173,7 +173,7 @@ Expr = ComparisonExpr | UnaryExpr | BinaryExpr
 Exports all public symbols via `__all__`:
 `FilterError`, `LexError`, `ParseError`, `EvalError`, `TokenType`, `Token`, `tokenize`, `FieldRef`, `Literal`, `ListLiteral`, `ComparisonExpr`, `UnaryExpr`, `BinaryExpr`, `Expr`, `parse`, `evaluate`, `CompiledFilter`, `compile_filter`.
 
-## Evaluation Semantics
+## Behavioral Requirements
 
 1. **Field Resolution**:
    - Traverse `field.path` step-by-step starting from `record`.

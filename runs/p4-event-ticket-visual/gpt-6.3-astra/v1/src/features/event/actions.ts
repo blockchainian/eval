@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import { DEFAULT_EVENT_SLUG } from '@/config/env';
 import {
   cancelEventRegistration,
   inviteFriendToEvent,
@@ -11,63 +12,52 @@ import {
   toggleCommunitySubscription,
   updateReminderPreference,
 } from '@/lib/api/client';
-import type { EventRegistration, ReminderChannel } from '@/types/event';
 
-async function save<T>(
-  schema: z.ZodType<T>,
-  input: unknown,
-  write: (value: T) => Promise<unknown>,
-): Promise<{ error?: string }> {
-  const result = schema.safeParse(input);
+const mutationSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('subscribe'), value: z.boolean() }),
+  z.object({ kind: z.literal('reminder'), value: z.enum(['Email', 'SMS', 'None']) }),
+  z.object({ kind: z.literal('invite'), value: z.string().trim().pipe(z.email()) }),
+  z.object({ kind: z.enum(['contact', 'report']), value: z.string().trim().min(1) }),
+  z.object({ kind: z.enum(['cancel', 'restore']) }),
+]);
+
+export type EventMutation = z.input<typeof mutationSchema>;
+
+export async function mutateEvent(input: EventMutation): Promise<boolean> {
+  const result = mutationSchema.safeParse(input);
   if (!result.success) {
-    return { error: result.error.issues[0].message };
+    return false;
   }
 
+  const mutation = result.data;
   try {
-    await write(result.data);
+    switch (mutation.kind) {
+      case 'subscribe':
+        await toggleCommunitySubscription(DEFAULT_EVENT_SLUG, mutation.value);
+        break;
+      case 'reminder':
+        await updateReminderPreference(mutation.value);
+        break;
+      case 'invite':
+        await inviteFriendToEvent(mutation.value);
+        break;
+      case 'contact':
+        await sendHostMessage(mutation.value);
+        break;
+      case 'report':
+        await reportEvent(mutation.value);
+        break;
+      case 'cancel':
+        await cancelEventRegistration();
+        break;
+      case 'restore':
+        await restoreEventRegistration();
+        break;
+    }
   } catch {
-    return { error: 'Could not save your changes. Please try again.' };
+    return false;
   }
 
   revalidatePath('/');
-  return {};
-}
-
-export async function setSubscription(subscribed: boolean) {
-  return save(z.boolean(), subscribed, (value) => toggleCommunitySubscription(undefined, value));
-}
-
-export async function setReminder(channel: ReminderChannel) {
-  return save(z.enum(['Email', 'SMS', 'None']), channel, updateReminderPreference);
-}
-
-export async function setRegistration(status: EventRegistration['status']) {
-  return save(z.enum(['going', 'cancelled']), status, (value) =>
-    value === 'going' ? restoreEventRegistration() : cancelEventRegistration(),
-  );
-}
-
-const message = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('invite'),
-    text: z.string().trim().pipe(z.email('Please provide a valid email address.')),
-  }),
-  z.object({
-    kind: z.literal('contact'),
-    text: z.string().trim().min(1, 'Message cannot be empty.'),
-  }),
-  z.object({
-    kind: z.literal('report'),
-    text: z.string().trim().min(1, 'Reason cannot be empty.'),
-  }),
-]);
-
-const send = {
-  invite: inviteFriendToEvent,
-  contact: sendHostMessage,
-  report: reportEvent,
-};
-
-export async function sendMessage(kind: z.infer<typeof message>['kind'], text: string) {
-  return save(message, { kind, text }, (value) => send[value.kind](value.text));
+  return true;
 }

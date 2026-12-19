@@ -1,8 +1,7 @@
 'use client';
 
-import { QrCode } from 'lucide-react';
 import Image from 'next/image';
-import { useState } from 'react';
+import { QrCode } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -10,105 +9,120 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  DialogTrigger,
 } from '@/components/ui/dialog';
-import type { EventTicket } from '@/types/event';
 
 interface TicketPassDialogProps {
-  ticket: EventTicket;
+  eventTitle: string;
+  attendeeName: string;
+  attendeeEmail: string;
+  qrCodeImageUrl: string;
+  checkInCode: string;
 }
 
-export function TicketPassDialog({ ticket }: TicketPassDialogProps) {
-  const [open, setOpen] = useState(false);
-
+export function TicketPassDialog({
+  eventTitle,
+  attendeeName,
+  attendeeEmail,
+  qrCodeImageUrl,
+  checkInCode,
+}: TicketPassDialogProps) {
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <Button
-        type="button"
-        variant="secondary"
-        size="icon"
-        aria-label="Show ticket QR code"
-        onClick={() => {
-          setOpen(true);
-        }}
-        className="size-11 rounded-lg bg-[var(--surface-control)] text-[var(--text-primary)] hover:bg-[var(--surface-control-hover)] md:size-9"
-      >
-        <QrCode className="size-4" aria-hidden="true" />
-      </Button>
-
-      <Button
-        type="button"
-        variant="secondary"
-        size="icon"
-        aria-label="Open Apple Wallet ticket pass"
-        onClick={() => {
-          setOpen(true);
-        }}
-        className="size-11 rounded-lg bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] md:size-9"
-      >
-        <Image
-          src="/images/apple-wallet.svg"
-          alt=""
-          width={18}
-          height={15}
-          aria-hidden="true"
-          className="h-[15px] w-[18px]"
-        />
-      </Button>
-
-      <DialogContent className="w-[min(calc(100vw-2rem),21.5rem)] overflow-hidden rounded-[20px] bg-white p-0 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.3)] ring-1 ring-black/[0.06]">
-        <div className="p-5 pb-4">
-          <div className="flex items-center justify-center rounded-2xl border border-dashed border-neutral-200 bg-white p-5">
-            <Image
-              src={ticket.qrCodeImageUrl}
-              alt={`Ticket QR code for ${ticket.eventTitle}`}
-              width={220}
-              height={220}
-              className="size-[220px] object-contain"
+    <Dialog>
+      <div className="flex items-center gap-2">
+        <DialogTrigger
+          render={
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              aria-label="Show ticket QR code"
+              className="size-11 rounded-[10px] bg-[var(--surface-control)] text-[var(--text-primary)] hover:bg-[#dfe0e6] md:size-9"
             />
-          </div>
-        </div>
+          }
+        >
+          <QrCode className="size-4" aria-hidden="true" />
+        </DialogTrigger>
 
-        <div className="px-5 pb-4">
-          <DialogTitle className="text-[16px] font-semibold tracking-tight text-[var(--text-primary)]">
-            {ticket.eventTitle}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            Check-in pass for {ticket.attendeeName} ({ticket.attendeeEmail}),
-            code {ticket.checkInCode}.
-          </DialogDescription>
-        </div>
+        <DialogTrigger
+          render={
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              aria-label="Open Apple Wallet ticket pass"
+              className="size-11 rounded-[10px] bg-[var(--surface-control)] hover:bg-[#dfe0e6] md:size-9"
+            />
+          }
+        >
+          <Image
+            src="/images/apple-wallet.svg"
+            alt=""
+            width={18}
+            height={15}
+            className="h-[15px] w-[18px]"
+            aria-hidden="true"
+          />
+        </DialogTrigger>
+      </div>
 
-        <div className="border-t border-dashed border-neutral-200" />
-
-        <dl className="grid grid-cols-2 gap-4 px-5 py-4">
-          <div className="min-w-0">
-            <dt className="text-xs text-[var(--text-secondary)]">Name</dt>
-            <dd className="mt-0.5 truncate text-[14px] font-semibold text-[var(--text-primary)]">
-              {ticket.attendeeName}
-            </dd>
-          </div>
-
-          <div className="min-w-0">
-            <dt className="text-xs text-[var(--text-secondary)]">Email</dt>
-            <dd
-              className="mt-0.5 truncate text-[14px] font-semibold text-[var(--text-primary)]"
-              title={ticket.attendeeEmail}
-            >
-              {ticket.attendeeEmail}
-            </dd>
-          </div>
-        </dl>
-
+      <DialogContent className="w-[min(calc(100vw-2rem),21.5rem)] rounded-[20px] bg-[var(--surface-elevated)] p-5 shadow-[0_24px_60px_rgba(19,21,23,0.18)] ring-1 ring-black/[0.06]">
         <DialogClose
           render={
             <button
               type="button"
-              className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-3 focus-visible:right-3 focus-visible:z-10 focus-visible:rounded-lg focus-visible:bg-neutral-900 focus-visible:px-2.5 focus-visible:py-1.5 focus-visible:text-xs focus-visible:font-medium focus-visible:text-white"
+              className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-3 focus-visible:right-3 focus-visible:rounded-md focus-visible:bg-neutral-100 focus-visible:px-2.5 focus-visible:py-1 focus-visible:text-xs focus-visible:font-medium focus-visible:text-neutral-900"
             />
           }
         >
           Close ticket pass
         </DialogClose>
+
+        <div className="flex items-center justify-center rounded-[14px] border border-dashed border-neutral-200 bg-white p-5">
+          <Image
+            src={qrCodeImageUrl}
+            alt={`Ticket QR code for ${eventTitle}`}
+            width={220}
+            height={220}
+            className="size-[220px] max-w-full object-contain"
+          />
+        </div>
+
+        <DialogTitle className="mt-4 text-[17px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+          {eventTitle}
+        </DialogTitle>
+
+        <DialogDescription className="sr-only">
+          Ticket pass for {attendeeName}. Check-in code {checkInCode}.
+        </DialogDescription>
+
+        <div
+          className="-mx-5 my-3.5 border-t border-dashed border-neutral-200"
+          aria-hidden="true"
+        />
+
+        <div className="grid grid-cols-2 gap-4">
+          <div className="min-w-0">
+            <p className="text-[12px] font-medium text-[var(--text-secondary)]">
+              Name
+            </p>
+            <p className="mt-0.5 truncate text-[14px] font-semibold text-[var(--text-primary)]">
+              {attendeeName}
+            </p>
+          </div>
+
+          <div className="min-w-0">
+            <p className="text-[12px] font-medium text-[var(--text-secondary)]">
+              Email
+            </p>
+            <p
+              className="mt-0.5 truncate text-[14px] font-semibold text-[var(--text-primary)]"
+              title={attendeeEmail}
+            >
+              {attendeeEmail}
+            </p>
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   );

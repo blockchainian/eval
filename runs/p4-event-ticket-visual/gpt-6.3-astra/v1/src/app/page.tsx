@@ -15,19 +15,21 @@ export default async function HomePage() {
 
   return (
     <>
+      <title>{event.title}</title>
       <Navigation viewer={viewer} />
-      <main className="event">
-        <div className="left-column">
+      <main className="event-layout">
+        <div className="sidebar">
           <Image className="cover" src={event.coverImageUrl} alt={event.title}
-            width={330} height={330} preload unoptimized
-            style={{ boxShadow: `0 12px 52px -10px ${event.themeColor}59` }} />
-          <Community community={event.presentedBy} hosts={event.hostedBy} going={event.going} />
+            style={{ boxShadow: `0 14px 52px -8px ${event.themeColor}55` }}
+            width={330} height={330} unoptimized preload />
+          <Community event={event} />
         </div>
-        <div className="details">
+        <article>
           <EventHeader event={event} />
-          <Registration registration={event.registration} startsIn={event.schedule.startsInLabel} ticket={ticket} />
+          <Registration registration={event.registration} ticket={ticket}
+            startsIn={event.schedule.startsInLabel} />
           <About about={event.about} />
-        </div>
+        </article>
       </main>
     </>
   );

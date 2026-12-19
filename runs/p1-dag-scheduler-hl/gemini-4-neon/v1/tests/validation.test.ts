@@ -2,241 +2,255 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
-  CycleDetectedError,
+  CyclicDependencyError,
   DagScheduler,
   DuplicateTaskError,
   InvalidConfigError,
-  topologicalSort,
+  SchedulerValidationError,
   UnknownDependencyError,
+  sortTasksTopologically,
+  validateTaskGraph,
 } from '../src/index.ts';
-import type { TaskDefinition } from '../src/index.ts';
+import type { FailureMode, TaskDefinition } from '../src/index.ts';
+
+const noop = () => undefined;
 
 describe('Task graph validation', () => {
-  it('rejects empty and whitespace-only task IDs', () => {
-    for (const badId of ['', ' ', '\t\n  ']) {
-      const scheduler = new DagScheduler([{ id: badId, run: () => 1 }]);
+  describe('invalid configuration', () => {
+    it('rejects empty and whitespace-only task IDs', () => {
+      for (const id of ['', ' ', '   ', '\t\n']) {
+        assert.throws(
+          () => validateTaskGraph([{ id, run: noop }]),
+          (err: unknown) => {
+            assert.ok(err instanceof InvalidConfigError);
+            assert.ok(err instanceof SchedulerValidationError);
+            assert.equal(err.code, 'INVALID_CONFIG');
+            assert.equal(err.setting, 'taskId');
+            return true;
+          }
+        );
+      }
+    });
+
+    it('rejects invalid concurrency limits', () => {
+      for (const concurrency of [0, -1, 1.5, Number.NaN, -Infinity]) {
+        assert.throws(
+          () => validateTaskGraph([], { concurrency }),
+          (err: unknown) => {
+            assert.ok(err instanceof InvalidConfigError);
+            assert.equal(err.code, 'INVALID_CONFIG');
+            assert.equal(err.setting, 'concurrency');
+            return true;
+          }
+        );
+      }
+    });
+
+    it('accepts Infinity and positive integer concurrency limits', () => {
+      validateTaskGraph([], { concurrency: Infinity });
+      validateTaskGraph([], { concurrency: 1 });
+      validateTaskGraph([], { concurrency: 8 });
+    });
+
+    it('rejects invalid failureMode values', () => {
       assert.throws(
-        () => scheduler.validate(),
+        () =>
+          validateTaskGraph([], {
+            failureMode: 'invalid-mode' as FailureMode,
+          }),
         (err: unknown) => {
           assert.ok(err instanceof InvalidConfigError);
-          assert.equal(err.setting, 'task.id');
+          assert.equal(err.code, 'INVALID_CONFIG');
+          assert.equal(err.setting, 'failureMode');
           return true;
-        },
+        }
       );
-    }
+    });
+
+    it('rejects invalid retry.maxRetries values', () => {
+      for (const maxRetries of [-1, 0.5, Number.NaN, Infinity, -Infinity]) {
+        assert.throws(
+          () =>
+            validateTaskGraph([
+              { id: 'a', retry: { maxRetries }, run: noop },
+            ]),
+          (err: unknown) => {
+            assert.ok(err instanceof InvalidConfigError);
+            assert.equal(err.code, 'INVALID_CONFIG');
+            assert.equal(err.setting, 'retry.maxRetries');
+            assert.equal(err.taskId, 'a');
+            return true;
+          }
+        );
+      }
+    });
+
+    it('rejects invalid retry.delayMs values', () => {
+      for (const delayMs of [-1, -0.1, Number.NaN, Infinity, -Infinity]) {
+        assert.throws(
+          () =>
+            validateTaskGraph([
+              { id: 'a', retry: { maxRetries: 1, delayMs }, run: noop },
+            ]),
+          (err: unknown) => {
+            assert.ok(err instanceof InvalidConfigError);
+            assert.equal(err.code, 'INVALID_CONFIG');
+            assert.equal(err.setting, 'retry.delayMs');
+            assert.equal(err.taskId, 'a');
+            return true;
+          }
+        );
+      }
+    });
   });
 
-  it('rejects duplicate task IDs and identifies the duplicate', () => {
-    const scheduler = new DagScheduler([
-      { id: 'dup', run: () => 1 },
-      { id: 'other', run: () => 2 },
-      { id: 'dup', run: () => 3 },
-    ]);
-    assert.throws(
-      () => scheduler.validate(),
-      (err: unknown) => {
-        assert.ok(err instanceof DuplicateTaskError);
-        assert.equal(err.taskId, 'dup');
-        return true;
-      },
-    );
+  describe('graph structure errors', () => {
+    it('rejects duplicate task IDs and identifies the duplicate', () => {
+      const tasks: TaskDefinition[] = [
+        { id: 'a', run: noop },
+        { id: 'b', run: noop },
+        { id: 'a', run: noop },
+      ];
+
+      assert.throws(
+        () => validateTaskGraph(tasks),
+        (err: unknown) => {
+          assert.ok(err instanceof DuplicateTaskError);
+          assert.equal(err.code, 'DUPLICATE_TASK');
+          assert.equal(err.taskId, 'a');
+          return true;
+        }
+      );
+    });
+
+    it('rejects unknown dependencies and identifies task and missing dependency', () => {
+      const tasks: TaskDefinition[] = [
+        { id: 'build', dependencies: ['missing-dep'], run: noop },
+      ];
+
+      assert.throws(
+        () => validateTaskGraph(tasks),
+        (err: unknown) => {
+          assert.ok(err instanceof UnknownDependencyError);
+          assert.equal(err.code, 'UNKNOWN_DEPENDENCY');
+          assert.equal(err.taskId, 'build');
+          assert.equal(err.dependencyId, 'missing-dep');
+          return true;
+        }
+      );
+    });
+
+    it('rejects self-dependencies and reports the self cycle', () => {
+      const tasks: TaskDefinition[] = [
+        { id: 'self', dependencies: ['self'], run: noop },
+      ];
+
+      assert.throws(
+        () => validateTaskGraph(tasks),
+        (err: unknown) => {
+          assert.ok(err instanceof CyclicDependencyError);
+          assert.equal(err.code, 'CYCLIC_DEPENDENCY');
+          assert.deepEqual(err.cycle, ['self', 'self']);
+          return true;
+        }
+      );
+    });
+
+    it('rejects multi-node cycles and reports an ordered closed cycle', () => {
+      const tasks: TaskDefinition[] = [
+        { id: 'root', run: noop },
+        { id: 'a', dependencies: ['root', 'b'], run: noop },
+        { id: 'b', dependencies: ['c'], run: noop },
+        { id: 'c', dependencies: ['a'], run: noop },
+      ];
+
+      assert.throws(
+        () => validateTaskGraph(tasks),
+        (err: unknown) => {
+          assert.ok(err instanceof CyclicDependencyError);
+          assert.equal(err.code, 'CYCLIC_DEPENDENCY');
+          assert.equal(err.cycle[0], err.cycle[err.cycle.length - 1]);
+          assert.deepEqual(err.cycle, ['a', 'b', 'c', 'a']);
+          return true;
+        }
+      );
+    });
   });
 
-  it('rejects unknown dependencies and identifies task and missing dependency', () => {
-    const scheduler = new DagScheduler([
-      { id: 'a', run: () => 1 },
-      { id: 'b', dependencies: ['a', 'missing'], run: () => 2 },
-    ]);
-    assert.throws(
-      () => scheduler.validate(),
-      (err: unknown) => {
-        assert.ok(err instanceof UnknownDependencyError);
-        assert.equal(err.taskId, 'b');
-        assert.equal(err.dependencyId, 'missing');
-        return true;
-      },
-    );
-  });
+  describe('validation precedence over cancellation', () => {
+    it('fails with validation error before running any task even when pre-aborted', async () => {
+      let ran = false;
+      const controller = new AbortController();
+      controller.abort();
 
-  it('detects self-dependency cycles and reports [id, id]', () => {
-    const scheduler = new DagScheduler([
-      { id: 'a', dependencies: ['a'], run: () => 1 },
-    ]);
-    assert.throws(
-      () => scheduler.validate(),
-      (err: unknown) => {
-        assert.ok(err instanceof CycleDetectedError);
-        assert.deepEqual(err.cycle, ['a', 'a']);
-        return true;
-      },
-    );
-  });
-
-  it('detects multi-node cycles and reports an ordered cycle starting and ending with the same ID', () => {
-    const scheduler = new DagScheduler([
-      { id: 'root', run: () => 0 },
-      { id: 'a', dependencies: ['b', 'root'], run: () => 1 },
-      { id: 'b', dependencies: ['c'], run: () => 2 },
-      { id: 'c', dependencies: ['a'], run: () => 3 },
-    ]);
-    assert.throws(
-      () => scheduler.validate(),
-      (err: unknown) => {
-        assert.ok(err instanceof CycleDetectedError);
-        assert.ok(err.cycle.length >= 4);
-        assert.equal(err.cycle[0], err.cycle[err.cycle.length - 1]);
-        assert.deepEqual(err.cycle, ['a', 'b', 'c', 'a']);
-        return true;
-      },
-    );
-  });
-
-  it('rejects invalid concurrency limits', () => {
-    for (const badConcurrency of [0, -1, -Infinity, 1.5, Number.NaN]) {
       const scheduler = new DagScheduler(
-        [{ id: 'a', run: () => 1 }],
-        { concurrency: badConcurrency },
-      );
-      assert.throws(
-        () => scheduler.validate(),
-        (err: unknown) => {
-          assert.ok(err instanceof InvalidConfigError);
-          assert.equal(err.setting, 'concurrency');
-          return true;
-        },
-      );
-    }
-
-    // Valid concurrency values
-    new DagScheduler([{ id: 'a', run: () => 1 }], { concurrency: 1 }).validate();
-    new DagScheduler([{ id: 'a', run: () => 1 }], { concurrency: Infinity }).validate();
-  });
-
-  it('rejects invalid failure mode', () => {
-    const scheduler = new DagScheduler(
-      [{ id: 'a', run: () => 1 }],
-      { failureMode: 'ignore' as never },
-    );
-    assert.throws(
-      () => scheduler.validate(),
-      (err: unknown) => {
-        assert.ok(err instanceof InvalidConfigError);
-        assert.equal(err.setting, 'failureMode');
-        return true;
-      },
-    );
-  });
-
-  it('rejects invalid retry policies', () => {
-    const badMaxRetries = [-1, 0.5, Number.NaN, Infinity, -Infinity];
-    for (const maxRetries of badMaxRetries) {
-      const scheduler = new DagScheduler([
-        { id: 'a', retry: { maxRetries }, run: () => 1 },
-      ]);
-      assert.throws(
-        () => scheduler.validate(),
-        (err: unknown) => {
-          assert.ok(err instanceof InvalidConfigError);
-          assert.equal(err.setting, 'retry.maxRetries');
-          return true;
-        },
-      );
-    }
-
-    const badDelays = [-1, -0.01, Number.NaN, Infinity, -Infinity];
-    for (const delayMs of badDelays) {
-      const scheduler = new DagScheduler([
-        { id: 'a', retry: { maxRetries: 1, delayMs }, run: () => 1 },
-      ]);
-      assert.throws(
-        () => scheduler.validate(),
-        (err: unknown) => {
-          assert.ok(err instanceof InvalidConfigError);
-          assert.equal(err.setting, 'retry.delayMs');
-          return true;
-        },
-      );
-    }
-  });
-
-  it('fails with validation error before running any task even when pre-cancelled', async () => {
-    let executed = false;
-    const configController = new AbortController();
-    configController.abort('already-aborted');
-
-    const runController = new AbortController();
-    runController.abort('run-aborted');
-
-    const scheduler = new DagScheduler(
-      [
-        {
-          id: 'a',
-          dependencies: ['nonexistent'],
-          run: () => {
-            executed = true;
-            return 1;
+        [
+          {
+            id: 'a',
+            dependencies: ['b'],
+            run: () => {
+              ran = true;
+            },
           },
-        },
-      ],
-      { signal: configController.signal },
-    );
+          {
+            id: 'b',
+            dependencies: ['a'],
+            run: () => {
+              ran = true;
+            },
+          },
+        ],
+        { signal: controller.signal }
+      );
 
-    await assert.rejects(
-      () => scheduler.run({ signal: runController.signal }),
-      (err: unknown) => {
-        assert.ok(err instanceof UnknownDependencyError);
-        assert.equal(err.taskId, 'a');
-        assert.equal(err.dependencyId, 'nonexistent');
-        return true;
-      },
-    );
-    assert.equal(executed, false);
+      await assert.rejects(
+        () => scheduler.run({ signal: controller.signal }),
+        (err: unknown) => {
+          assert.ok(err instanceof CyclicDependencyError);
+          assert.deepEqual(err.cycle, ['a', 'b', 'a']);
+          return true;
+        }
+      );
+      assert.equal(ran, false);
+    });
   });
 });
 
 describe('Deterministic topological ordering', () => {
-  it('breaks ties using standard JS lexicographical string comparison', () => {
+  it('returns an empty list for an empty graph', () => {
+    assert.deepEqual(sortTasksTopologically([]), []);
+  });
+
+  it('breaks ties by standard JavaScript lexicographical order', () => {
     const tasks: TaskDefinition[] = [
-      { id: 'a2', run: () => 1 },
-      { id: 'a10', run: () => 2 },
-      { id: 'B', run: () => 3 },
-      { id: 'a', run: () => 4 },
+      { id: 'task-10', run: noop },
+      { id: 'task-2', run: noop },
+      { id: 'Alpha', run: noop },
+      { id: 'alpha', run: noop },
+      { id: 'z', dependencies: ['task-2'], run: noop },
+      { id: 'a', dependencies: ['Alpha'], run: noop },
     ];
-    // Standard UTF-16 code unit order: 'B' < 'a' < 'a10' < 'a2'
-    assert.deepEqual(topologicalSort(tasks), ['B', 'a', 'a10', 'a2']);
-  });
 
-  it('computes deterministic topological order across dependencies and ties', () => {
-    const scheduler = new DagScheduler([
-      { id: 'd', dependencies: ['b', 'c'], run: () => 'd' },
-      { id: 'c', dependencies: ['a'], run: () => 'c' },
-      { id: 'b', dependencies: ['a'], run: () => 'b' },
-      { id: 'e', run: () => 'e' },
-      { id: 'a', run: () => 'a' },
+    const order = sortTasksTopologically(tasks);
+    assert.deepEqual(order, [
+      'Alpha',
+      'a',
+      'alpha',
+      'task-10',
+      'task-2',
+      'z',
     ]);
-    // Ready initially: 'a', 'e' -> pick 'a'
-    // After 'a': ready are 'b', 'c', 'e' -> pick 'b', then 'c'
-    // After 'c': ready are 'd', 'e' -> pick 'd', then 'e'
-    assert.deepEqual(scheduler.getTopologicalOrder(), ['a', 'b', 'c', 'd', 'e']);
+
+    const scheduler = new DagScheduler(tasks);
+    assert.deepEqual(scheduler.getTopologicalOrder(), order);
   });
 
-  it('handles duplicate dependency declarations in topological sort', () => {
-    const order = topologicalSort([
-      { id: 'b', dependencies: ['a', 'a', 'a'], run: () => 2 },
-      { id: 'a', run: () => 1 },
-    ]);
-    assert.deepEqual(order, ['a', 'b']);
-  });
-});
+  it('deduplicates repeated dependencies when computing topological order', () => {
+    const tasks: TaskDefinition[] = [
+      { id: 'b', dependencies: ['a', 'a', 'a'], run: noop },
+      { id: 'a', run: noop },
+    ];
 
-describe('Empty task graph', () => {
-  it('succeeds immediately with empty results and completion order', async () => {
-    const scheduler = new DagScheduler([]);
-    assert.deepEqual(scheduler.getTopologicalOrder(), []);
-
-    const result = await scheduler.run();
-    assert.equal(result.success, true);
-    assert.equal(result.results.size, 0);
-    assert.deepEqual(result.completionOrder, []);
+    assert.deepEqual(sortTasksTopologically(tasks), ['a', 'b']);
   });
 });

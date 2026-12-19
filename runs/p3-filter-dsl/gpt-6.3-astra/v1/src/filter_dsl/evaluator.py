@@ -8,7 +8,12 @@ from .errors import EvalError
 from .parser import parse
 
 _MISSING = object()
-_ORDER = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge}
+_ORDERING = {
+    "<": operator.lt,
+    "<=": operator.le,
+    ">": operator.gt,
+    ">=": operator.ge,
+}
 
 
 def _resolve(field: FieldRef, record: Mapping[str, Any]) -> Any:
@@ -32,23 +37,27 @@ def _is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _contains(container: object, value: object) -> bool:
-    if isinstance(container, str) and isinstance(value, str):
-        return value in container
-    if isinstance(container, (list, tuple)):
-        return any(_equal(item, value) for item in container)
+def _contains(value: object, item: object) -> bool:
+    if isinstance(value, str):
+        if not isinstance(item, str):
+            raise EvalError("String containment requires a string literal")
+        return item in value
 
-    raise EvalError("contains requires two strings or a list or tuple on the left")
+    if isinstance(value, (list, tuple)):
+        return any(_equal(element, item) for element in value)
+
+    raise EvalError("Containment requires a string, list, or tuple field")
 
 
-def _compare(expr: ComparisonExpr, left: Any) -> bool:
+def _compare(expr: ComparisonExpr, record: Mapping[str, Any]) -> bool:
+    left = _resolve(expr.field, record)
     op = expr.operator
     if left is _MISSING:
         return op == "!="
 
     if isinstance(expr.value, ListLiteral):
         if op != "in":
-            raise EvalError("Only in accepts a list literal")
+            raise EvalError("Only 'in' accepts a list literal")
         return any(_equal(left, item.value) for item in expr.value.items)
 
     right = expr.value.value
@@ -59,19 +68,19 @@ def _compare(expr: ComparisonExpr, left: Any) -> bool:
     if op == "contains":
         return _contains(left, right)
 
-    if op not in _ORDER:
-        raise EvalError(f"Invalid comparison operator {op!r} for a scalar")
+    if op not in _ORDERING:
+        raise EvalError(f"Invalid comparison operator: {op}")
     if (_is_number(left) and _is_number(right)) or (
         isinstance(left, str) and isinstance(right, str)
     ):
-        return _ORDER[op](left, right)
+        return _ORDERING[op](left, right)
 
-    raise EvalError(f"{op} requires two numbers or two strings")
+    raise EvalError(f"Operator {op} requires two numbers or two strings")
 
 
 def evaluate(expr: Expr, record: Mapping[str, Any]) -> bool:
     if isinstance(expr, ComparisonExpr):
-        return _compare(expr, _resolve(expr.field, record))
+        return _compare(expr, record)
     if isinstance(expr, UnaryExpr) and expr.operator == "NOT":
         return not evaluate(expr.operand, record)
 
@@ -81,7 +90,7 @@ def evaluate(expr: Expr, record: Mapping[str, Any]) -> bool:
         if expr.operator == "OR":
             return evaluate(expr.left, record) or evaluate(expr.right, record)
 
-    raise EvalError(f"Unknown operator {expr.operator!r}")
+    raise EvalError("Invalid filter expression")
 
 
 @dataclass(frozen=True)

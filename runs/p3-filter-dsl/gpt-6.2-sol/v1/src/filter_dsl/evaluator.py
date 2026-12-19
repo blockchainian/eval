@@ -9,7 +9,7 @@ from .parser import parse
 
 
 _MISSING = object()
-_ORDERING = {"<": lt, "<=": le, ">": gt, ">=": ge}
+_ORDER = {"<": lt, "<=": le, ">": gt, ">=": ge}
 
 
 def _resolve(field: FieldRef, record: Mapping[str, Any]) -> Any:
@@ -17,7 +17,9 @@ def _resolve(field: FieldRef, record: Mapping[str, Any]) -> Any:
     for key in field.path:
         if not isinstance(current, Mapping) or key not in current:
             return _MISSING
+
         current = current[key]
+
     return current
 
 
@@ -25,12 +27,13 @@ def _is_number(value: Any) -> TypeGuard[int | float]:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _strict_equal(left: Any, right: str | int | float | bool | None) -> bool:
+def _equals(left: Any, right: str | int | float | bool | None) -> bool:
     if right is None or isinstance(right, bool):
         return left is right
     if isinstance(right, str):
-        return isinstance(left, str) and bool(left == right)
-    return _is_number(left) and bool(left == right)
+        return isinstance(left, str) and left == right
+
+    return _is_number(left) and left == right
 
 
 def _compare(expr: ComparisonExpr, record: Mapping[str, Any]) -> bool:
@@ -40,28 +43,33 @@ def _compare(expr: ComparisonExpr, record: Mapping[str, Any]) -> bool:
         return operator == "!="
 
     if operator == "in" and isinstance(expr.value, ListLiteral):
-        return any(_strict_equal(left, item.value) for item in expr.value.items)
+        return any(_equals(left, item.value) for item in expr.value.items)
     if not isinstance(expr.value, Literal):
-        raise EvalError(f"Invalid operand for {operator!r}")
-    right = expr.value.value
+        raise EvalError(f"Expected a literal for {operator!r}")
 
+    right = expr.value.value
     if operator == "==":
-        return _strict_equal(left, right)
+        return _equals(left, right)
     if operator == "!=":
-        return not _strict_equal(left, right)
+        return not _equals(left, right)
     if operator == "contains":
         if isinstance(left, str) and isinstance(right, str):
             return right in left
         if isinstance(left, (list, tuple)):
-            return any(_strict_equal(item, right) for item in left)
-        raise EvalError("Contains requires a string with a string operand, or a list or tuple")
-    if operator in _ORDERING:
+            return any(_equals(item, right) for item in left)
+
+        raise EvalError("'contains' requires a list, a tuple, or two strings")
+
+    compare = _ORDER.get(operator)
+    if compare is not None:
         if (_is_number(left) and _is_number(right)) or (
             isinstance(left, str) and isinstance(right, str)
         ):
-            return bool(_ORDERING[operator](left, right))
-        raise EvalError("Ordering requires two numbers or two strings")
-    raise EvalError(f"Unknown comparison operator {operator!r}")
+            return compare(left, right)
+
+        raise EvalError(f"{operator!r} requires two numbers or two strings")
+
+    raise EvalError(f"Invalid comparison operator {operator!r} or operand")
 
 
 def evaluate(expr: Expr, record: Mapping[str, Any]) -> bool:
@@ -74,7 +82,8 @@ def evaluate(expr: Expr, record: Mapping[str, Any]) -> bool:
             return evaluate(expr.left, record) and evaluate(expr.right, record)
         if expr.operator == "OR":
             return evaluate(expr.left, record) or evaluate(expr.right, record)
-    raise EvalError(f"Invalid expression {expr!r}")
+
+    raise EvalError("Invalid expression or boolean operator")
 
 
 @dataclass(frozen=True)

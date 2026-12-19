@@ -1,7 +1,7 @@
 export class SchedulerError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = new.target.name;
+    this.name = 'SchedulerError';
   }
 }
 
@@ -10,6 +10,7 @@ export class DuplicateTaskError extends SchedulerError {
 
   constructor(taskId: string) {
     super(`Duplicate task ID: ${taskId}`);
+    this.name = 'DuplicateTaskError';
     this.taskId = taskId;
   }
 }
@@ -19,7 +20,8 @@ export class UnknownDependencyError extends SchedulerError {
   readonly dependencyId: string;
 
   constructor(taskId: string, dependencyId: string) {
-    super(`Task "${taskId}" depends on unknown task "${dependencyId}"`);
+    super(`Task ${taskId} depends on unknown task ${dependencyId}`);
+    this.name = 'UnknownDependencyError';
     this.taskId = taskId;
     this.dependencyId = dependencyId;
   }
@@ -30,6 +32,7 @@ export class CycleDetectedError extends SchedulerError {
 
   constructor(cycle: readonly string[]) {
     super(`Dependency cycle: ${cycle.join(' -> ')}`);
+    this.name = 'CycleDetectedError';
     this.cycle = [...cycle];
   }
 }
@@ -39,6 +42,7 @@ export class InvalidConfigError extends SchedulerError {
 
   constructor(field: string, message: string) {
     super(message);
+    this.name = 'InvalidConfigError';
     this.field = field;
   }
 }

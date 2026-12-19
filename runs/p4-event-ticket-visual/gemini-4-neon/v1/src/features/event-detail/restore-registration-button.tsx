@@ -5,11 +5,11 @@ import { Button } from '@/components/ui/button';
 import { restoreRegistrationAction } from '@/features/event-detail/actions';
 
 interface RestoreRegistrationButtonProps {
-  eventSlug: string;
+  slug: string;
 }
 
 export function RestoreRegistrationButton({
-  eventSlug,
+  slug,
 }: RestoreRegistrationButtonProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -18,7 +18,8 @@ export function RestoreRegistrationButton({
     setErrorMessage(null);
 
     startTransition(async () => {
-      const result = await restoreRegistrationAction(eventSlug);
+      const result = await restoreRegistrationAction({ slug });
+
       if (!result.ok) {
         setErrorMessage(result.error);
       }
@@ -26,18 +27,19 @@ export function RestoreRegistrationButton({
   }
 
   return (
-    <div>
+    <div className="flex flex-col items-start gap-2">
       <Button
         type="button"
+        variant="default"
         disabled={isPending}
         onClick={handleRestore}
-        className="h-11 rounded-lg px-4 text-sm font-medium md:h-9"
+        className="h-11 rounded-[10px] px-4 text-[13.5px] font-medium md:h-9"
       >
         {isPending ? 'Registering...' : 'Register Again'}
       </Button>
 
       {errorMessage ? (
-        <p role="alert" className="mt-2 text-xs font-medium text-red-700">
+        <p role="alert" className="text-xs font-medium text-red-700">
           {errorMessage}
         </p>
       ) : null}

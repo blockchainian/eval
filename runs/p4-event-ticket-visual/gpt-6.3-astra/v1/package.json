@@ -9,7 +9,7 @@
     "dev:web": "next dev",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
     "test": "node --test mock-api/*.test.ts"
   },

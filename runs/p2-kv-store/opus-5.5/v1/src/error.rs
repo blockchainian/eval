@@ -1,5 +1,3 @@
-//! Errors returned by store operations.
-
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +28,7 @@ impl fmt::Display for StoreError {
                 actual: Some(actual),
             } => write!(
                 f,
-                "version mismatch for key '{key}': expected {expected}, found {actual}"
+                "version mismatch for key '{key}': expected {expected}, actual {actual}"
             ),
             StoreError::VersionMismatch {
                 key,
@@ -38,7 +36,7 @@ impl fmt::Display for StoreError {
                 actual: None,
             } => write!(
                 f,
-                "version mismatch for key '{key}': expected {expected}, but the key does not exist"
+                "version mismatch for key '{key}': expected {expected}, but key does not exist"
             ),
             StoreError::KeyAlreadyExists { key } => write!(f, "key '{key}' already exists"),
             StoreError::KeyNotFound { key } => write!(f, "key '{key}' not found"),

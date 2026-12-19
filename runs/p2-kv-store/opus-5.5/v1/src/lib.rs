@@ -1,4 +1,4 @@
-//! Zero-dependency in-memory key-value store with TTL, optimistic concurrency
+//! Transactional in-memory key-value store with TTL, optimistic concurrency
 //! control, ordered prefix scans and nested transactions.
 
 pub mod clock;

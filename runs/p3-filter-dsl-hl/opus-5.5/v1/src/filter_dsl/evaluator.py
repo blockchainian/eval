@@ -1,18 +1,33 @@
-"""Evaluation of syntax trees against mapping records, and the compiled Filter."""
+"""Evaluation of a syntax tree against a mapping record."""
 
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
-from typing import Any
+from collections.abc import Callable, Mapping
+from enum import Enum
+from operator import ge, gt, le, lt
+from typing import Any, assert_never
 
 from .errors import FilterEvaluationError
-from .lexer import Scalar
-from .parser import And, Comparison, Node, Not, Or, parse
-
-_MISSING = object()
+from .nodes import And, Comparison, Expression, Not, Operator, Or, Scalar
 
 
-def _resolve(record: Mapping[str, Any], path: tuple[str, ...]) -> Any:
-    current: Any = record
+class _Missing(Enum):
+    """Marker for a field path that does not resolve, distinct from None."""
+
+    MISSING = "missing"
+
+
+_MISSING = _Missing.MISSING
+
+_ORDERINGS: dict[Operator, Callable[[Any, Any], bool]] = {
+    Operator.LT: lt,
+    Operator.LE: le,
+    Operator.GT: gt,
+    Operator.GE: ge,
+}
+
+
+def resolve_field(record: Mapping[str, object], path: tuple[str, ...]) -> object:
+    """Walk a dotted path through nested mappings, returning _MISSING if it breaks."""
+    current: object = record
     for key in path:
         if not isinstance(current, Mapping) or key not in current:
             return _MISSING
@@ -20,97 +35,74 @@ def _resolve(record: Mapping[str, Any], path: tuple[str, ...]) -> Any:
     return current
 
 
-def _equals_strictly(left: Any, right: Any) -> bool:
+def strict_equals(left: object, right: object) -> bool:
+    """Equality where bool never equals int or float."""
     if isinstance(left, bool) or isinstance(right, bool):
         return isinstance(left, bool) and isinstance(right, bool) and left == right
     return bool(left == right)
 
 
-def _is_number(value: Any) -> bool:
+def _is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _compare_order(operator: str, left: Any, right: Scalar) -> bool:
-    both_numbers = _is_number(left) and _is_number(right)
-    both_strings = isinstance(left, str) and isinstance(right, str)
+def _compare_order(operator: Operator, value: object, operand: Scalar) -> bool:
+    both_numbers = _is_number(value) and _is_number(operand)
+    both_strings = isinstance(value, str) and isinstance(operand, str)
     if not (both_numbers or both_strings):
         raise FilterEvaluationError(
-            f"Cannot apply {operator!r} to {type(left).__name__} and {type(right).__name__}"
+            f"Cannot order {type(value).__name__} against {type(operand).__name__}"
         )
 
-    if operator == "<":
-        return left < right
-    if operator == "<=":
-        return left <= right
-    if operator == ">":
-        return left > right
-    return left >= right
+    return _ORDERINGS[operator](value, operand)
 
 
-def _check_contains(value: Any, operand: Scalar) -> bool:
+def _contains(value: object, operand: Scalar) -> bool:
     if isinstance(value, str):
         if not isinstance(operand, str):
             raise FilterEvaluationError(
-                f"'CONTAINS' on a string requires a string operand, not {type(operand).__name__}"
+                f"Cannot search a str for {type(operand).__name__}"
             )
         return operand in value
-
     if isinstance(value, (list, tuple)):
-        return any(_equals_strictly(item, operand) for item in value)
+        return any(strict_equals(item, operand) for item in value)
+    raise FilterEvaluationError(
+        f"'contains' requires a str, list or tuple field, got {type(value).__name__}"
+    )
 
-    raise FilterEvaluationError(f"'CONTAINS' is not supported on {type(value).__name__}")
 
+def _evaluate_comparison(comparison: Comparison, record: Mapping[str, object]) -> bool:
+    value = resolve_field(record, comparison.path)
+    operator = comparison.operator
+    operand = comparison.operand
 
-def _evaluate_comparison(node: Comparison, record: Mapping[str, Any]) -> bool:
-    value = _resolve(record, node.path)
     if value is _MISSING:
-        return node.operator == "!="
+        return operator is Operator.NE
 
-    if node.operator == "==":
-        return _equals_strictly(value, node.operand)
-    if node.operator == "!=":
-        return not _equals_strictly(value, node.operand)
-    if node.operator == "IN":
-        return any(_equals_strictly(value, item) for item in node.operand)
-    if node.operator == "CONTAINS":
-        return _check_contains(value, node.operand)
-    return _compare_order(node.operator, value, node.operand)
+    if isinstance(operand, tuple):
+        return any(strict_equals(value, item) for item in operand)
 
-
-def _evaluate_node(node: Node, record: Mapping[str, Any]) -> bool:
-    if isinstance(node, Comparison):
-        return _evaluate_comparison(node, record)
-    if isinstance(node, Not):
-        return not _evaluate_node(node.operand, record)
-    if isinstance(node, And):
-        return _evaluate_node(node.left, record) and _evaluate_node(node.right, record)
-    return _evaluate_node(node.left, record) or _evaluate_node(node.right, record)
+    match operator:
+        case Operator.EQ:
+            return strict_equals(value, operand)
+        case Operator.NE:
+            return not strict_equals(value, operand)
+        case Operator.CONTAINS:
+            return _contains(value, operand)
+        case _:
+            return _compare_order(operator, value, operand)
 
 
-@dataclass(frozen=True)
-class Filter:
-    """A filter expression parsed once and reusable against many records."""
-
-    expression: str
-    _root: Node = field(init=False, repr=False, compare=False)
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "_root", parse(self.expression))
-
-    def matches(self, record: Mapping[str, Any]) -> bool:
-        """Return whether ``record`` satisfies the filter."""
-        return _evaluate_node(self._root, record)
-
-    def filter(self, records: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-        """Return the matching records, in their original order."""
-        return [record for record in records if self.matches(record)]
-
-
-def compile_filter(expression: str) -> Filter:
-    """Parse ``expression`` once into a reusable Filter."""
-    return Filter(expression)
-
-
-def evaluate(expression: str, record: Mapping[str, Any]) -> bool:
-    """Evaluate ``expression`` against ``record``."""
-    return compile_filter(expression).matches(record)
+def evaluate_expression(expression: Expression, record: Mapping[str, object]) -> bool:
+    """Evaluate a syntax tree against a record with short-circuit AND/OR."""
+    match expression:
+        case Comparison():
+            return _evaluate_comparison(expression, record)
+        case Not(operand):
+            return not evaluate_expression(operand, record)
+        case And(left, right):
+            return evaluate_expression(left, record) and evaluate_expression(right, record)
+        case Or(left, right):
+            return evaluate_expression(left, record) or evaluate_expression(right, record)
+        case _:
+            assert_never(expression)

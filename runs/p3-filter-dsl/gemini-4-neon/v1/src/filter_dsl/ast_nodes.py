@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TypeAlias
 
 
 @dataclass(frozen=True)
@@ -38,4 +39,4 @@ class BinaryExpr:
     right: Expr
 
 
-Expr = ComparisonExpr | UnaryExpr | BinaryExpr
+Expr: TypeAlias = ComparisonExpr | UnaryExpr | BinaryExpr

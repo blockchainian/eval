@@ -1,101 +1,59 @@
-//! The transactional key-value store.
-
-use std::collections::BTreeMap;
-use std::ops::Bound;
-
 use crate::clock::{Clock, SystemClock};
 use crate::entry::{Entry, EntryMeta, WriteOptions};
 use crate::error::KvError;
+use crate::layers::Layers;
 
-/// A stored value with its metadata; the key lives in the enclosing map.
-#[derive(Debug, Clone)]
-struct Record {
-    value: Vec<u8>,
-    version: u64,
-    expires_at: Option<u64>,
-}
-
-impl Record {
-    fn is_live(&self, now: u64) -> bool {
-        match self.expires_at {
-            Some(expires_at) => now < expires_at,
-            None => true,
-        }
-    }
-
-    fn to_entry(&self, key: &str) -> Entry {
-        Entry {
-            key: key.to_string(),
-            value: self.value.clone(),
-            version: self.version,
-            expires_at: self.expires_at,
-        }
-    }
-}
-
-/// Uncommitted changes of one transaction: `Some` is a write, `None` a delete.
-type Layer = BTreeMap<String, Option<Record>>;
-
-/// An in-memory key-value store with TTLs, per-key versions and nested
-/// transactions.
+/// In-memory key-value store with TTL, per-key versions and nested transactions.
 ///
-/// Expired entries behave exactly like absent keys. Writes inside a
-/// transaction go to the innermost transaction and reach the store only when
-/// the outermost transaction commits.
-#[derive(Debug)]
-pub struct Store<C = SystemClock> {
+/// All reads see the current view: the innermost active transaction layered over
+/// its enclosing transactions and the committed store, with expired entries hidden.
+#[derive(Debug, Default)]
+pub struct KvStore<C: Clock = SystemClock> {
+    layers: Layers,
     clock: C,
-    committed: BTreeMap<String, Record>,
-    transactions: Vec<Layer>,
 }
 
-impl Store<SystemClock> {
+impl KvStore<SystemClock> {
     /// Creates an empty store driven by the system clock.
     pub fn new() -> Self {
         Self::with_clock(SystemClock)
     }
 }
 
-impl Default for Store<SystemClock> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<C: Clock> Store<C> {
+impl<C: Clock> KvStore<C> {
     /// Creates an empty store driven by `clock`.
     pub fn with_clock(clock: C) -> Self {
         Self {
+            layers: Layers::default(),
             clock,
-            committed: BTreeMap::new(),
-            transactions: Vec::new(),
         }
     }
 
-    /// Returns the store's clock, which can be read or controlled through
-    /// this shared reference.
+    /// Returns the clock driving expiration.
     pub fn clock(&self) -> &C {
         &self.clock
     }
 
-    /// Returns the live entry for `key`, or `None` if it is absent or expired.
+    /// Returns the current timestamp in milliseconds.
+    pub fn now(&self) -> u64 {
+        self.clock.now_ms()
+    }
+
+    /// Returns the live entry for `key`, or `None` when it is absent or expired.
     pub fn get(&self, key: &str) -> Result<Option<Entry>, KvError> {
         validate_key(key)?;
 
-        let now = self.clock.now_ms();
-        Ok(self.find_live(key, now).map(|record| record.to_entry(key)))
+        Ok(self.find_live(key).cloned())
     }
 
-    /// Writes `value` unconditionally with no TTL.
+    /// Writes `value` unconditionally without TTL.
     pub fn set(&mut self, key: &str, value: impl Into<Vec<u8>>) -> Result<EntryMeta, KvError> {
         self.set_with(key, value, WriteOptions::default())
     }
 
-    /// Writes `value` with an optional TTL and optional preconditions.
+    /// Writes `value` with the TTL and preconditions in `options`.
     ///
-    /// Preconditions are checked against the live entry in this order:
-    /// only-if-absent, only-if-present, expected version. A failed write
-    /// leaves the store unchanged.
+    /// A failed precondition leaves the store unchanged.
     pub fn set_with(
         &mut self,
         key: &str,
@@ -104,69 +62,74 @@ impl<C: Clock> Store<C> {
     ) -> Result<EntryMeta, KvError> {
         validate_key(key)?;
 
-        let now = self.clock.now_ms();
-        let live_version = self.find_live(key, now).map(|record| record.version);
+        let now = self.now();
+        let live_version = self.find_live(key).map(|entry| entry.version);
         check_preconditions(key, live_version, &options)?;
 
-        let record = Record {
+        let entry = Entry {
+            key: key.to_owned(),
             value: value.into(),
-            version: live_version.map_or(1, |version| version.saturating_add(1)),
-            expires_at: options.ttl_ms.map(|ttl| now.saturating_add(ttl)),
+            version: live_version.map_or(1, |version| version + 1),
+            expires_at: options.ttl_ms.map(|ttl_ms| now.saturating_add(ttl_ms)),
         };
-        let meta = EntryMeta {
-            version: record.version,
-            expires_at: record.expires_at,
-        };
-        self.apply(key.to_string(), Some(record));
+        let meta = entry.meta();
+        self.layers.put(entry);
+
         Ok(meta)
     }
 
-    /// Removes `key`; returns whether a live entry existed.
+    /// Deletes the live entry for `key`. Returns `false` when it is absent or expired.
     pub fn delete(&mut self, key: &str) -> Result<bool, KvError> {
         validate_key(key)?;
 
-        let now = self.clock.now_ms();
-        if self.find_live(key, now).is_none() {
+        if self.find_live(key).is_none() {
             return Ok(false);
         }
+        self.layers.remove(key);
 
-        self.apply(key.to_string(), None);
         Ok(true)
     }
 
-    /// Removes `key` only if its live version equals `expected`.
+    /// Deletes the live entry for `key` only if its version is `expected`.
     pub fn delete_if_version(&mut self, key: &str, expected: u64) -> Result<bool, KvError> {
         validate_key(key)?;
 
-        let now = self.clock.now_ms();
-        let actual = self.find_live(key, now).map(|record| record.version);
+        let actual = self.find_live(key).map(|entry| entry.version);
         if actual != Some(expected) {
             return Err(KvError::VersionMismatch {
-                key: key.to_string(),
+                key: key.to_owned(),
                 expected,
                 actual,
             });
         }
+        self.layers.remove(key);
 
-        self.apply(key.to_string(), None);
         Ok(true)
     }
 
-    /// Returns live entries whose keys start with `prefix`, ordered by key,
-    /// at most `limit` of them when a limit is given.
-    pub fn scan_prefix(&self, prefix: &str, limit: Option<usize>) -> Vec<Entry> {
-        let now = self.clock.now_ms();
-        self.visible(prefix, now)
+    /// Returns live entries whose keys start with `prefix`, ordered by key and
+    /// capped at `limit` entries when given. An empty prefix matches every key.
+    pub fn scan(&self, prefix: &str, limit: Option<usize>) -> Vec<Entry> {
+        let now = self.now();
+
+        self.layers
+            .find_by_prefix(prefix)
             .into_iter()
+            .filter(|entry| !entry.is_expired(now))
             .take(limit.unwrap_or(usize::MAX))
-            .map(|(key, record)| record.to_entry(key))
+            .cloned()
             .collect()
     }
 
     /// Returns the number of live keys in the current view.
     pub fn len(&self) -> usize {
-        let now = self.clock.now_ms();
-        self.visible("", now).len()
+        let now = self.now();
+
+        self.layers
+            .find_by_prefix("")
+            .into_iter()
+            .filter(|entry| !entry.is_expired(now))
+            .count()
     }
 
     /// Returns whether the current view has no live keys.
@@ -174,126 +137,45 @@ impl<C: Clock> Store<C> {
         self.len() == 0
     }
 
-    /// Removes expired entries from the current scope and returns how many
-    /// were removed.
-    ///
-    /// Outside a transaction this cleans the store itself. Inside one it
-    /// cleans only the innermost transaction, leaving a delete marker where
-    /// an outer scope holds the same key so that the outer entry stays hidden.
+    /// Removes expired entries from the current scope and returns how many were removed.
     pub fn purge_expired(&mut self) -> usize {
-        let now = self.clock.now_ms();
+        let now = self.now();
 
-        let Some((innermost, outer)) = self.transactions.split_last_mut() else {
-            let before = self.committed.len();
-            self.committed.retain(|_, record| record.is_live(now));
-            return before - self.committed.len();
-        };
-
-        let expired: Vec<String> = innermost
-            .iter()
-            .filter(|(_, slot)| matches!(slot, Some(record) if !record.is_live(now)))
-            .map(|(key, _)| key.clone())
-            .collect();
-
-        for key in &expired {
-            let shadows_outer = self.committed.contains_key(key)
-                || outer.iter().any(|layer| layer.contains_key(key));
-            if shadows_outer {
-                innermost.insert(key.clone(), None);
-            } else {
-                innermost.remove(key);
-            }
-        }
-        expired.len()
+        self.layers.remove_where(|entry| entry.is_expired(now))
     }
 
     /// Starts a transaction nested inside any active one.
     pub fn begin(&mut self) {
-        self.transactions.push(Layer::new());
+        self.layers.begin();
     }
 
-    /// Returns the transaction nesting depth; 0 when none is active.
-    pub fn depth(&self) -> usize {
-        self.transactions.len()
-    }
-
-    /// Commits the innermost transaction into its parent, or into the store
-    /// when it is the outermost one.
+    /// Commits the innermost transaction into its parent scope.
     pub fn commit(&mut self) -> Result<(), KvError> {
-        let changes = self
-            .transactions
-            .pop()
-            .ok_or(KvError::NoActiveTransaction)?;
-
-        for (key, slot) in changes {
-            self.apply(key, slot);
+        if self.layers.commit() {
+            Ok(())
+        } else {
+            Err(KvError::NoActiveTransaction)
         }
-        Ok(())
     }
 
-    /// Discards the innermost transaction's changes.
+    /// Discards the innermost transaction.
     pub fn rollback(&mut self) -> Result<(), KvError> {
-        self.transactions
-            .pop()
-            .map(|_| ())
-            .ok_or(KvError::NoActiveTransaction)
+        if self.layers.rollback() {
+            Ok(())
+        } else {
+            Err(KvError::NoActiveTransaction)
+        }
     }
 
-    /// Returns the live record for `key` in the current view.
-    fn find_live(&self, key: &str, now: u64) -> Option<&Record> {
-        let slot = self
-            .transactions
-            .iter()
-            .rev()
-            .find_map(|layer| layer.get(key))
-            .map(Option::as_ref)
-            .unwrap_or_else(|| self.committed.get(key));
-        slot.filter(|record| record.is_live(now))
+    /// Returns the number of active nested transactions.
+    pub fn depth(&self) -> usize {
+        self.layers.depth()
     }
 
-    /// Returns the live records under `prefix` in the current view, ordered
-    /// by key, with inner transactions overriding outer scopes.
-    fn visible(&self, prefix: &str, now: u64) -> Vec<(&str, &Record)> {
-        let mut view: BTreeMap<&str, Option<&Record>> = self
-            .committed
-            .range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
-            .take_while(|(key, _)| key.starts_with(prefix))
-            .map(|(key, record)| (key.as_str(), Some(record)))
-            .collect();
+    fn find_live(&self, key: &str) -> Option<&Entry> {
+        let now = self.now();
 
-        for layer in &self.transactions {
-            let changes = layer
-                .range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
-                .take_while(|(key, _)| key.starts_with(prefix));
-            for (key, slot) in changes {
-                view.insert(key.as_str(), slot.as_ref());
-            }
-        }
-
-        view.into_iter()
-            .filter_map(|(key, slot)| {
-                slot.filter(|record| record.is_live(now))
-                    .map(|record| (key, record))
-            })
-            .collect()
-    }
-
-    /// Records a write (`Some`) or delete (`None`) in the innermost
-    /// transaction, or directly in the store when none is active.
-    fn apply(&mut self, key: String, slot: Option<Record>) {
-        if let Some(innermost) = self.transactions.last_mut() {
-            innermost.insert(key, slot);
-            return;
-        }
-
-        match slot {
-            Some(record) => {
-                self.committed.insert(key, record);
-            }
-            None => {
-                self.committed.remove(&key);
-            }
-        }
+        self.layers.find(key).filter(|entry| !entry.is_expired(now))
     }
 }
 
@@ -301,6 +183,7 @@ fn validate_key(key: &str) -> Result<(), KvError> {
     if key.is_empty() {
         return Err(KvError::EmptyKey);
     }
+
     Ok(())
 }
 
@@ -309,22 +192,22 @@ fn check_preconditions(
     live_version: Option<u64>,
     options: &WriteOptions,
 ) -> Result<(), KvError> {
-    if options.if_absent && live_version.is_some() {
+    if options.only_if_absent && live_version.is_some() {
         return Err(KvError::KeyAlreadyExists {
-            key: key.to_string(),
+            key: key.to_owned(),
         });
     }
 
-    if options.if_present && live_version.is_none() {
+    if options.only_if_present && live_version.is_none() {
         return Err(KvError::KeyNotFound {
-            key: key.to_string(),
+            key: key.to_owned(),
         });
     }
 
     if let Some(expected) = options.expected_version {
         if live_version != Some(expected) {
             return Err(KvError::VersionMismatch {
-                key: key.to_string(),
+                key: key.to_owned(),
                 expected,
                 actual: live_version,
             });

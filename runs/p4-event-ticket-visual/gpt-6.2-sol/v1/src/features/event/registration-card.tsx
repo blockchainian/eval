@@ -1,58 +1,70 @@
 import Image from 'next/image';
 import { CalendarPlus } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
-import { MessageDialog } from '@/features/event/message-dialog';
-import { CancelRegistration, RestoreRegistration } from '@/features/event/registration-controls';
-import { ReminderDialog } from '@/features/event/reminder-dialog';
+import {
+  CancelRegistrationDialog,
+  EventMessageDialog,
+  ReminderDialog,
+  RestoreRegistrationButton,
+} from '@/features/event/registration-dialogs';
 import { TicketDialog } from '@/features/event/ticket-dialog';
-import type { EventDetail, EventTicket } from '@/types/event';
+import type { EventRegistration, EventTicket } from '@/types/event';
+import { cn } from '@/utils/cn';
 
-export function RegistrationCard({ event, ticket }: { event: EventDetail; ticket: EventTicket }) {
-  const { registration, schedule, slug } = event;
-  const isGoing = registration.status === 'going';
-  const [beforeEmail, afterEmail] = registration.confirmationMessage.split(registration.attendeeEmail);
+type RegistrationCardProps = {
+  registration: EventRegistration;
+  ticket: EventTicket;
+  startsIn: string;
+};
+
+export function RegistrationCard({ registration, ticket, startsIn }: RegistrationCardProps) {
+  const going = registration.status === 'going';
+  const { attendeeAvatarUrl, attendeeEmail, confirmationMessage, readiness } = registration;
+  const emailPosition = confirmationMessage.indexOf(attendeeEmail);
+  const pass = {
+    eventTitle: ticket.eventTitle,
+    attendeeName: ticket.attendeeName,
+    attendeeEmail: ticket.attendeeEmail,
+    qrCodeImageUrl: ticket.qrCodeImageUrl,
+  };
 
   return (
-    <section className="registration-card" aria-labelledby="registration-title">
+    <section className="registration-card" id="registration" aria-labelledby="registration-heading">
       <div className="registration-top">
-        <Image className="avatar" src={registration.attendeeAvatarUrl} alt="" width={40} height={40} />
-        <span className="countdown">Starting in <strong>{schedule.startsInLabel}</strong></span>
+        <Image className="avatar" src={attendeeAvatarUrl} alt="" width={40} height={40} />
+        {startsIn && <p className="countdown">Starting in <strong>{startsIn}</strong></p>}
       </div>
-      <h2 id="registration-title">{isGoing ? 'You’re In' : 'Registration Cancelled'}</h2>
-      {isGoing ? (
+      <h2 id="registration-heading">{going ? 'You’re In' : 'Registration Cancelled'}</h2>
+      {going ? (
         <>
-          <p className="confirmation-copy">
-            {beforeEmail}
-            {afterEmail !== undefined && <><strong>{registration.attendeeEmail}</strong>{afterEmail}</>}
+          <p className="confirmation">
+            {emailPosition < 0 ? confirmationMessage : (
+              <>
+                {confirmationMessage.slice(0, emailPosition)}
+                <strong>{attendeeEmail}</strong>
+                {confirmationMessage.slice(emailPosition + attendeeEmail.length)}
+              </>
+            )}
           </p>
           <div className="registration-actions">
-            <a
-              className={buttonVariants({ variant: 'secondary', className: 'event-control' })}
-              href="/api/calendar"
-              download
-            >
-              <CalendarPlus aria-hidden /> Add to Calendar
+            <a href="/api/calendar" download className={cn(buttonVariants({ variant: 'secondary' }), 'event-action')}>
+              <CalendarPlus size={16} /> Add to Calendar
             </a>
             {ticket.status === 'valid' && (
-              <TicketDialog
-                eventTitle={ticket.eventTitle}
-                attendeeName={ticket.attendeeName}
-                attendeeEmail={ticket.attendeeEmail}
-                qrCodeImageUrl={ticket.qrCodeImageUrl}
-              />
+              <>
+                <TicketDialog ticket={pass} className="event-action icon-action" />
+                <TicketDialog ticket={pass} wallet className="event-action icon-action" />
+              </>
             )}
-            <button className="event-control icon-control wallet-control" type="button" disabled aria-label="Apple Wallet pass unavailable">
-              <Image src="/images/apple-wallet.svg" alt="" width={15} height={13} />
-            </button>
-            <MessageDialog slug={slug} kind="invite" />
+            <EventMessageDialog kind="invite" className="event-action invite-action" />
           </div>
-          <p className="cancel-copy">
-            No longer able to attend? Notify the host by <CancelRegistration slug={slug} />.
-          </p>
-          <ReminderDialog slug={slug} readiness={registration.readiness} />
+          <p className="cancel-copy">No longer able to attend? Notify the host by <CancelRegistrationDialog className="cancel-trigger" />.</p>
+          <ReminderDialog readiness={{ title: readiness.title, summary: readiness.summary, reminderChannel: readiness.reminderChannel }} className="readiness-trigger" />
         </>
       ) : (
-        <div className="registration-actions"><RestoreRegistration slug={slug} /></div>
+        <div className="registration-actions">
+          <RestoreRegistrationButton />
+        </div>
       )}
     </section>
   );

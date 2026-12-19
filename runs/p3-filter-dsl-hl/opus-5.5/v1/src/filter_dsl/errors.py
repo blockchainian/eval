@@ -12,18 +12,17 @@ class FilterError(Exception):
 
 
 class FilterSyntaxError(FilterError):
-    """Lexical or grammatical error at a 0-based offset in the expression."""
+    """A lexical or grammatical error at a 0-based offset in the source text."""
 
     position: int
 
     def __init__(self, message: str, position: int) -> None:
         super().__init__(message)
         self.position = position
-        self.args = (message, position)
 
     def __str__(self) -> str:
         return f"{self.message} at position {self.position}"
 
 
 class FilterEvaluationError(FilterError):
-    """Invalid operand types encountered while evaluating a filter."""
+    """An operand type that the operator cannot handle at evaluation time."""

@@ -1,31 +1,31 @@
 import Image from 'next/image';
 
 interface EventCoverProps {
-  title: string;
   coverImageUrl: string;
+  title: string;
   themeColor: string;
 }
 
 export function EventCover({
-  title,
   coverImageUrl,
+  title,
   themeColor,
 }: EventCoverProps) {
   return (
-    <div className="relative isolate">
+    <div className="relative mx-auto w-full max-w-[360px] md:mx-0 md:max-w-none">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 rounded-[36px] opacity-25 blur-3xl md:-inset-6"
+        className="pointer-events-none absolute -inset-4 -z-10 rounded-[28px] opacity-20 blur-2xl"
         style={{ backgroundColor: themeColor }}
       />
 
-      <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-[var(--accent-event)] shadow-[0_12px_36px_-14px_rgba(217,19,45,0.45)] ring-1 ring-black/[0.06]">
+      <div className="relative aspect-square w-full overflow-hidden rounded-[16px] shadow-[0_10px_30px_rgba(217,19,45,0.16)] ring-1 ring-black/[0.06]">
         <Image
           src={coverImageUrl}
           alt={title}
           fill
           priority
-          sizes="(max-width: 767px) calc(100vw - 32px), 330px"
+          sizes="(min-width: 1024px) 330px, (min-width: 768px) 300px, min(360px, calc(100vw - 2rem))"
           className="object-cover"
         />
       </div>

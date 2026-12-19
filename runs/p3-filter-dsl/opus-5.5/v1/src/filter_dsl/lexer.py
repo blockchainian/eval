@@ -1,6 +1,4 @@
-"""Hand-written lexer for the filter DSL."""
-
-from __future__ import annotations
+"""Hand-written lexer that turns filter source text into tokens."""
 
 from dataclasses import dataclass
 from enum import Enum
@@ -46,137 +44,141 @@ _DIGITS = frozenset("0123456789")
 _IDENT_START = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_")
 _IDENT_PART = _IDENT_START | _DIGITS
 
-_SINGLE_CHAR = {
+_KEYWORDS: dict[str, TokenType] = {
+    "and": TokenType.AND,
+    "or": TokenType.OR,
+    "not": TokenType.NOT,
+    "in": TokenType.IN,
+    "contains": TokenType.CONTAINS,
+    "true": TokenType.BOOL,
+    "false": TokenType.BOOL,
+    "null": TokenType.NULL,
+}
+
+_TWO_CHAR_OPERATORS: dict[str, TokenType] = {
+    "==": TokenType.EQ,
+    "!=": TokenType.NEQ,
+    "<=": TokenType.LTE,
+    ">=": TokenType.GTE,
+}
+
+_ONE_CHAR_OPERATORS: dict[str, TokenType] = {
     "(": TokenType.LPAREN,
     ")": TokenType.RPAREN,
     "[": TokenType.LBRACKET,
     "]": TokenType.RBRACKET,
     ",": TokenType.COMMA,
     ".": TokenType.DOT,
+    "<": TokenType.LT,
+    ">": TokenType.GT,
 }
 
-# Operators that may be followed by "=": (type alone or None if invalid, type with "=").
-_COMPARISON = {
-    "=": (None, TokenType.EQ),
-    "!": (None, TokenType.NEQ),
-    "<": (TokenType.LT, TokenType.LTE),
-    ">": (TokenType.GT, TokenType.GTE),
+_ESCAPES: dict[str, str] = {
+    "\\": "\\",
+    '"': '"',
+    "'": "'",
+    "n": "\n",
+    "t": "\t",
 }
-
-_KEYWORDS = {
-    "and": TokenType.AND,
-    "or": TokenType.OR,
-    "not": TokenType.NOT,
-    "in": TokenType.IN,
-    "contains": TokenType.CONTAINS,
-}
-
-_ESCAPES = {"\\": "\\", '"': '"', "'": "'", "n": "\n", "t": "\t"}
 
 
 def tokenize(source: str) -> list[Token]:
-    """Split ``source`` into tokens, ending with an EOF token.
-
-    Raises ``LexError`` with the 0-based offset of the offending character.
-    """
+    """Split ``source`` into tokens, ending with an EOF token."""
     tokens: list[Token] = []
-    length = len(source)
     pos = 0
+    length = len(source)
 
     while pos < length:
         char = source[pos]
 
         if char in _WHITESPACE:
             pos += 1
-        elif char in _SINGLE_CHAR:
-            tokens.append(Token(_SINGLE_CHAR[char], char, pos))
-            pos += 1
-        elif char in _COMPARISON:
-            alone, with_eq = _COMPARISON[char]
-            if pos + 1 < length and source[pos + 1] == "=":
-                tokens.append(Token(with_eq, char + "=", pos))
-                pos += 2
-            elif alone is None:
-                raise LexError(f"Unexpected character {char!r}", pos)
-            else:
-                tokens.append(Token(alone, char, pos))
-                pos += 1
-        elif char == '"' or char == "'":
-            token, pos = _scan_string(source, pos)
-            tokens.append(token)
+            continue
+
+        if char in _IDENT_START:
+            token, pos = _scan_identifier(source, pos)
         elif char in _DIGITS or char == "-":
             token, pos = _scan_number(source, pos)
-            tokens.append(token)
-        elif char in _IDENT_START:
-            token, pos = _scan_word(source, pos)
-            tokens.append(token)
+        elif char in "\"'":
+            token, pos = _scan_string(source, pos)
+        elif source[pos : pos + 2] in _TWO_CHAR_OPERATORS:
+            text = source[pos : pos + 2]
+            token = Token(_TWO_CHAR_OPERATORS[text], text, pos)
+            pos += 2
+        elif char in _ONE_CHAR_OPERATORS:
+            token = Token(_ONE_CHAR_OPERATORS[char], char, pos)
+            pos += 1
         else:
             raise LexError(f"Unexpected character {char!r}", pos)
+
+        tokens.append(token)
 
     tokens.append(Token(TokenType.EOF, "", length))
     return tokens
 
 
+def _scan_identifier(source: str, start: int) -> tuple[Token, int]:
+    end = start + 1
+    while end < len(source) and source[end] in _IDENT_PART:
+        end += 1
+
+    text = source[start:end]
+    keyword = _KEYWORDS.get(text.lower())
+    if keyword is None:
+        return Token(TokenType.IDENT, text, start), end
+
+    if keyword in (TokenType.BOOL, TokenType.NULL):
+        return Token(keyword, text.lower(), start), end
+
+    return Token(keyword, text, start), end
+
+
+def _scan_number(source: str, start: int) -> tuple[Token, int]:
+    end = start
+    if source[end] == "-":
+        end += 1
+        if end >= len(source) or source[end] not in _DIGITS:
+            raise LexError("Expected digit after '-'", start)
+
+    end = _skip_digits(source, end)
+
+    if end < len(source) and source[end] == ".":
+        dot = end
+        end = _skip_digits(source, dot + 1)
+        if end == dot + 1:
+            raise LexError("Expected digit after decimal point", dot)
+
+    return Token(TokenType.NUMBER, source[start:end], start), end
+
+
+def _skip_digits(source: str, pos: int) -> int:
+    while pos < len(source) and source[pos] in _DIGITS:
+        pos += 1
+    return pos
+
+
 def _scan_string(source: str, start: int) -> tuple[Token, int]:
     quote = source[start]
-    parts: list[str] = []
+    chars: list[str] = []
     pos = start + 1
-    length = len(source)
 
-    while pos < length:
+    while pos < len(source):
         char = source[pos]
+
         if char == quote:
-            return Token(TokenType.STRING, "".join(parts), start), pos + 1
+            return Token(TokenType.STRING, "".join(chars), start), pos + 1
+
         if char == "\\":
-            if pos + 1 >= length:
+            if pos + 1 >= len(source):
                 break
             escaped = _ESCAPES.get(source[pos + 1])
             if escaped is None:
                 raise LexError(f"Invalid escape sequence '\\{source[pos + 1]}'", pos)
-            parts.append(escaped)
+            chars.append(escaped)
             pos += 2
-        else:
-            parts.append(char)
-            pos += 1
+            continue
+
+        chars.append(char)
+        pos += 1
 
     raise LexError("Unterminated string", start)
-
-
-def _scan_number(source: str, start: int) -> tuple[Token, int]:
-    length = len(source)
-    pos = start
-    if source[pos] == "-":
-        pos += 1
-        if pos >= length or source[pos] not in _DIGITS:
-            raise LexError("Expected digit after '-'", start)
-
-    while pos < length and source[pos] in _DIGITS:
-        pos += 1
-
-    if pos < length and source[pos] == ".":
-        dot = pos
-        pos += 1
-        if pos >= length or source[pos] not in _DIGITS:
-            raise LexError("Expected digit after '.'", dot)
-        while pos < length and source[pos] in _DIGITS:
-            pos += 1
-
-    return Token(TokenType.NUMBER, source[start:pos], start), pos
-
-
-def _scan_word(source: str, start: int) -> tuple[Token, int]:
-    length = len(source)
-    pos = start + 1
-    while pos < length and source[pos] in _IDENT_PART:
-        pos += 1
-
-    text = source[start:pos]
-    lowered = text.lower()
-    if lowered in ("true", "false"):
-        return Token(TokenType.BOOL, lowered, start), pos
-    if lowered == "null":
-        return Token(TokenType.NULL, "null", start), pos
-    keyword = _KEYWORDS.get(lowered)
-    if keyword is not None:
-        return Token(keyword, text, start), pos
-    return Token(TokenType.IDENT, text, start), pos

@@ -4,14 +4,13 @@
   --surface-canvas: #f3f5f7;
   --surface-card: #f8f8fa;
   --surface-elevated: #ffffff;
-  --surface-control: #ebeaf0;
-  --surface-control-hover: #e1e0e7;
+  --surface-control: #e9e9ee;
   --text-primary: #131517;
-  --text-secondary: #585d65;
-  --text-tertiary: #626770;
+  --text-secondary: #555a62;
+  --text-tertiary: #636871;
   --border-subtle: rgba(19, 21, 23, 0.08);
   --accent-event: #d9132d;
-  --accent-countdown: #b5500e;
+  --accent-countdown: #a94709;
 }
 
 body {
@@ -19,7 +18,7 @@ body {
   color: var(--text-primary);
   font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 @media (prefers-reduced-motion: reduce) {

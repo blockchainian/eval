@@ -1,5 +1,5 @@
-import { indexDependencies } from './dependencies.ts';
 import { CycleDetectedError, UnknownDependencyError } from './errors.ts';
+import { ReadyQueue } from './ready.ts';
 import type { TaskDefinition } from './types.ts';
 import { validateTask } from './validation.ts';
 
@@ -22,53 +22,75 @@ export function validateGraph(tasks: readonly TaskDefinition[]): void {
 }
 
 function checkCycles(tasks: ReadonlyMap<string, TaskDefinition>): void {
-  const finished = new Set<string>();
-  const path = new Map<string, number>();
-  const stack: { id: string; deps: Iterator<string> }[] = [];
+  const visited = new Set<string>();
+  const path = new Map<string, Iterator<string>>();
 
-  function enter(id: string): void {
-    path.set(id, stack.length);
-    stack.push({ id, deps: (tasks.get(id)!.deps ?? []).values() });
-  }
-
-  for (const id of tasks.keys()) {
-    if (finished.has(id)) {
+  for (const task of tasks.values()) {
+    if (visited.has(task.id)) {
       continue;
     }
 
-    enter(id);
+    const stack = [task.id];
     while (stack.length > 0) {
-      const current = stack[stack.length - 1]!;
-      const next = current.deps.next();
-      if (next.done) {
-        finished.add(current.id);
-        path.delete(current.id);
-        stack.pop();
-        continue;
+      const id = stack.at(-1)!;
+      if (!path.has(id)) {
+        path.set(id, (tasks.get(id)!.deps ?? []).values());
       }
 
-      const start = path.get(next.value);
-      if (start !== undefined) {
-        const cycle = stack.slice(start).map(frame => frame.id);
-        throw new CycleDetectedError([...cycle, next.value]);
-      }
-      if (!finished.has(next.value)) {
-        enter(next.value);
+      const next = path.get(id)!.next();
+      if (next.done) {
+        visited.add(id);
+        path.delete(id);
+        stack.pop();
+      } else if (path.has(next.value)) {
+        throw new CycleDetectedError([...stack.slice(stack.indexOf(next.value)), next.value]);
+      } else if (!visited.has(next.value)) {
+        stack.push(next.value);
       }
     }
   }
 }
 
+export function buildGraph(tasks: readonly TaskDefinition[]) {
+  const remaining = new Map<string, number>();
+  const dependents = new Map<string, string[]>();
+  const ready = new ReadyQueue();
+
+  for (const { id } of tasks) {
+    dependents.set(id, []);
+  }
+  for (const { id, deps } of tasks) {
+    const unique = new Set(deps);
+    remaining.set(id, unique.size);
+    if (unique.size === 0) {
+      ready.add(id);
+    }
+    for (const dep of unique) {
+      dependents.get(dep)!.push(id);
+    }
+  }
+
+  function release(id: string): void {
+    for (const child of dependents.get(id)!) {
+      const count = remaining.get(child)! - 1;
+      remaining.set(child, count);
+      if (count === 0) {
+        ready.add(child);
+      }
+    }
+  }
+
+  return { dependents, ready, release };
+}
+
 export function topologicalSort(tasks: readonly TaskDefinition[]): string[] {
   validateGraph(tasks);
-
-  const { ready, releaseDependents } = indexDependencies(tasks);
+  const { ready, release } = buildGraph(tasks);
   const order: string[] = [];
-  while (ready.size > 0) {
-    const id = ready.pop()!;
-    order.push(id);
 
-    releaseDependents(id);
+  for (let id = ready.take(); id !== undefined; id = ready.take()) {
+    order.push(id);
+    release(id);
   }
 
   return order;

@@ -1,19 +1,22 @@
 import Image from 'next/image';
-import { SectionHeading } from '@/components/section-heading';
-import { XLogo } from '@/features/event/components/x-logo';
+import { SectionHeading } from '@/features/event/components/section-heading';
 import type { HostPerson } from '@/types/event';
 
-interface EventHostsProps {
-  hosts: HostPerson[];
+function XLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden className={className} fill="currentColor">
+      <path d="M17.75 3h3.07l-6.7 7.66L22 21h-6.17l-4.83-6.32L5.48 21H2.4l7.17-8.2L2 3h6.33l4.37 5.77L17.75 3Zm-1.08 16.17h1.7L7.4 4.73H5.58l11.09 14.44Z" />
+    </svg>
+  );
 }
 
-export function EventHosts({ hosts }: EventHostsProps) {
+export function EventHosts({ hosts }: { hosts: HostPerson[] }) {
   return (
-    <section aria-labelledby="hosted-by-heading">
+    <section aria-labelledby="hosted-by-heading" className="flex flex-col">
       <SectionHeading id="hosted-by-heading">Hosted By</SectionHeading>
-      <ul className="mt-3 flex flex-col gap-2 md:gap-1.5">
+      <ul className="mt-2.5 flex flex-col">
         {hosts.map((host) => (
-          <li key={host.id} className="flex min-h-8 items-center gap-2.5 max-md:min-h-11">
+          <li key={host.id} className="flex min-h-11 items-center gap-2 md:min-h-[38px]">
             <Image
               src={host.avatarUrl}
               alt=""
@@ -21,16 +24,18 @@ export function EventHosts({ hosts }: EventHostsProps) {
               height={24}
               className="size-6 shrink-0 rounded-full object-cover"
             />
-            <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink">{host.name}</span>
+            <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink">
+              {host.name}
+            </span>
             {host.socialLinks.x ? (
               <a
                 href={host.socialLinks.x}
                 target="_blank"
                 rel="noreferrer"
                 aria-label={`${host.name} on X`}
-                className="-mr-1.5 flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-tertiary outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-neutral-900/20 max-md:-mr-3 max-md:size-11"
+                className="-mr-3 flex size-11 items-center justify-center rounded-lg text-ink-tertiary outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 md:-mr-2 md:size-9"
               >
-                <XLogo className="size-[18px]" />
+                <XLogo className="size-4" />
               </a>
             ) : null}
           </li>

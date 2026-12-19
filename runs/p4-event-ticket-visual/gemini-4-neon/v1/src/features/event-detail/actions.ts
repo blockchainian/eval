@@ -13,9 +13,9 @@ import {
 } from '@/lib/api/client';
 import type { RegistrationReadiness, ReminderChannel } from '@/types/event';
 
-const slugSchema = z.string().trim().min(1).max(120);
+const slugSchema = z.string().trim().min(1, 'Event slug is required.');
 
-const toggleSubscriptionSchema = z.object({
+const subscriptionSchema = z.object({
   slug: slugSchema,
   subscribed: z.boolean(),
 });
@@ -27,7 +27,7 @@ const reminderSchema = z.object({
 
 const inviteSchema = z.object({
   slug: slugSchema,
-  email: z.string().trim().email('Please enter a valid email address.'),
+  email: z.email('Please enter a valid email address.'),
 });
 
 const contactHostSchema = z.object({
@@ -44,27 +44,33 @@ const reportEventSchema = z.object({
   reason: z
     .string()
     .trim()
-    .min(1, 'Please provide a reason for reporting this event.')
+    .min(1, 'Please describe the reason for reporting.')
     .max(1000, 'Report details are too long.'),
 });
 
-function formatActionError(error: unknown): string {
+export type ActionResult<T = Record<string, never>> =
+  | ({ ok: true } & T)
+  | { ok: false; error: string };
+
+function getErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message) {
     return error.message;
   }
 
-  return 'Something went wrong. Please try again.';
+  return fallback;
 }
 
 export async function toggleSubscriptionAction(input: {
   slug: string;
   subscribed: boolean;
-}): Promise<
-  { ok: true; isSubscribed: boolean } | { ok: false; error: string }
-> {
-  const parsed = toggleSubscriptionSchema.safeParse(input);
+}): Promise<ActionResult<{ isSubscribed: boolean }>> {
+  const parsed = subscriptionSchema.safeParse(input);
+
   if (!parsed.success) {
-    return { ok: false, error: 'Invalid subscription request.' };
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? 'Invalid subscription request.',
+    };
   }
 
   try {
@@ -74,57 +80,79 @@ export async function toggleSubscriptionAction(input: {
     );
 
     revalidatePath('/');
+
     return { ok: true, isSubscribed: result.isSubscribed };
   } catch (error) {
-    return { ok: false, error: formatActionError(error) };
+    return {
+      ok: false,
+      error: getErrorMessage(error, 'Failed to update subscription.'),
+    };
   }
 }
 
-export async function cancelRegistrationAction(
-  slug: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const parsed = slugSchema.safeParse(slug);
+export async function cancelRegistrationAction(input: {
+  slug: string;
+}): Promise<ActionResult<{ status: 'cancelled' }>> {
+  const parsed = z.object({ slug: slugSchema }).safeParse(input);
+
   if (!parsed.success) {
-    return { ok: false, error: 'Invalid event identifier.' };
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? 'Invalid event.',
+    };
   }
 
   try {
-    await cancelEventRegistration(parsed.data);
+    await cancelEventRegistration(parsed.data.slug);
 
     revalidatePath('/');
-    return { ok: true };
+
+    return { ok: true, status: 'cancelled' };
   } catch (error) {
-    return { ok: false, error: formatActionError(error) };
+    return {
+      ok: false,
+      error: getErrorMessage(error, 'Failed to cancel registration.'),
+    };
   }
 }
 
-export async function restoreRegistrationAction(
-  slug: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const parsed = slugSchema.safeParse(slug);
+export async function restoreRegistrationAction(input: {
+  slug: string;
+}): Promise<ActionResult<{ status: 'going' }>> {
+  const parsed = z.object({ slug: slugSchema }).safeParse(input);
+
   if (!parsed.success) {
-    return { ok: false, error: 'Invalid event identifier.' };
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? 'Invalid event.',
+    };
   }
 
   try {
-    await restoreEventRegistration(parsed.data);
+    await restoreEventRegistration(parsed.data.slug);
 
     revalidatePath('/');
-    return { ok: true };
+
+    return { ok: true, status: 'going' };
   } catch (error) {
-    return { ok: false, error: formatActionError(error) };
+    return {
+      ok: false,
+      error: getErrorMessage(error, 'Failed to restore registration.'),
+    };
   }
 }
 
 export async function updateReminderAction(input: {
   slug: string;
   reminderChannel: ReminderChannel;
-}): Promise<
-  { ok: true; readiness: RegistrationReadiness } | { ok: false; error: string }
-> {
+}): Promise<ActionResult<{ readiness: RegistrationReadiness }>> {
   const parsed = reminderSchema.safeParse(input);
+
   if (!parsed.success) {
-    return { ok: false, error: 'Please select a valid reminder option.' };
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? 'Invalid reminder channel.',
+    };
   }
 
   try {
@@ -134,24 +162,26 @@ export async function updateReminderAction(input: {
     );
 
     revalidatePath('/');
+
     return { ok: true, readiness: result.readiness };
   } catch (error) {
-    return { ok: false, error: formatActionError(error) };
+    return {
+      ok: false,
+      error: getErrorMessage(error, 'Failed to update reminder preference.'),
+    };
   }
 }
 
 export async function inviteFriendAction(input: {
   slug: string;
   email: string;
-}): Promise<
-  | { ok: true; invitedEmail: string; invitedEmails: string[] }
-  | { ok: false; error: string }
-> {
+}): Promise<ActionResult<{ invitedEmail: string; invitedEmails: string[] }>> {
   const parsed = inviteSchema.safeParse(input);
+
   if (!parsed.success) {
     return {
       ok: false,
-      error: parsed.error.issues[0]?.message ?? 'Please enter a valid email address.',
+      error: parsed.error.issues[0]?.message ?? 'Please enter a valid email.',
     };
   }
 
@@ -162,21 +192,26 @@ export async function inviteFriendAction(input: {
     );
 
     revalidatePath('/');
+
     return {
       ok: true,
       invitedEmail: result.invitedEmail,
       invitedEmails: result.invitedEmails,
     };
   } catch (error) {
-    return { ok: false, error: formatActionError(error) };
+    return {
+      ok: false,
+      error: getErrorMessage(error, 'Failed to send invitation.'),
+    };
   }
 }
 
 export async function contactHostAction(input: {
   slug: string;
   message: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<ActionResult<{ entryId: string }>> {
   const parsed = contactHostSchema.safeParse(input);
+
   if (!parsed.success) {
     return {
       ok: false,
@@ -185,20 +220,25 @@ export async function contactHostAction(input: {
   }
 
   try {
-    await sendHostMessage(parsed.data.message, parsed.data.slug);
+    const result = await sendHostMessage(parsed.data.message, parsed.data.slug);
 
     revalidatePath('/');
-    return { ok: true };
+
+    return { ok: true, entryId: result.entry.id };
   } catch (error) {
-    return { ok: false, error: formatActionError(error) };
+    return {
+      ok: false,
+      error: getErrorMessage(error, 'Failed to send message to host.'),
+    };
   }
 }
 
 export async function reportEventAction(input: {
   slug: string;
   reason: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<ActionResult<{ entryId: string }>> {
   const parsed = reportEventSchema.safeParse(input);
+
   if (!parsed.success) {
     return {
       ok: false,
@@ -207,11 +247,15 @@ export async function reportEventAction(input: {
   }
 
   try {
-    await reportEvent(parsed.data.reason, parsed.data.slug);
+    const result = await reportEvent(parsed.data.reason, parsed.data.slug);
 
     revalidatePath('/');
-    return { ok: true };
+
+    return { ok: true, entryId: result.entry.id };
   } catch (error) {
-    return { ok: false, error: formatActionError(error) };
+    return {
+      ok: false,
+      error: getErrorMessage(error, 'Failed to submit report.'),
+    };
   }
 }

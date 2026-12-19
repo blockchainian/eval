@@ -1,203 +1,179 @@
 use p2_kv_store::*;
 
-mod nesting {
+mod boundaries {
     use super::*;
 
     #[test]
     fn reject_commit_and_rollback_without_a_transaction() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
+        let mut store = Store::with_clock(ManualClock::new(10));
+        store.put("key", "initial").unwrap();
+
         assert_eq!(store.transaction_depth(), 0);
-        assert_eq!(store.commit(), Err(StoreError::NoActiveTransaction));
-        assert_eq!(store.rollback(), Err(StoreError::NoActiveTransaction));
+        assert_eq!(store.commit(), Err(Error::NoActiveTransaction));
+        assert_eq!(store.rollback(), Err(Error::NoActiveTransaction));
         assert_eq!(store.transaction_depth(), 0);
+        assert_eq!(store.get("key").unwrap().unwrap().value, b"initial");
     }
 
     #[test]
-    fn restore_the_original_entry_after_rollback() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        let original = store.put("k", vec![1]).unwrap();
+    fn restore_the_original_entry_after_repeated_changes() {
+        let mut store = Store::with_clock(ManualClock::new(10));
+        store.put("key", "initial").unwrap();
+        let original = store.get("key").unwrap().cloned();
 
         store.begin();
         assert_eq!(store.transaction_depth(), 1);
-        let updated = store.put("k", vec![2]).unwrap();
-        assert_eq!(updated.version, 2);
-        assert_eq!(store.get("k").unwrap(), Some(updated));
-        assert!(store.delete_if_version("k", 2).unwrap());
+        assert_eq!(store.put("key", "updated").unwrap().version, 2);
+        assert_eq!(store.get("key").unwrap().unwrap().value, b"updated");
+        assert!(store.delete_if_version("key", 2).unwrap());
         assert!(store.is_empty());
-        assert_eq!(store.put("k", vec![3]).unwrap().version, 1);
+        assert_eq!(store.put("key", "new").unwrap().version, 1);
 
         store.rollback().unwrap();
         assert_eq!(store.transaction_depth(), 0);
-        assert_eq!(store.get("k").unwrap(), Some(original));
+        assert_eq!(store.get("key").unwrap(), original.as_ref());
     }
+}
+
+mod nesting {
+    use super::*;
 
     #[test]
-    fn discard_committed_child_changes_on_parent_rollback() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        let original = store.put("a", vec![1]).unwrap();
+    fn roll_back_committed_child_changes_with_the_parent() {
+        let mut store = Store::with_clock(ManualClock::new(10));
+        store.put("a", "original").unwrap();
+        store.put("b", "original").unwrap();
+        let original = store.scan_prefix("", None);
 
         store.begin();
-        let parent = store.put("a", vec![2]).unwrap();
+        store.put("a", "parent").unwrap();
         store.begin();
         assert_eq!(store.transaction_depth(), 2);
-        assert_eq!(store.get("a").unwrap(), Some(parent));
-        assert!(store.delete("a").unwrap());
-        let child = store.put("b", vec![3]).unwrap();
+        assert_eq!(store.get("a").unwrap().unwrap().value, b"parent");
+        assert_eq!(store.put("a", "child").unwrap().version, 3);
+        assert!(store.delete("b").unwrap());
+        store.put("c", "added").unwrap();
 
         store.commit().unwrap();
         assert_eq!(store.transaction_depth(), 1);
-        assert_eq!(store.get("a").unwrap(), None);
-        assert_eq!(store.get("b").unwrap(), Some(child));
+        assert_eq!(store.get("a").unwrap().unwrap().value, b"child");
+        assert_eq!(store.get("b").unwrap(), None);
+        assert_eq!(store.get("c").unwrap().unwrap().value, b"added");
 
         store.rollback().unwrap();
-        assert_eq!(store.scan_prefix("", None), vec![original]);
+        assert_eq!(store.scan_prefix("", None), original);
     }
 
     #[test]
-    fn preserve_parent_deletes_after_child_rollback_and_parent_commit() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        store.put("a", vec![1]).unwrap();
-
+    fn commit_parent_changes_after_child_rollback() {
+        let mut store = Store::with_clock(ManualClock::new(10));
+        store.put("a", "original").unwrap();
         store.begin();
         assert!(store.delete("a").unwrap());
-        let parent = store.put("b", vec![2]).unwrap();
+        store.put("b", "parent").unwrap();
+
         store.begin();
         assert_eq!(store.get("a").unwrap(), None);
         assert!(!store.delete("a").unwrap());
-        assert_eq!(store.put("a", vec![3]).unwrap().version, 1);
+        assert_eq!(store.put("a", "child").unwrap().version, 1);
         assert!(store.delete("b").unwrap());
-
         store.rollback().unwrap();
-        assert_eq!(store.scan_prefix("", None), vec![parent.clone()]);
+        assert_eq!(store.transaction_depth(), 1);
+        assert_eq!(store.get("a").unwrap(), None);
+        assert_eq!(store.get("b").unwrap().unwrap().value, b"parent");
+
         store.commit().unwrap();
-        assert_eq!(store.scan_prefix("", None), vec![parent]);
+        assert_eq!(store.transaction_depth(), 0);
+        assert_eq!(store.len(), 1);
+        assert_eq!(store.get("a").unwrap(), None);
+        assert_eq!(store.get("b").unwrap().unwrap().value, b"parent");
     }
 
     #[test]
-    fn propagate_changes_through_three_commits() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        store.put("a", vec![1]).unwrap();
+    fn scan_each_visible_key_once_through_three_commits() {
+        let mut store = Store::with_clock(ManualClock::new(10));
+        store.put("other", "outside").unwrap();
+        store.put("p/a", "deleted").unwrap();
+        store.put("p/d", "initial").unwrap();
+        store.put("p/f", "untouched").unwrap();
 
         store.begin();
-        store.put("b", vec![2]).unwrap();
+        assert!(store.delete("p/a").unwrap());
+        store.put("p/d", "outer").unwrap();
         store.begin();
-        store.put("b", vec![3]).unwrap();
+        store.put("p/c", "middle").unwrap();
         store.begin();
-        assert_eq!(store.transaction_depth(), 3);
-        assert!(store.delete("a").unwrap());
-        let latest = store.put("b", vec![4]).unwrap();
-        assert_eq!(latest.version, 3);
+        store.put("p/b", "inner").unwrap();
+        store.put("p/d", "latest").unwrap();
 
-        for depth in (0..3).rev() {
-            store.commit().unwrap();
+        for depth in (0..=3).rev() {
             assert_eq!(store.transaction_depth(), depth);
-            assert_eq!(store.len(), 1);
-            assert_eq!(store.get("a").unwrap(), None);
-            assert_eq!(store.get("b").unwrap().as_ref(), Some(&latest));
+            assert_eq!(store.len(), 5);
+            assert!(!store.is_empty());
+            assert_eq!(store.get("p/a").unwrap(), None);
+
+            let entries = store.scan_prefix("p/", None);
+            let keys: Vec<_> = entries.iter().map(|entry| entry.key.as_str()).collect();
+            assert_eq!(keys, ["p/b", "p/c", "p/d", "p/f"]);
+            assert_eq!(entries[2].value, b"latest");
+            assert_eq!(entries[2].version, 3);
+            assert_eq!(store.scan_prefix("p/", Some(2)), entries[..2]);
+
+            if depth > 0 {
+                store.commit().unwrap();
+            }
         }
     }
 }
 
-mod visibility {
+mod expiration {
     use super::*;
 
     #[test]
-    fn apply_scan_limits_after_resolving_shadowed_and_expired_entries() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        let last = store.put("x猫", vec![1]).unwrap();
-        store.put("xa", vec![2]).unwrap();
-        store.put("xb", vec![3]).unwrap();
-        store.put("xc", vec![4]).unwrap();
-        let first = store.put("a", vec![5]).unwrap();
+    fn clean_only_local_entries_and_keep_outer_values_hidden() {
+        let mut store = Store::with_clock(ManualClock::new(10));
+        let expiring = || WriteOptions {
+            ttl_ms: Some(5),
+            ..Default::default()
+        };
+        store.put("key", "base").unwrap();
+        store.put_with_options("base", "old", expiring()).unwrap();
 
         store.begin();
-        assert!(store.delete("xa").unwrap());
-        store
-            .put_with_options(
-                "xb",
-                vec![6],
-                WriteOptions {
-                    ttl_ms: Some(1),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        store.put("xc", vec![7]).unwrap();
+        store.put("key", "outer").unwrap();
+        store.put_with_options("outer", "old", expiring()).unwrap();
         store.begin();
-        let latest = store.put("xc", vec![8]).unwrap();
-        let added = store.put("x", vec![9]).unwrap();
-        store.clock().advance_ms(1);
+        store.put_with_options("key", "inner", expiring()).unwrap();
+        store.clock().advance(5);
 
-        let view = &store;
-        assert_eq!(view.len(), 4);
-        assert!(!view.is_empty());
-        assert!(view.scan_prefix("x", Some(0)).is_empty());
-        assert!(view.scan_prefix("y", None).is_empty());
-        assert_eq!(
-            view.scan_prefix("x", Some(2)),
-            vec![added.clone(), latest.clone()]
-        );
-        assert_eq!(
-            view.scan_prefix("x", Some(10)),
-            vec![added.clone(), latest.clone(), last.clone()]
-        );
-        assert_eq!(view.scan_prefix("", None), vec![first, added, latest, last]);
-    }
-
-    #[test]
-    fn purge_only_the_current_layer_and_keep_older_values_hidden() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        let original = store.put("k", vec![1]).unwrap();
-
-        store.begin();
-        store
-            .put_with_options(
-                "k",
-                vec![2],
-                WriteOptions {
-                    ttl_ms: Some(10),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        store.begin();
-        store.clock().advance_ms(10);
-        assert_eq!(store.purge_expired(), 0);
-        assert!(store.is_empty());
-        store.rollback().unwrap();
-
-        assert_eq!(store.purge_expired(), 1);
-        assert_eq!(store.purge_expired(), 0);
-        store.clock().set_ms(100);
-        assert_eq!(store.get("k").unwrap(), None);
         assert!(store.scan_prefix("", None).is_empty());
-        store.rollback().unwrap();
-        assert_eq!(store.get("k").unwrap(), Some(original));
+        assert_eq!(store.cleanup_expired(), 1);
+        assert_eq!(store.cleanup_expired(), 0);
+        assert_eq!(store.get("key").unwrap(), None);
+        assert!(store.is_empty());
+
+        store.commit().unwrap();
+        assert_eq!(store.cleanup_expired(), 1);
+        assert_eq!(store.get("key").unwrap(), None);
+        store.commit().unwrap();
+        assert_eq!(store.cleanup_expired(), 1);
+        assert!(store.is_empty());
     }
 
     #[test]
-    fn commit_a_purged_overwrite_as_a_delete() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        store.put("k", vec![1]).unwrap();
+    fn restore_outer_value_on_rollback_after_cleanup() {
+        let mut store = Store::with_clock(ManualClock::new(10));
+        store.put("key", "base").unwrap();
         store.begin();
-        store.put("k", vec![2]).unwrap();
-        store.begin();
-        store
-            .put_with_options(
-                "k",
-                vec![3],
-                WriteOptions {
-                    ttl_ms: Some(0),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+        let options = WriteOptions {
+            ttl_ms: Some(0),
+            ..Default::default()
+        };
+        store.put_with_options("key", "expired", options).unwrap();
+        assert_eq!(store.cleanup_expired(), 1);
+        assert_eq!(store.get("key").unwrap(), None);
 
-        assert_eq!(store.purge_expired(), 1);
-        store.commit().unwrap();
-        assert!(store.is_empty());
-        store.commit().unwrap();
-        assert_eq!(store.get("k").unwrap(), None);
-        assert_eq!(store.purge_expired(), 0);
+        store.rollback().unwrap();
+        assert_eq!(store.get("key").unwrap().unwrap().value, b"base");
     }
 }

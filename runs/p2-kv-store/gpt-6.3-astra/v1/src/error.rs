@@ -22,8 +22,6 @@ impl fmt::Display for StoreError {
         match self {
             Self::EmptyKey => f.write_str("key cannot be empty"),
             Self::NoActiveTransaction => f.write_str("no active transaction"),
-            Self::KeyAlreadyExists { key } => write!(f, "key {key:?} already exists"),
-            Self::KeyNotFound { key } => write!(f, "key {key:?} not found"),
             Self::VersionMismatch {
                 key,
                 expected,
@@ -35,6 +33,8 @@ impl fmt::Display for StoreError {
                     None => f.write_str("key not found"),
                 }
             }
+            Self::KeyAlreadyExists { key } => write!(f, "key {key:?} already exists"),
+            Self::KeyNotFound { key } => write!(f, "key {key:?} not found"),
         }
     }
 }

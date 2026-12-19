@@ -1,7 +1,7 @@
 'use client';
 
+import { useState, useTransition, type FormEvent } from 'react';
 import { Forward } from 'lucide-react';
-import { useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,40 +14,31 @@ import {
 import { inviteFriendAction } from '@/features/event-detail/actions';
 
 interface InviteFriendDialogProps {
-  eventSlug: string;
+  slug: string;
   eventTitle: string;
-  initialInvitedEmails: string[];
+  invitedEmails: string[];
 }
 
 export function InviteFriendDialog({
-  eventSlug,
+  slug,
   eventTitle,
-  initialInvitedEmails,
+  invitedEmails,
 }: InviteFriendDialogProps) {
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState('');
-  const [invitedEmails, setInvitedEmails] = useState(initialInvitedEmails);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  function handleOpenChange(nextOpen: boolean) {
-    setOpen(nextOpen);
-    if (!nextOpen) {
-      setErrorMessage(null);
-      setSuccessMessage(null);
-    }
-  }
-
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
 
     startTransition(async () => {
       const result = await inviteFriendAction({
-        slug: eventSlug,
-        email,
+        slug,
+        email: email.trim(),
       });
 
       if (!result.ok) {
@@ -55,41 +46,49 @@ export function InviteFriendDialog({
         return;
       }
 
-      setInvitedEmails(result.invitedEmails);
       setEmail('');
       setSuccessMessage(`Invitation sent to ${result.invitedEmail}.`);
     });
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+
+        if (!nextOpen) {
+          setErrorMessage(null);
+          setSuccessMessage(null);
+        }
+      }}
+    >
       <DialogTrigger
         render={
           <Button
             type="button"
             variant="secondary"
-            size="sm"
-            className="h-11 rounded-lg bg-[var(--surface-control)] px-3.5 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-control-hover)] md:h-9"
+            className="h-11 rounded-[10px] bg-[var(--surface-control)] px-3.5 text-[13.5px] font-medium text-[var(--text-primary)] hover:bg-[#dfe0e6] md:h-9"
           />
         }
       >
-        <Forward className="size-3.5" aria-hidden="true" />
-        <span>Invite a Friend</span>
+        <Forward className="size-4 text-[var(--text-secondary)]" aria-hidden="true" />
+        Invite a Friend
       </DialogTrigger>
 
-      <DialogContent className="w-[min(calc(100vw-2rem),26rem)] p-6">
+      <DialogContent className="w-[min(calc(100vw-2rem),24rem)] p-5">
         <DialogTitle>Invite a Friend</DialogTitle>
         <DialogDescription className="mt-1">
-          Send an invitation to join {eventTitle}.
+          Send an invitation for {eventTitle} by email.
         </DialogDescription>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3">
           <div>
             <label
               htmlFor="invite-friend-email"
               className="block text-xs font-medium text-[var(--text-secondary)]"
             >
-              Friend&apos;s email
+              Friend&apos;s Email
             </label>
             <input
               id="invite-friend-email"
@@ -97,11 +96,9 @@ export function InviteFriendDialog({
               type="email"
               required
               value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-              }}
+              onChange={(e) => setEmail(e.target.value)}
               placeholder="friend@example.com"
-              className="mt-1.5 h-11 w-full rounded-xl border border-neutral-200 bg-white px-3 text-sm text-[var(--text-primary)] outline-none transition-colors focus:border-neutral-400 focus:ring-2 focus:ring-neutral-900/10"
+              className="mt-1.5 h-11 w-full rounded-xl border border-neutral-200 bg-white px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-neutral-900 focus:outline-none"
             />
           </div>
 
@@ -112,7 +109,7 @@ export function InviteFriendDialog({
           ) : null}
 
           {successMessage ? (
-            <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
+            <p role="status" className="text-xs font-medium text-emerald-700">
               {successMessage}
             </p>
           ) : null}
@@ -122,7 +119,7 @@ export function InviteFriendDialog({
               <p className="text-xs font-medium text-[var(--text-secondary)]">
                 Invited ({invitedEmails.length})
               </p>
-              <ul className="mt-1.5 space-y-1 text-xs text-[var(--text-primary)]">
+              <ul className="mt-1 space-y-0.5 text-xs text-[var(--text-primary)]">
                 {invitedEmails.map((invited) => (
                   <li key={invited} className="truncate">
                     {invited}
@@ -132,14 +129,10 @@ export function InviteFriendDialog({
             </div>
           ) : null}
 
-          <div className="flex items-center justify-end gap-2">
+          <div className="mt-1 flex justify-end gap-2">
             <DialogClose
               render={
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="h-11 md:h-9"
-                />
+                <Button type="button" variant="secondary" className="min-h-11 md:min-h-0" />
               }
             >
               Close
@@ -147,7 +140,7 @@ export function InviteFriendDialog({
             <Button
               type="submit"
               disabled={isPending}
-              className="h-11 md:h-9"
+              className="min-h-11 md:min-h-0"
             >
               {isPending ? 'Sending...' : 'Send Invite'}
             </Button>

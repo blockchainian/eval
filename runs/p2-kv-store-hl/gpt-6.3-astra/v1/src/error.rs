@@ -1,7 +1,7 @@
 use std::fmt;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StoreError {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
     EmptyKey,
     NoActiveTransaction,
     VersionMismatch {
@@ -17,26 +17,26 @@ pub enum StoreError {
     },
 }
 
-impl fmt::Display for StoreError {
+impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::EmptyKey => f.write_str("key cannot be empty"),
-            Self::NoActiveTransaction => f.write_str("no active transaction"),
-            Self::KeyAlreadyExists { key } => write!(f, "key already exists: {key:?}"),
-            Self::KeyNotFound { key } => write!(f, "key not found: {key:?}"),
+            Self::EmptyKey => write!(f, "empty key"),
+            Self::NoActiveTransaction => write!(f, "no active transaction"),
+            Self::KeyAlreadyExists { key } => write!(f, "key {key:?} already exists"),
+            Self::KeyNotFound { key } => write!(f, "key {key:?} not found"),
             Self::VersionMismatch {
                 key,
                 expected,
                 actual,
             } => {
-                write!(f, "version mismatch for {key:?}: expected {expected}, ")?;
+                write!(f, "version mismatch for key {key:?}: expected {expected}, ")?;
                 match actual {
-                    Some(version) => write!(f, "found {version}"),
-                    None => f.write_str("key absent"),
+                    Some(version) => write!(f, "got {version}"),
+                    None => write!(f, "key not found"),
                 }
             }
         }
     }
 }
 
-impl std::error::Error for StoreError {}
+impl std::error::Error for Error {}

@@ -1,12 +1,8 @@
-import { fetchEventCalendar } from '@/lib/api/client';
+import { ApiRequestError, fetchEventCalendar } from '@/lib/api/client';
 
 export async function GET() {
   try {
     const calendar = await fetchEventCalendar();
-
-    if (!calendar.ok) {
-      return new Response('Calendar download unavailable.', { status: calendar.status });
-    }
 
     return new Response(calendar.body, {
       headers: {
@@ -15,7 +11,8 @@ export async function GET() {
         'Cache-Control': 'no-store',
       },
     });
-  } catch {
-    return new Response('Calendar download unavailable.', { status: 502 });
+  } catch (error) {
+    const status = error instanceof ApiRequestError && error.status === 404 ? 404 : 502;
+    return new Response('The event calendar is unavailable.', { status });
   }
 }

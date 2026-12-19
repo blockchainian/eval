@@ -11,7 +11,7 @@ const inter = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'Event and Ticket',
+  description: 'Event details, registration, and ticket pass.',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

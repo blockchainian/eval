@@ -1,33 +1,29 @@
 import { FormDialog } from '@/components/form-dialog';
-import { contactHostAction, reportEventAction } from '@/features/event/actions/event-actions';
+import { contactHostAction, reportEventAction } from '@/features/event/actions';
 
-interface EventSupportLinksProps {
-  eventSlug: string;
-}
+const LINK_CLASS_NAME =
+  '-mx-1 flex min-h-11 items-center self-start rounded px-1 text-sm font-medium text-ink-tertiary outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 md:min-h-7';
 
-const linkClassName =
-  'flex h-7 items-center rounded-md text-[13.5px] font-medium text-ink-tertiary outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-neutral-900/20 max-md:h-11';
-
-export function EventSupportLinks({ eventSlug }: EventSupportLinksProps) {
+export function EventSupportLinks({ eventTitle }: { eventTitle: string }) {
   return (
-    <div className="flex flex-col items-start gap-2 md:gap-0">
+    <div className="-mt-3 flex flex-col gap-2 md:gap-0">
       <FormDialog
-        trigger="Contact the Host"
-        triggerClassName={linkClassName}
+        trigger={<button type="button" className={LINK_CLASS_NAME} />}
+        triggerLabel="Contact the Host"
         title="Contact the Host"
-        description="Send a message to the hosts of this event."
+        description={`Send a message to the hosts of ${eventTitle}.`}
         field={{ name: 'message', label: 'Message', kind: 'textarea', placeholder: 'Write your message…' }}
         submitLabel="Send Message"
-        action={contactHostAction.bind(null, eventSlug)}
+        action={contactHostAction}
       />
       <FormDialog
-        trigger="Report Event"
-        triggerClassName={linkClassName}
+        trigger={<button type="button" className={LINK_CLASS_NAME} />}
+        triggerLabel="Report Event"
         title="Report Event"
-        description="Let us know if something about this event is inappropriate or misleading."
+        description={`Let us know what is wrong with ${eventTitle}.`}
         field={{ name: 'reason', label: 'Reason', kind: 'textarea', placeholder: 'Describe the issue…' }}
         submitLabel="Submit Report"
-        action={reportEventAction.bind(null, eventSlug)}
+        action={reportEventAction}
       />
     </div>
   );

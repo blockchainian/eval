@@ -1,13 +1,26 @@
-//! Public data types: entries, write metadata and write options.
-
-/// A live entry as seen by reads and scans.
+/// A live key-value entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub key: String,
     pub value: Vec<u8>,
     pub version: u64,
-    /// Expiration timestamp in milliseconds, or `None` if the entry never expires.
+    /// Expiration timestamp in milliseconds; `None` never expires.
     pub expires_at: Option<u64>,
+}
+
+impl Entry {
+    /// Returns the metadata assigned by the last write.
+    pub fn meta(&self) -> EntryMeta {
+        EntryMeta {
+            version: self.version,
+            expires_at: self.expires_at,
+        }
+    }
+
+    /// Returns whether the entry is expired at `now_ms`.
+    pub fn is_expired(&self, now_ms: u64) -> bool {
+        self.expires_at.is_some_and(|expires_at| now_ms >= expires_at)
+    }
 }
 
 /// Metadata returned by a successful write.
@@ -17,47 +30,36 @@ pub struct EntryMeta {
     pub expires_at: Option<u64>,
 }
 
-/// Options for a write: an optional TTL plus optional preconditions.
-///
-/// The default is an unconditional write with no TTL.
+/// TTL and preconditions of a write. The default is an unconditional write without TTL.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WriteOptions {
-    /// Time to live in milliseconds; `None` creates a non-expiring entry.
     pub ttl_ms: Option<u64>,
-    /// Fail with `KeyAlreadyExists` if a live entry exists.
-    pub if_absent: bool,
-    /// Fail with `KeyNotFound` if no live entry exists.
-    pub if_present: bool,
-    /// Fail with `VersionMismatch` unless the live version equals this.
+    pub only_if_absent: bool,
+    pub only_if_present: bool,
     pub expected_version: Option<u64>,
 }
 
 impl WriteOptions {
-    /// Returns unconditional options with no TTL.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the TTL in milliseconds.
+    /// Expires the entry `ttl_ms` milliseconds after the write.
     pub fn ttl(mut self, ttl_ms: u64) -> Self {
         self.ttl_ms = Some(ttl_ms);
         self
     }
 
-    /// Requires that no live entry exists.
+    /// Fails with `KeyAlreadyExists` when a live entry exists.
     pub fn if_absent(mut self) -> Self {
-        self.if_absent = true;
+        self.only_if_absent = true;
         self
     }
 
-    /// Requires that a live entry exists.
+    /// Fails with `KeyNotFound` when no live entry exists.
     pub fn if_present(mut self) -> Self {
-        self.if_present = true;
+        self.only_if_present = true;
         self
     }
 
-    /// Requires that the live entry has `version`.
-    pub fn expect_version(mut self, version: u64) -> Self {
+    /// Fails with `VersionMismatch` unless the live entry has `version`.
+    pub fn if_version(mut self, version: u64) -> Self {
         self.expected_version = Some(version);
         self
     }

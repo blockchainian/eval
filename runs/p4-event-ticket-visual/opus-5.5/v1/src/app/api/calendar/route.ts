@@ -1,11 +1,13 @@
 import { DEFAULT_EVENT_SLUG } from '@/config/env';
-import { ApiRequestError, fetchEventCalendar } from '@/lib/api/client';
+import { fetchEventCalendar } from '@/lib/api/client';
+import { describeApiError } from '@/lib/api/describe-error';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(): Promise<Response> {
   try {
     const calendar = await fetchEventCalendar(DEFAULT_EVENT_SLUG);
+
     return new Response(calendar, {
       headers: {
         'Content-Type': 'text/calendar; charset=utf-8',
@@ -14,7 +16,6 @@ export async function GET(): Promise<Response> {
       },
     });
   } catch (error) {
-    const status = error instanceof ApiRequestError ? error.status : 502;
-    return Response.json({ error: 'Calendar file is unavailable.' }, { status });
+    return new Response(describeApiError(error), { status: 502 });
   }
 }

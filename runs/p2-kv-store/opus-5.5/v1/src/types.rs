@@ -1,13 +1,16 @@
-//! Plain data types exchanged with the store.
-
-/// Version and expiry of a stored key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntryMeta {
     pub version: u64,
     pub expires_at_ms: Option<u64>,
 }
 
-/// A live key with its value and metadata.
+impl EntryMeta {
+    /// An entry is expired once `now_ms` reaches its expiration timestamp.
+    pub(crate) fn is_expired(&self, now_ms: u64) -> bool {
+        self.expires_at_ms.is_some_and(|expires_at| now_ms >= expires_at)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub key: String,
@@ -15,7 +18,6 @@ pub struct Entry {
     pub meta: EntryMeta,
 }
 
-/// Options controlling expiry and preconditions of a `set`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SetOptions {
     pub ttl_ms: Option<u64>,

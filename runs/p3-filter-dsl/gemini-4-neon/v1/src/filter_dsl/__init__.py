@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from .ast_nodes import (
     BinaryExpr,
     ComparisonExpr,

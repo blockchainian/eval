@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ops::Bound;
 
 use crate::clock::Clock;
@@ -11,20 +11,26 @@ struct StoredValue {
     meta: EntryMeta,
 }
 
+impl StoredValue {
+    fn is_expired(&self, now_ms: u64) -> bool {
+        match self.meta.expires_at_ms {
+            Some(expires_at_ms) => now_ms >= expires_at_ms,
+            None => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 enum TxOp {
     Put(StoredValue),
     Delete,
 }
 
-fn is_expired(meta: &EntryMeta, now_ms: u64) -> bool {
-    matches!(meta.expires_at_ms, Some(ts) if now_ms >= ts)
-}
-
+#[derive(Debug)]
 pub struct KvStore<C: Clock> {
     clock: C,
     base: BTreeMap<String, StoredValue>,
-    tx_stack: Vec<BTreeMap<String, TxOp>>,
+    tx_layers: Vec<BTreeMap<String, TxOp>>,
 }
 
 impl<C: Clock> KvStore<C> {
@@ -32,7 +38,7 @@ impl<C: Clock> KvStore<C> {
         Self {
             clock,
             base: BTreeMap::new(),
-            tx_stack: Vec::new(),
+            tx_layers: Vec::new(),
         }
     }
 
@@ -41,15 +47,16 @@ impl<C: Clock> KvStore<C> {
     }
 
     pub fn get(&self, key: &str) -> Result<Option<Entry>, StoreError> {
-        if key.is_empty() {
-            return Err(StoreError::EmptyKey);
-        }
-        let now = self.clock.now_ms();
-        Ok(self.get_live_value(key, now).map(|sv| Entry {
-            key: key.to_owned(),
-            value: sv.value.clone(),
-            meta: sv.meta.clone(),
-        }))
+        validate_key(key)?;
+
+        let now_ms = self.clock.now_ms();
+        let entry = self.resolve_live(key, now_ms).map(|stored| Entry {
+            key: key.to_string(),
+            value: stored.value.clone(),
+            meta: stored.meta.clone(),
+        });
+
+        Ok(entry)
     }
 
     pub fn set(
@@ -59,34 +66,31 @@ impl<C: Clock> KvStore<C> {
         options: SetOptions,
     ) -> Result<EntryMeta, StoreError> {
         let key = key.into();
-        if key.is_empty() {
-            return Err(StoreError::EmptyKey);
-        }
+        validate_key(&key)?;
 
-        let now = self.clock.now_ms();
-        let current_version = self.get_live_value(&key, now).map(|sv| sv.meta.version);
+        let now_ms = self.clock.now_ms();
+        let existing_version = self.resolve_live(&key, now_ms).map(|v| v.meta.version);
 
-        if options.only_if_absent && current_version.is_some() {
+        if options.only_if_absent && existing_version.is_some() {
             return Err(StoreError::KeyAlreadyExists { key });
         }
-        if options.only_if_present && current_version.is_none() {
+
+        if options.only_if_present && existing_version.is_none() {
             return Err(StoreError::KeyNotFound { key });
         }
+
         if let Some(expected) = options.expected_version {
-            if current_version != Some(expected) {
+            if existing_version != Some(expected) {
                 return Err(StoreError::VersionMismatch {
                     key,
                     expected,
-                    actual: current_version,
+                    actual: existing_version,
                 });
             }
         }
 
-        let version = match current_version {
-            Some(v) => v + 1,
-            None => 1,
-        };
-        let expires_at_ms = options.ttl_ms.map(|ttl| now.saturating_add(ttl));
+        let version = existing_version.map_or(1, |v| v + 1);
+        let expires_at_ms = options.ttl_ms.map(|ttl| now_ms.saturating_add(ttl));
         let meta = EntryMeta {
             version,
             expires_at_ms,
@@ -96,30 +100,20 @@ impl<C: Clock> KvStore<C> {
             meta: meta.clone(),
         };
 
-        if let Some(layer) = self.tx_stack.last_mut() {
-            layer.insert(key, TxOp::Put(stored));
-        } else {
-            self.base.insert(key, stored);
-        }
+        self.write_entry(key, stored);
 
         Ok(meta)
     }
 
     pub fn delete(&mut self, key: &str) -> Result<bool, StoreError> {
-        if key.is_empty() {
-            return Err(StoreError::EmptyKey);
-        }
+        validate_key(key)?;
 
-        let now = self.clock.now_ms();
-        if self.get_live_value(key, now).is_none() {
+        let now_ms = self.clock.now_ms();
+        if self.resolve_live(key, now_ms).is_none() {
             return Ok(false);
         }
 
-        if let Some(layer) = self.tx_stack.last_mut() {
-            layer.insert(key.to_owned(), TxOp::Delete);
-        } else {
-            self.base.remove(key);
-        }
+        self.remove_entry(key);
 
         Ok(true)
     }
@@ -129,26 +123,20 @@ impl<C: Clock> KvStore<C> {
         key: &str,
         expected_version: u64,
     ) -> Result<bool, StoreError> {
-        if key.is_empty() {
-            return Err(StoreError::EmptyKey);
-        }
+        validate_key(key)?;
 
-        let now = self.clock.now_ms();
-        let current_version = self.get_live_value(key, now).map(|sv| sv.meta.version);
+        let now_ms = self.clock.now_ms();
+        let actual = self.resolve_live(key, now_ms).map(|v| v.meta.version);
 
-        if current_version != Some(expected_version) {
+        if actual != Some(expected_version) {
             return Err(StoreError::VersionMismatch {
-                key: key.to_owned(),
+                key: key.to_string(),
                 expected: expected_version,
-                actual: current_version,
+                actual,
             });
         }
 
-        if let Some(layer) = self.tx_stack.last_mut() {
-            layer.insert(key.to_owned(), TxOp::Delete);
-        } else {
-            self.base.remove(key);
-        }
+        self.remove_entry(key);
 
         Ok(true)
     }
@@ -158,97 +146,60 @@ impl<C: Clock> KvStore<C> {
             return Vec::new();
         }
 
-        let now = self.clock.now_ms();
+        let now_ms = self.clock.now_ms();
         let max_items = limit.unwrap_or(usize::MAX);
 
-        if self.tx_stack.is_empty() {
+        if self.tx_layers.is_empty() {
             return self
                 .base
                 .range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
                 .take_while(|(k, _)| k.starts_with(prefix))
-                .filter(|(_, sv)| !is_expired(&sv.meta, now))
+                .filter(|(_, v)| !v.is_expired(now_ms))
                 .take(max_items)
-                .map(|(k, sv)| Entry {
+                .map(|(k, v)| Entry {
                     key: k.clone(),
-                    value: sv.value.clone(),
-                    meta: sv.meta.clone(),
+                    value: v.value.clone(),
+                    meta: v.meta.clone(),
                 })
                 .collect();
         }
 
-        let mut merged: BTreeMap<&str, Option<&StoredValue>> = BTreeMap::new();
-        for (k, sv) in self
-            .base
-            .range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
-            .take_while(|(k, _)| k.starts_with(prefix))
-        {
-            merged.insert(k.as_str(), Some(sv));
-        }
-        for layer in &self.tx_stack {
-            for (k, op) in layer
-                .range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
-                .take_while(|(k, _)| k.starts_with(prefix))
-            {
-                match op {
-                    TxOp::Put(sv) => {
-                        merged.insert(k.as_str(), Some(sv));
-                    }
-                    TxOp::Delete => {
-                        merged.insert(k.as_str(), None);
-                    }
-                }
-            }
-        }
+        let merged = self.collect_prefix_view(prefix);
 
         merged
             .into_iter()
             .filter_map(|(k, opt)| {
-                let sv = opt?;
-                if is_expired(&sv.meta, now) {
-                    None
-                } else {
-                    Some(Entry {
-                        key: k.to_owned(),
-                        value: sv.value.clone(),
-                        meta: sv.meta.clone(),
-                    })
+                let stored = opt?;
+                if stored.is_expired(now_ms) {
+                    return None;
                 }
+
+                Some(Entry {
+                    key: k.to_string(),
+                    value: stored.value.clone(),
+                    meta: stored.meta.clone(),
+                })
             })
             .take(max_items)
             .collect()
     }
 
     pub fn len(&self) -> usize {
-        let now = self.clock.now_ms();
-        if self.tx_stack.is_empty() {
+        let now_ms = self.clock.now_ms();
+
+        if self.tx_layers.is_empty() {
             return self
                 .base
                 .values()
-                .filter(|sv| !is_expired(&sv.meta, now))
+                .filter(|v| !v.is_expired(now_ms))
                 .count();
         }
 
-        let mut merged: HashMap<&str, Option<&StoredValue>> =
-            HashMap::with_capacity(self.base.len());
-        for (k, sv) in &self.base {
-            merged.insert(k.as_str(), Some(sv));
-        }
-        for layer in &self.tx_stack {
-            for (k, op) in layer {
-                match op {
-                    TxOp::Put(sv) => {
-                        merged.insert(k.as_str(), Some(sv));
-                    }
-                    TxOp::Delete => {
-                        merged.insert(k.as_str(), None);
-                    }
-                }
-            }
-        }
+        let merged = self.collect_prefix_view("");
 
         merged
             .into_values()
-            .filter(|opt| matches!(opt, Some(sv) if !is_expired(&sv.meta, now)))
+            .filter(|opt| matches!(opt, Some(v) if !v.is_expired(now_ms)))
             .count()
     }
 
@@ -257,88 +208,132 @@ impl<C: Clock> KvStore<C> {
     }
 
     pub fn purge_expired(&mut self) -> usize {
-        let now = self.clock.now_ms();
-        if let Some(last_idx) = self.tx_stack.len().checked_sub(1) {
-            let expired_keys: Vec<String> = self.tx_stack[last_idx]
-                .iter()
-                .filter_map(|(k, op)| match op {
-                    TxOp::Put(sv) if is_expired(&sv.meta, now) => Some(k.clone()),
-                    _ => None,
-                })
-                .collect();
+        let now_ms = self.clock.now_ms();
 
-            let removed = expired_keys.len();
-            for key in expired_keys {
-                let exists_below = self.exists_in_outer_layers(&key, last_idx);
-                let layer = &mut self.tx_stack[last_idx];
-                if exists_below {
-                    layer.insert(key, TxOp::Delete);
-                } else {
-                    layer.remove(&key);
-                }
-            }
-            removed
-        } else {
-            let before = self.base.len();
-            self.base.retain(|_, sv| !is_expired(&sv.meta, now));
-            before - self.base.len()
+        if let Some(layer) = self.tx_layers.last_mut() {
+            let before = layer.len();
+            layer.retain(|_, op| match op {
+                TxOp::Put(v) => !v.is_expired(now_ms),
+                TxOp::Delete => true,
+            });
+
+            return before - layer.len();
         }
+
+        let before = self.base.len();
+        self.base.retain(|_, v| !v.is_expired(now_ms));
+
+        before - self.base.len()
     }
 
     pub fn begin(&mut self) {
-        self.tx_stack.push(BTreeMap::new());
+        self.tx_layers.push(BTreeMap::new());
     }
 
     pub fn commit(&mut self) -> Result<(), StoreError> {
-        let top = self.tx_stack.pop().ok_or(StoreError::NoActiveTransaction)?;
-        if let Some(parent) = self.tx_stack.last_mut() {
-            for (k, op) in top {
-                parent.insert(k, op);
+        let Some(inner) = self.tx_layers.pop() else {
+            return Err(StoreError::NoActiveTransaction);
+        };
+
+        if let Some(parent) = self.tx_layers.last_mut() {
+            for (key, op) in inner {
+                parent.insert(key, op);
             }
         } else {
-            for (k, op) in top {
+            for (key, op) in inner {
                 match op {
-                    TxOp::Put(sv) => {
-                        self.base.insert(k, sv);
+                    TxOp::Put(stored) => {
+                        self.base.insert(key, stored);
                     }
                     TxOp::Delete => {
-                        self.base.remove(&k);
+                        self.base.remove(&key);
                     }
                 }
             }
         }
+
         Ok(())
     }
 
     pub fn rollback(&mut self) -> Result<(), StoreError> {
-        self.tx_stack
-            .pop()
-            .map(|_| ())
-            .ok_or(StoreError::NoActiveTransaction)
+        if self.tx_layers.pop().is_none() {
+            return Err(StoreError::NoActiveTransaction);
+        }
+
+        Ok(())
     }
 
     pub fn tx_depth(&self) -> usize {
-        self.tx_stack.len()
+        self.tx_layers.len()
     }
 
-    fn get_live_value(&self, key: &str, now_ms: u64) -> Option<&StoredValue> {
-        for layer in self.tx_stack.iter().rev() {
+    fn resolve_live(&self, key: &str, now_ms: u64) -> Option<&StoredValue> {
+        for layer in self.tx_layers.iter().rev() {
             if let Some(op) = layer.get(key) {
                 return match op {
-                    TxOp::Put(sv) if !is_expired(&sv.meta, now_ms) => Some(sv),
+                    TxOp::Put(stored) if !stored.is_expired(now_ms) => Some(stored),
                     TxOp::Put(_) | TxOp::Delete => None,
                 };
             }
         }
-        self.base.get(key).filter(|sv| !is_expired(&sv.meta, now_ms))
+
+        match self.base.get(key) {
+            Some(stored) if !stored.is_expired(now_ms) => Some(stored),
+            _ => None,
+        }
     }
 
-    fn exists_in_outer_layers(&self, key: &str, layer_idx: usize) -> bool {
-        for layer in self.tx_stack[..layer_idx].iter().rev() {
-            if let Some(op) = layer.get(key) {
-                return matches!(op, TxOp::Put(_));
+    fn write_entry(&mut self, key: String, stored: StoredValue) {
+        if let Some(layer) = self.tx_layers.last_mut() {
+            layer.insert(key, TxOp::Put(stored));
+        } else {
+            self.base.insert(key, stored);
+        }
+    }
+
+    fn remove_entry(&mut self, key: &str) {
+        if let Some(layer) = self.tx_layers.last_mut() {
+            layer.insert(key.to_string(), TxOp::Delete);
+        } else {
+            self.base.remove(key);
+        }
+    }
+
+    fn collect_prefix_view(&self, prefix: &str) -> BTreeMap<&str, Option<&StoredValue>> {
+        let mut merged: BTreeMap<&str, Option<&StoredValue>> = BTreeMap::new();
+
+        for (key, stored) in self
+            .base
+            .range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
+            .take_while(|(k, _)| k.starts_with(prefix))
+        {
+            merged.insert(key.as_str(), Some(stored));
+        }
+
+        for layer in &self.tx_layers {
+            for (key, op) in layer
+                .range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
+                .take_while(|(k, _)| k.starts_with(prefix))
+            {
+                match op {
+                    TxOp::Put(stored) => {
+                        merged.insert(key.as_str(), Some(stored));
+                    }
+                    TxOp::Delete => {
+                        merged.insert(key.as_str(), None);
+                    }
+                }
             }
         }
-        self.base.contains_key(key)
+
+        merged
     }
+}
+
+fn validate_key(key: &str) -> Result<(), StoreError> {
+    if key.is_empty() {
+        return Err(StoreError::EmptyKey);
+    }
+
+    Ok(())
 }

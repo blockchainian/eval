@@ -1,6 +1,12 @@
+export type TaskStatus = 'succeeded' | 'failed' | 'skipped' | 'cancelled';
+
 export type FailureMode = 'fail-fast' | 'continue-on-error';
 
-export type TaskStatus = 'succeeded' | 'failed' | 'skipped' | 'cancelled';
+export type ValidationErrorCode =
+  | 'INVALID_CONFIG'
+  | 'DUPLICATE_TASK'
+  | 'UNKNOWN_DEPENDENCY'
+  | 'CYCLIC_DEPENDENCY';
 
 export interface RetryPolicy {
   readonly maxRetries: number;
@@ -11,16 +17,16 @@ export interface TaskContext {
   readonly taskId: string;
   readonly attempt: number;
   readonly signal: AbortSignal;
-  readonly dependencies: ReadonlyMap<string, unknown>;
+  readonly dependencies: Readonly<Record<string, unknown>>;
 }
 
-export type TaskFn<T = unknown> = (context: TaskContext) => T | Promise<T>;
+export type TaskFunction<T = unknown> = (context: TaskContext) => T | Promise<T>;
 
 export interface TaskDefinition<T = unknown> {
   readonly id: string;
   readonly dependencies?: readonly string[];
   readonly retry?: RetryPolicy;
-  readonly run: TaskFn<T>;
+  readonly run: TaskFunction<T>;
 }
 
 export interface SchedulerOptions {
@@ -33,37 +39,21 @@ export interface RunOptions {
   readonly signal?: AbortSignal;
 }
 
-export type TaskResult =
-  | {
-      readonly taskId: string;
-      readonly status: 'succeeded';
-      readonly attempts: number;
-      readonly value: unknown;
-    }
-  | {
-      readonly taskId: string;
-      readonly status: 'failed';
-      readonly attempts: number;
-      readonly error: unknown;
-    }
-  | {
-      readonly taskId: string;
-      readonly status: 'skipped';
-      readonly attempts: 0;
-    }
-  | {
-      readonly taskId: string;
-      readonly status: 'cancelled';
-      readonly attempts: number;
-    };
+export interface TaskResult<T = unknown> {
+  readonly taskId: string;
+  readonly status: TaskStatus;
+  readonly attempts: number;
+  readonly output?: T;
+  readonly error?: unknown;
+}
 
-export interface RunResult {
-  readonly success: boolean;
+export interface ExecutionSummary {
+  readonly succeeded: boolean;
   readonly results: ReadonlyMap<string, TaskResult>;
   readonly completionOrder: readonly string[];
 }
 
-export type LifecycleEvent =
+export type TaskLifecycleEvent =
   | {
       readonly type: 'task:start';
       readonly taskId: string;
@@ -82,6 +72,6 @@ export type LifecycleEvent =
       readonly attempts: number;
     };
 
-export type LifecycleListener = (event: LifecycleEvent) => void;
+export type TaskLifecycleListener = (event: TaskLifecycleEvent) => void;
 
 export type Unsubscribe = () => void;

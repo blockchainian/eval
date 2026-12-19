@@ -1,148 +1,121 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Scheduler, type Task, type TaskContext } from '../src/index.ts';
+import { Scheduler, type Task } from '../src/index.ts';
 
-describe('执行结果', () => {
-  it('同步返回的任务先于随后同步抛错的任务完成', async () => {
-    const scheduler = new Scheduler([
-      { id: 'a', run: () => 1 },
-      { id: 'b', run: () => { throw new Error('失败'); } },
-    ]);
-
-    const result = await scheduler.run();
-    assert.deepEqual(result.completionOrder, ['a', 'b']);
-  });
-
-  it('空图即使收到取消信号也成功', async () => {
-    const scheduler = new Scheduler([]);
-    for (const signal of [undefined, AbortSignal.abort()]) {
-      assert.deepEqual(await scheduler.run({ signal }), {
-        success: true, results: new Map(), completionOrder: [],
-      });
-    }
-  });
-
-  it('链上的任务只能看到直接依赖，保留值为 undefined 的键', async () => {
-    const views: TaskContext['outputs'][] = [];
-    const scheduler = new Scheduler([
-      { id: 'c', dependencies: ['b'], run: ({ outputs }) => views.push(outputs) },
-      { id: 'a', run: ({ outputs }) => { views.push(outputs); return 7; } },
-      { id: 'b', dependencies: ['a', 'a'], run: ({ outputs }) => { views.push(outputs); } },
-    ]);
-
-    const result = await scheduler.run();
-    assert.equal(result.success, true);
-    assert.deepEqual(result.completionOrder, ['a', 'b', 'c']);
-    assert.deepEqual(views.map(view => [...view]), [[], [['a', 7]], [['b', undefined]]]);
-    for (const view of views) {
-      assert.equal('set' in view, false);
-      view.forEach((_value, _key, map) => assert.equal(map, view));
-    }
-  });
-
-  it('菱形汇合时排除祖先和独立任务，对依赖去重', async () => {
-    const tasks: Task[] = [
-      { id: '0', run: () => 99 },
-      { id: 'a', run: () => 2 },
-      { id: 'b', dependencies: ['a'], run: ({ outputs }) => Number(outputs.get('a')) + 1 },
-      { id: 'c', dependencies: ['a'], run: async ({ outputs }) => Number(outputs.get('a')) * 2 },
-      {
-        id: 'd', dependencies: ['b', 'c', 'b'],
-        run: ({ outputs }) => Object.fromEntries(outputs),
-      },
-    ];
-
-    const { results, success } = await new Scheduler(tasks).run();
-    assert.equal(success, true);
-    assert.deepEqual(results.get('d'), {
-      taskId: 'd', status: 'succeeded', attempts: 1, output: { b: 3, c: 4 },
+describe('dependency outputs', () => {
+  it('succeeds on an empty graph', async () => {
+    assert.deepEqual(await new Scheduler([]).run(), {
+      success: true, results: new Map(), completionOrder: [],
     });
   });
-});
 
-describe('并发调度', () => {
-  for (const concurrency of [1, 3, undefined]) {
-    it(`分发再汇合时按就绪顺序占满并发名额，上限为 ${concurrency ?? '无限'}`, async () => {
-      let active = 0;
-      let peak = 0;
-      const starts: string[] = [];
-      const ids = ['z', 'a', '2', 'B', '10', 'A'];
+  it('passes only the preceding output along a chain, including undefined', async () => {
+    const scheduler = new Scheduler([
+      { id: 'other', run: () => 1 },
+      { id: '__proto__', run: () => undefined },
+      { id: 'middle', dependencies: ['__proto__'], run: ({ outputs }) => Object.entries(outputs) },
+      { id: 'end', dependencies: ['middle'], run: ({ outputs }) => Object.entries(outputs) },
+    ]);
+
+    const summary = await scheduler.run();
+    assert.equal(summary.success, true);
+    assert.deepEqual(summary.results.get('end'), {
+      id: 'end', status: 'succeeded', attempts: 1, output: [['middle', [['__proto__', undefined]]]],
+    });
+  });
+
+  for (const width of [2, 12]) {
+    it(`joins ${width} branches once with frozen, deduplicated inputs`, async () => {
+      const ids = Array.from({ length: width }, (_, i) => String(i));
       const branches: Task[] = ids.map(id => ({
-        id,
-        dependencies: ['root'],
-        async run({ taskId, outputs }) {
-          starts.push(taskId);
-          peak = Math.max(peak, ++active);
-          await Promise.resolve();
-          active--;
-          return String(outputs.get('root')) + taskId;
+        id, dependencies: ['root', 'root'],
+        run: async ({ outputs, id }) => {
+          assert.deepEqual({ ...outputs }, { root: 3 });
+          assert.ok(Object.isFrozen(outputs));
+          return Number(outputs.root) + Number(id);
         },
       }));
-
+      const starts: string[] = [];
       const scheduler = new Scheduler([
+        { id: 'join', dependencies: [...ids, ...ids], run: ({ outputs }) => ({ ...outputs }) },
         ...branches,
-        { id: 'root', run: () => '#' },
-        { id: 'end', dependencies: ids, run: ({ outputs }) => [...outputs.values()].sort() },
-      ], { concurrency });
+        { id: 'root', run: ({ outputs }) => Object.keys(outputs).length + 3 },
+      ]);
+      scheduler.subscribe(event => {
+        if (event.type === 'start') {
+          starts.push(event.id);
+        }
+      });
 
       const result = await scheduler.run();
       assert.equal(result.success, true);
-      assert.equal(peak, concurrency ?? ids.length);
-      assert.deepEqual(starts, [...ids].sort());
-      assert.deepEqual(result.results.get('end'), {
-        taskId: 'end', attempts: 1, status: 'succeeded', output: ids.map(id => '#' + id).sort(),
+      assert.deepEqual(starts, ['root', ...[...ids].sort(), 'join']);
+      assert.deepEqual(result.results.get('join'), {
+        id: 'join', attempts: 1, status: 'succeeded',
+        output: Object.fromEntries(ids.map((id, i) => [id, i + 3])),
       });
     });
   }
+});
 
-  it('新就绪的任务可以排在等待中的任务前面', async () => {
+describe('dispatch', () => {
+  it('compares newly released IDs with waiting roots at each free slot', async () => {
     const starts: string[] = [];
-    const scheduler = new Scheduler([
-      { id: 'z', run: () => starts.push('z') },
-      { id: 'b', dependencies: ['a'], run: () => starts.push('b') },
-      { id: 'a', run: () => starts.push('a') },
-    ], { concurrency: 1 });
+    let active = 0;
+    let peak = 0;
+    const tasks: Task[] = ['z', 'b', 'A', 'a', '0'].map(id => ({
+      id, dependencies: id === '0' ? ['A'] : [],
+      run: async () => {
+        starts.push(id);
+        peak = Math.max(peak, ++active);
+        await Promise.resolve();
+        active--;
+      },
+    }));
 
-    await scheduler.run();
-    assert.deepEqual(starts, ['a', 'b', 'z']);
+    const summary = await new Scheduler(tasks, { concurrency: 2 }).run();
+    assert.equal(peak, 2);
+    assert.deepEqual(starts, ['A', 'a', '0', 'b', 'z']);
+    assert.deepEqual(summary.completionOrder, starts);
   });
 
-  it('并行和后续运行各自维护取消信号、依赖和重试次数', async () => {
+  it('starts all independent tasks by default and records actual completion order', async () => {
+    const releases = new Map<string, () => void>();
+    const scheduler = new Scheduler(['c', 'a', 'b'].map(id => ({
+      id, run: () => new Promise<void>(resolve => releases.set(id, resolve)),
+    })));
+
+    const run = scheduler.run();
+    assert.deepEqual([...releases.keys()], ['a', 'b', 'c']);
+    for (const id of ['c', 'b', 'a']) {
+      releases.get(id)!();
+    }
+    assert.deepEqual((await run).completionOrder, ['c', 'b', 'a']);
+  });
+
+  it('isolates overlapping and repeated runs with frozen definitions', async () => {
     const signals = new Set<AbortSignal>();
-    const root: Task = {
-      id: 'a', retry: Object.freeze({ maxRetries: 1 }),
-      run({ signal, attempt }) {
+    const tasks: Task[] = [
+      { id: 'a', run: async ({ signal }) => {
         signals.add(signal);
-        if (attempt === 1) {
-          throw new Error('重试');
-        }
-
-        return signal.aborted;
-      },
-    };
-    const leaf: Task = {
-      id: 'b', dependencies: Object.freeze(['a', 'a']),
-      run: ({ outputs }) => outputs.get('a'),
-    };
-    const scheduler = new Scheduler(Object.freeze([Object.freeze(root), Object.freeze(leaf)]));
+        await Promise.resolve();
+        signal.throwIfAborted();
+        return signals.size;
+      } },
+      { id: 'b', dependencies: Object.freeze(['a', 'a']), run: ({ outputs }) => outputs.a },
+    ];
+    tasks.forEach(task => Object.freeze(task));
+    const scheduler = new Scheduler(Object.freeze(tasks));
     const controller = new AbortController();
-
     const first = scheduler.run({ signal: controller.signal });
     const second = scheduler.run();
     controller.abort();
-    assert.equal((await first).results.get('a')?.status, 'cancelled');
 
-    const concurrent = await second;
-    const later = await scheduler.run();
-    assert.equal(signals.size, 3);
-    assert.notEqual(later.results, concurrent.results);
-    assert.notEqual(later.completionOrder, concurrent.completionOrder);
-    for (const result of [concurrent, later]) {
-      assert.equal(result.success, true);
-      assert.equal(result.results.get('a')?.attempts, 2);
-      assert.deepEqual(result.results.get('b'), {
-        taskId: 'b', status: 'succeeded', attempts: 1, output: false,
-      });
+    assert.equal((await first).results.get('b')?.status, 'cancelled');
+    for (const output of [2, 3]) {
+      const summary = await (output === 2 ? second : scheduler.run());
+      assert.equal(summary.success, true);
+      assert.deepEqual(summary.results.get('b'), { id: 'b', status: 'succeeded', attempts: 1, output });
     }
   });
 });

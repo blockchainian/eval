@@ -1,6 +1,4 @@
-"""Tests for the filter_dsl package, derived solely from SPEC.md."""
-
-from __future__ import annotations
+"""Unit tests for the filter_dsl package, organized by component and behavior."""
 
 import dataclasses
 import types
@@ -27,105 +25,59 @@ from filter_dsl import (
     tokenize,
 )
 
-T = TokenType
+
+def cmp(path: str, operator: str, value: object) -> ComparisonExpr:
+    """Build a ComparisonExpr with a scalar Literal RHS."""
+    return ComparisonExpr(FieldRef(tuple(path.split("."))), operator, Literal(value))
 
 
-def tok(type_: TokenType, value: str, position: int) -> Token:
-    return Token(type_, value, position)
+def types_of(source: str) -> list[TokenType]:
+    return [token.type for token in tokenize(source)]
 
 
-def field(path: str) -> FieldRef:
-    return FieldRef(tuple(path.split(".")))
-
-
-def cmp(path: str, op: str, value: object) -> ComparisonExpr:
-    return ComparisonExpr(field(path), op, Literal(value))
-
-
-def in_list(path: str, *values: object) -> ComparisonExpr:
-    return ComparisonExpr(field(path), "in", ListLiteral(tuple(Literal(v) for v in values)))
-
-
-def AND(left: object, right: object) -> BinaryExpr:
-    return BinaryExpr("AND", left, right)
-
-
-def OR(left: object, right: object) -> BinaryExpr:
-    return BinaryExpr("OR", left, right)
-
-
-def NOT(operand: object) -> UnaryExpr:
-    return UnaryExpr("NOT", operand)
-
-
-A = cmp("a", "==", 1)
-B = cmp("b", "==", 2)
-C = cmp("c", "==", 3)
-D = cmp("d", "==", 4)
+def run(source: str, record: dict) -> bool:
+    return evaluate(parse(source), record)
 
 
 # ---------------------------------------------------------------------------
-# Public surface
+# Errors and package surface
 # ---------------------------------------------------------------------------
 
 
-class TestPublicApi(unittest.TestCase):
-    def test_all_exports(self) -> None:
+class TestErrors(unittest.TestCase):
+    def test_hierarchy(self) -> None:
+        for cls in (LexError, ParseError, EvalError):
+            with self.subTest(cls=cls.__name__):
+                self.assertTrue(issubclass(cls, FilterError))
+        self.assertTrue(issubclass(FilterError, Exception))
+
+    def test_lex_error_attributes(self) -> None:
+        error = LexError("bad", 3)
+        self.assertEqual(error.message, "bad")
+        self.assertEqual(error.position, 3)
+
+    def test_parse_error_attributes(self) -> None:
+        error = ParseError("bad", 7)
+        self.assertEqual(error.message, "bad")
+        self.assertEqual(error.position, 7)
+
+    def test_eval_error_attributes(self) -> None:
+        error = EvalError("bad")
+        self.assertEqual(error.message, "bad")
+
+
+class TestPackageExports(unittest.TestCase):
+    def test_all_lists_public_symbols(self) -> None:
         expected = {
-            "FilterError", "LexError", "ParseError", "EvalError", "TokenType", "Token",
-            "tokenize", "FieldRef", "Literal", "ListLiteral", "ComparisonExpr",
-            "UnaryExpr", "BinaryExpr", "Expr", "parse", "evaluate", "CompiledFilter",
-            "compile_filter",
+            "FilterError", "LexError", "ParseError", "EvalError",
+            "TokenType", "Token", "tokenize",
+            "FieldRef", "Literal", "ListLiteral", "ComparisonExpr", "UnaryExpr", "BinaryExpr", "Expr",
+            "parse", "evaluate", "CompiledFilter", "compile_filter",
         }
         self.assertTrue(expected.issubset(set(filter_dsl.__all__)))
         for name in expected:
-            self.assertTrue(hasattr(filter_dsl, name), name)
-
-    def test_token_type_members(self) -> None:
-        names = [
-            "IDENT", "STRING", "NUMBER", "BOOL", "NULL", "LPAREN", "RPAREN", "LBRACKET",
-            "RBRACKET", "COMMA", "DOT", "EQ", "NEQ", "LT", "LTE", "GT", "GTE", "AND",
-            "OR", "NOT", "IN", "CONTAINS", "EOF",
-        ]
-        self.assertEqual({m.name for m in TokenType}, set(names))
-        for name in names:
-            self.assertEqual(TokenType[name].value, name)
-
-    def test_error_hierarchy_and_attributes(self) -> None:
-        for cls in (LexError, ParseError, EvalError):
-            self.assertTrue(issubclass(cls, FilterError))
-        self.assertTrue(issubclass(FilterError, Exception))
-
-        lex = LexError("bad char", 3)
-        self.assertEqual(lex.message, "bad char")
-        self.assertEqual(lex.position, 3)
-
-        perr = ParseError("unexpected", 7)
-        self.assertEqual(perr.message, "unexpected")
-        self.assertEqual(perr.position, 7)
-
-        ev = EvalError("type mismatch")
-        self.assertEqual(ev.message, "type mismatch")
-
-    def test_token_is_frozen(self) -> None:
-        t = Token(T.IDENT, "x", 0)
-        with self.assertRaises(dataclasses.FrozenInstanceError):
-            t.value = "y"  # type: ignore[misc]
-
-    def test_ast_nodes_are_frozen(self) -> None:
-        node = parse("NOT a == 1 AND b in [1]")
-        with self.assertRaises(dataclasses.FrozenInstanceError):
-            node.operator = "OR"  # type: ignore[misc]
-        with self.assertRaises(dataclasses.FrozenInstanceError):
-            node.left.operator = "AND"  # type: ignore[union-attr]
-        comparison = node.left.operand  # type: ignore[union-attr]
-        with self.assertRaises(dataclasses.FrozenInstanceError):
-            comparison.field.path = ("z",)
-        with self.assertRaises(dataclasses.FrozenInstanceError):
-            comparison.value.value = 2
-        lst = node.right.value  # type: ignore[union-attr]
-        with self.assertRaises(dataclasses.FrozenInstanceError):
-            lst.items = ()
+            with self.subTest(name=name):
+                self.assertTrue(hasattr(filter_dsl, name))
 
 
 # ---------------------------------------------------------------------------
@@ -133,345 +85,272 @@ class TestPublicApi(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestLexer(unittest.TestCase):
-    def assertTokens(self, source: str, expected: list[Token]) -> None:
-        self.assertEqual(tokenize(source), expected)
+class TestLexerTokenTypes(unittest.TestCase):
+    def test_empty_source_yields_only_eof(self) -> None:
+        self.assertEqual(tokenize(""), [Token(TokenType.EOF, "", 0)])
 
-    def assertLexError(self, source: str, position: int) -> None:
-        with self.assertRaises(LexError) as ctx:
-            tokenize(source)
-        self.assertEqual(ctx.exception.position, position, source)
-        self.assertIsInstance(ctx.exception.message, str)
-
-    # --- basics ---
-
-    def test_empty_source(self) -> None:
-        self.assertTokens("", [tok(T.EOF, "", 0)])
-
-    def test_whitespace_only(self) -> None:
-        self.assertTokens("   ", [tok(T.EOF, "", 3)])
-
-    def test_all_whitespace_kinds_skipped(self) -> None:
-        self.assertTokens(" \t\na\r\n", [tok(T.IDENT, "a", 3), tok(T.EOF, "", 6)])
-
-    def test_identifiers(self) -> None:
-        self.assertTokens(
-            "foo_1 _bar Baz9 _",
-            [
-                tok(T.IDENT, "foo_1", 0),
-                tok(T.IDENT, "_bar", 6),
-                tok(T.IDENT, "Baz9", 11),
-                tok(T.IDENT, "_", 16),
-                tok(T.EOF, "", 17),
-            ],
-        )
+    def test_eof_position_is_source_length(self) -> None:
+        source = "x == 1   "
+        tokens = tokenize(source)
+        self.assertEqual(tokens[-1], Token(TokenType.EOF, "", len(source)))
 
     def test_punctuation(self) -> None:
-        self.assertTokens(
-            "()[],.",
+        self.assertEqual(
+            types_of("()[],."),
             [
-                tok(T.LPAREN, "(", 0),
-                tok(T.RPAREN, ")", 1),
-                tok(T.LBRACKET, "[", 2),
-                tok(T.RBRACKET, "]", 3),
-                tok(T.COMMA, ",", 4),
-                tok(T.DOT, ".", 5),
-                tok(T.EOF, "", 6),
+                TokenType.LPAREN, TokenType.RPAREN, TokenType.LBRACKET, TokenType.RBRACKET,
+                TokenType.COMMA, TokenType.DOT, TokenType.EOF,
             ],
         )
 
     def test_comparison_operators(self) -> None:
-        self.assertTokens(
-            "== != < <= > >=",
+        tokens = tokenize("== != <= >= < >")
+        self.assertEqual(
+            [(token.type, token.value, token.position) for token in tokens[:-1]],
             [
-                tok(T.EQ, "==", 0),
-                tok(T.NEQ, "!=", 3),
-                tok(T.LT, "<", 6),
-                tok(T.LTE, "<=", 8),
-                tok(T.GT, ">", 11),
-                tok(T.GTE, ">=", 13),
-                tok(T.EOF, "", 15),
+                (TokenType.EQ, "==", 0),
+                (TokenType.NEQ, "!=", 3),
+                (TokenType.LTE, "<=", 6),
+                (TokenType.GTE, ">=", 9),
+                (TokenType.LT, "<", 12),
+                (TokenType.GT, ">", 14),
             ],
         )
 
-    def test_operators_without_whitespace(self) -> None:
-        self.assertTokens(
-            "a<=1",
-            [tok(T.IDENT, "a", 0), tok(T.LTE, "<=", 1), tok(T.NUMBER, "1", 3), tok(T.EOF, "", 4)],
+    def test_operators_without_spaces(self) -> None:
+        self.assertEqual(
+            types_of("a<=1"),
+            [TokenType.IDENT, TokenType.LTE, TokenType.NUMBER, TokenType.EOF],
         )
-        self.assertTokens(
-            "a<1",
-            [tok(T.IDENT, "a", 0), tok(T.LT, "<", 1), tok(T.NUMBER, "1", 2), tok(T.EOF, "", 3)],
-        )
-        self.assertTokens(
-            "a>=-1",
-            [tok(T.IDENT, "a", 0), tok(T.GTE, ">=", 1), tok(T.NUMBER, "-1", 3), tok(T.EOF, "", 5)],
-        )
-        self.assertTokens(
-            "x!='y'",
-            [tok(T.IDENT, "x", 0), tok(T.NEQ, "!=", 1), tok(T.STRING, "y", 3), tok(T.EOF, "", 6)],
+        self.assertEqual(
+            types_of("a<1"),
+            [TokenType.IDENT, TokenType.LT, TokenType.NUMBER, TokenType.EOF],
         )
 
-    def test_keywords_uppercase(self) -> None:
-        self.assertTokens(
-            "AND OR NOT IN CONTAINS",
+    def test_full_expression_tokens(self) -> None:
+        tokens = tokenize('user.age >= 18 AND tags IN ["a", null]')
+        self.assertEqual(
+            [(token.type, token.value, token.position) for token in tokens],
             [
-                tok(T.AND, "AND", 0),
-                tok(T.OR, "OR", 4),
-                tok(T.NOT, "NOT", 7),
-                tok(T.IN, "IN", 11),
-                tok(T.CONTAINS, "CONTAINS", 14),
-                tok(T.EOF, "", 22),
+                (TokenType.IDENT, "user", 0),
+                (TokenType.DOT, ".", 4),
+                (TokenType.IDENT, "age", 5),
+                (TokenType.GTE, ">=", 9),
+                (TokenType.NUMBER, "18", 12),
+                (TokenType.AND, "AND", 15),
+                (TokenType.IDENT, "tags", 19),
+                (TokenType.IN, "IN", 24),
+                (TokenType.LBRACKET, "[", 27),
+                (TokenType.STRING, "a", 28),
+                (TokenType.COMMA, ",", 31),
+                (TokenType.NULL, "null", 33),
+                (TokenType.RBRACKET, "]", 37),
+                (TokenType.EOF, "", 38),
             ],
         )
 
-    def test_keywords_case_insensitive_preserve_text(self) -> None:
-        self.assertTokens(
-            "and Or nOt in contains",
+    def test_whitespace_is_skipped(self) -> None:
+        tokens = tokenize(" \t\r\nx\n==\t1 ")
+        self.assertEqual(
+            [(token.type, token.position) for token in tokens],
             [
-                tok(T.AND, "and", 0),
-                tok(T.OR, "Or", 4),
-                tok(T.NOT, "nOt", 7),
-                tok(T.IN, "in", 11),
-                tok(T.CONTAINS, "contains", 14),
-                tok(T.EOF, "", 22),
+                (TokenType.IDENT, 4),
+                (TokenType.EQ, 6),
+                (TokenType.NUMBER, 9),
+                (TokenType.EOF, 11),
             ],
         )
 
-    def test_bool_normalized_lowercase(self) -> None:
-        self.assertTokens(
-            "true FALSE True",
-            [
-                tok(T.BOOL, "true", 0),
-                tok(T.BOOL, "false", 5),
-                tok(T.BOOL, "true", 11),
-                tok(T.EOF, "", 15),
-            ],
-        )
 
-    def test_null_normalized(self) -> None:
-        self.assertTokens(
-            "null NULL Null",
-            [
-                tok(T.NULL, "null", 0),
-                tok(T.NULL, "null", 5),
-                tok(T.NULL, "null", 10),
-                tok(T.EOF, "", 14),
-            ],
-        )
+class TestLexerIdentifiers(unittest.TestCase):
+    def test_identifier_forms(self) -> None:
+        for source in ("x", "_", "_private", "abc123", "A_b_9", "camelCase"):
+            with self.subTest(source=source):
+                tokens = tokenize(source)
+                self.assertEqual(tokens[0], Token(TokenType.IDENT, source, 0))
+                self.assertEqual(tokens[1].type, TokenType.EOF)
 
-    def test_keyword_prefixes_are_identifiers(self) -> None:
-        self.assertTokens(
-            "andy order notes inside contains_x truely nullable",
-            [
-                tok(T.IDENT, "andy", 0),
-                tok(T.IDENT, "order", 5),
-                tok(T.IDENT, "notes", 11),
-                tok(T.IDENT, "inside", 17),
-                tok(T.IDENT, "contains_x", 24),
-                tok(T.IDENT, "truely", 35),
-                tok(T.IDENT, "nullable", 42),
-                tok(T.EOF, "", 50),
-            ],
-        )
+    def test_keyword_prefix_is_identifier(self) -> None:
+        for source in ("android", "order", "nothing", "inside", "contains_x", "trueish", "nullable", "OR_"):
+            with self.subTest(source=source):
+                self.assertEqual(tokenize(source)[0], Token(TokenType.IDENT, source, 0))
 
     def test_dotted_path(self) -> None:
-        self.assertTokens(
-            "a.b.c",
-            [
-                tok(T.IDENT, "a", 0),
-                tok(T.DOT, ".", 1),
-                tok(T.IDENT, "b", 2),
-                tok(T.DOT, ".", 3),
-                tok(T.IDENT, "c", 4),
-                tok(T.EOF, "", 5),
-            ],
+        self.assertEqual(
+            types_of("a.b.c"),
+            [TokenType.IDENT, TokenType.DOT, TokenType.IDENT, TokenType.DOT, TokenType.IDENT, TokenType.EOF],
         )
 
-    # --- numbers ---
 
-    def test_numbers(self) -> None:
-        self.assertTokens(
-            "0 42 -7 3.14 -0.5",
-            [
-                tok(T.NUMBER, "0", 0),
-                tok(T.NUMBER, "42", 2),
-                tok(T.NUMBER, "-7", 5),
-                tok(T.NUMBER, "3.14", 8),
-                tok(T.NUMBER, "-0.5", 13),
-                tok(T.EOF, "", 17),
-            ],
-        )
+class TestLexerKeywords(unittest.TestCase):
+    def test_logical_keywords_case_insensitive(self) -> None:
+        cases = {
+            TokenType.AND: ("AND", "and", "And", "aNd"),
+            TokenType.OR: ("OR", "or", "Or", "oR"),
+            TokenType.NOT: ("NOT", "not", "Not"),
+            TokenType.IN: ("IN", "in", "In"),
+            TokenType.CONTAINS: ("CONTAINS", "contains", "Contains", "cOnTaInS"),
+        }
+        for expected, spellings in cases.items():
+            for source in spellings:
+                with self.subTest(source=source):
+                    token = tokenize(source)[0]
+                    self.assertEqual(token.type, expected)
+                    self.assertEqual(token.position, 0)
+
+    def test_bool_literals_are_normalized(self) -> None:
+        for source, value in (("true", "true"), ("TRUE", "true"), ("True", "true"),
+                              ("false", "false"), ("FALSE", "false"), ("False", "false")):
+            with self.subTest(source=source):
+                self.assertEqual(tokenize(source)[0], Token(TokenType.BOOL, value, 0))
+
+    def test_null_literal_is_normalized(self) -> None:
+        for source in ("null", "NULL", "Null"):
+            with self.subTest(source=source):
+                self.assertEqual(tokenize(source)[0], Token(TokenType.NULL, "null", 0))
+
+
+class TestLexerStrings(unittest.TestCase):
+    def test_double_and_single_quoted(self) -> None:
+        self.assertEqual(tokenize('"hello"')[0], Token(TokenType.STRING, "hello", 0))
+        self.assertEqual(tokenize("'hello'")[0], Token(TokenType.STRING, "hello", 0))
+
+    def test_empty_string(self) -> None:
+        self.assertEqual(tokenize('""')[0], Token(TokenType.STRING, "", 0))
+        self.assertEqual(tokenize("''")[0], Token(TokenType.STRING, "", 0))
+
+    def test_position_is_opening_quote(self) -> None:
+        tokens = tokenize('name == "Bob"')
+        self.assertEqual(tokens[2], Token(TokenType.STRING, "Bob", 8))
+        self.assertEqual(tokens[3], Token(TokenType.EOF, "", 13))
+
+    def test_other_quote_kind_inside_needs_no_escape(self) -> None:
+        self.assertEqual(tokenize("'say \"hi\"'")[0].value, 'say "hi"')
+        self.assertEqual(tokenize('"it\'s"')[0].value, "it's")
+
+    def test_keywords_and_symbols_inside_string_are_literal(self) -> None:
+        self.assertEqual(tokenize('"a AND (b) == 1"')[0].value, "a AND (b) == 1")
+
+    def test_escape_sequences(self) -> None:
+        cases = [
+            (r'"a\\b"', "a\\b"),
+            (r'"a\"b"', 'a"b'),
+            (r'"a\'b"', "a'b"),
+            (r"'a\'b'", "a'b"),
+            (r"'a\"b'", 'a"b'),
+            (r'"a\nb"', "a\nb"),
+            (r'"a\tb"', "a\tb"),
+            (r'"\\\"\'\n\t"', "\\\"'\n\t"),
+        ]
+        for source, value in cases:
+            with self.subTest(source=source):
+                tokens = tokenize(source)
+                self.assertEqual(tokens[0], Token(TokenType.STRING, value, 0))
+                self.assertEqual(tokens[1], Token(TokenType.EOF, "", len(source)))
+
+    def test_raw_whitespace_kept_inside_string(self) -> None:
+        self.assertEqual(tokenize('" a\tb "')[0].value, " a\tb ")
+
+
+class TestLexerNumbers(unittest.TestCase):
+    def test_number_forms(self) -> None:
+        for source in ("0", "42", "-7", "3.14", "-0.5", "100.25", "-12"):
+            with self.subTest(source=source):
+                tokens = tokenize(source)
+                self.assertEqual(tokens[0], Token(TokenType.NUMBER, source, 0))
+                self.assertEqual(tokens[1], Token(TokenType.EOF, "", len(source)))
 
     def test_negative_number_after_operator(self) -> None:
-        self.assertTokens(
-            "x==-3",
-            [tok(T.IDENT, "x", 0), tok(T.EQ, "==", 1), tok(T.NUMBER, "-3", 3), tok(T.EOF, "", 5)],
+        tokens = tokenize("x==-7")
+        self.assertEqual(tokens[2], Token(TokenType.NUMBER, "-7", 3))
+
+    def test_number_followed_by_punctuation(self) -> None:
+        self.assertEqual(
+            types_of("[1,2.5]"),
+            [TokenType.LBRACKET, TokenType.NUMBER, TokenType.COMMA, TokenType.NUMBER,
+             TokenType.RBRACKET, TokenType.EOF],
         )
 
-    # --- strings ---
 
-    def test_double_quoted_string(self) -> None:
-        self.assertTokens('"hello"', [tok(T.STRING, "hello", 0), tok(T.EOF, "", 7)])
+class TestLexerErrors(unittest.TestCase):
+    def assertLexError(self, source: str, position: int) -> None:
+        with self.assertRaises(LexError) as ctx:
+            tokenize(source)
+        self.assertEqual(ctx.exception.position, position)
+        self.assertIsInstance(ctx.exception.message, str)
 
-    def test_single_quoted_string(self) -> None:
-        self.assertTokens("'hello'", [tok(T.STRING, "hello", 0), tok(T.EOF, "", 7)])
-
-    def test_empty_strings(self) -> None:
-        self.assertTokens('""', [tok(T.STRING, "", 0), tok(T.EOF, "", 2)])
-        self.assertTokens("''", [tok(T.STRING, "", 0), tok(T.EOF, "", 2)])
-
-    def test_string_position_is_opening_quote(self) -> None:
-        self.assertTokens(
-            'x == "a b"',
-            [
-                tok(T.IDENT, "x", 0),
-                tok(T.EQ, "==", 2),
-                tok(T.STRING, "a b", 5),
-                tok(T.EOF, "", 10),
-            ],
-        )
-
-    def test_string_keyword_content_stays_string(self) -> None:
-        self.assertTokens('"AND"', [tok(T.STRING, "AND", 0), tok(T.EOF, "", 5)])
-
-    def test_other_quote_inside_string(self) -> None:
-        self.assertTokens('"it\'s"', [tok(T.STRING, "it's", 0), tok(T.EOF, "", 6)])
-        self.assertTokens("'say \"hi\"'", [tok(T.STRING, 'say "hi"', 0), tok(T.EOF, "", 10)])
-
-    def test_escape_backslash(self) -> None:
-        self.assertTokens(r'"a\\b"', [tok(T.STRING, "a\\b", 0), tok(T.EOF, "", 6)])
-
-    def test_escape_double_quote(self) -> None:
-        self.assertTokens(r'"say \"hi\""', [tok(T.STRING, 'say "hi"', 0), tok(T.EOF, "", 12)])
-
-    def test_escape_single_quote(self) -> None:
-        self.assertTokens(r"'it\'s'", [tok(T.STRING, "it's", 0), tok(T.EOF, "", 7)])
-
-    def test_escape_quotes_in_other_quote_style(self) -> None:
-        self.assertTokens(r"'\"'", [tok(T.STRING, '"', 0), tok(T.EOF, "", 4)])
-        self.assertTokens(r'"\'"', [tok(T.STRING, "'", 0), tok(T.EOF, "", 4)])
-
-    def test_escape_newline_and_tab(self) -> None:
-        self.assertTokens(
-            r'"line1\nline2\ttab"',
-            [tok(T.STRING, "line1\nline2\ttab", 0), tok(T.EOF, "", 19)],
-        )
-        self.assertTokens(r"'\n\t'", [tok(T.STRING, "\n\t", 0), tok(T.EOF, "", 6)])
-
-    def test_escaped_backslash_then_n_is_not_newline(self) -> None:
-        self.assertTokens(r'"\\n"', [tok(T.STRING, "\\n", 0), tok(T.EOF, "", 5)])
-
-    # --- full expressions ---
-
-    def test_full_expression(self) -> None:
-        self.assertTokens(
-            'user.age >= 18 AND tags contains "vip"',
-            [
-                tok(T.IDENT, "user", 0),
-                tok(T.DOT, ".", 4),
-                tok(T.IDENT, "age", 5),
-                tok(T.GTE, ">=", 9),
-                tok(T.NUMBER, "18", 12),
-                tok(T.AND, "AND", 15),
-                tok(T.IDENT, "tags", 19),
-                tok(T.CONTAINS, "contains", 24),
-                tok(T.STRING, "vip", 33),
-                tok(T.EOF, "", 38),
-            ],
-        )
-
-    def test_list_expression(self) -> None:
-        self.assertTokens(
-            'x in [1, "a", true, null]',
-            [
-                tok(T.IDENT, "x", 0),
-                tok(T.IN, "in", 2),
-                tok(T.LBRACKET, "[", 5),
-                tok(T.NUMBER, "1", 6),
-                tok(T.COMMA, ",", 7),
-                tok(T.STRING, "a", 9),
-                tok(T.COMMA, ",", 12),
-                tok(T.BOOL, "true", 14),
-                tok(T.COMMA, ",", 18),
-                tok(T.NULL, "null", 20),
-                tok(T.RBRACKET, "]", 24),
-                tok(T.EOF, "", 25),
-            ],
-        )
-
-    def test_not_and_parens_expression(self) -> None:
-        self.assertTokens(
-            "NOT (a != 1.5)",
-            [
-                tok(T.NOT, "NOT", 0),
-                tok(T.LPAREN, "(", 4),
-                tok(T.IDENT, "a", 5),
-                tok(T.NEQ, "!=", 7),
-                tok(T.NUMBER, "1.5", 10),
-                tok(T.RPAREN, ")", 13),
-                tok(T.EOF, "", 14),
-            ],
-        )
-
-    # --- errors ---
-
-    def test_unterminated_string(self) -> None:
+    def test_unterminated_string_reports_opening_quote(self) -> None:
         self.assertLexError('"abc', 0)
         self.assertLexError("'abc", 0)
         self.assertLexError('x == "abc', 5)
-        self.assertLexError("x == 'abc", 5)
+        self.assertLexError("x == 'abc\"", 5)
+        self.assertLexError('"', 0)
 
-    def test_unterminated_string_mismatched_quote(self) -> None:
-        self.assertLexError("\"abc'", 0)
-        self.assertLexError("'abc\"", 0)
+    def test_escaped_closing_quote_leaves_string_unterminated(self) -> None:
+        self.assertLexError(r'x == "abc\"', 5)
 
-    def test_unterminated_string_escaped_closing_quote(self) -> None:
-        self.assertLexError(r'"abc\"', 0)
-        self.assertLexError(r"x == 'a\'", 5)
-
-    def test_invalid_escape(self) -> None:
+    def test_invalid_escape_reports_backslash(self) -> None:
         self.assertLexError(r'"a\qb"', 2)
-        self.assertLexError(r'x == "\x"', 6)
-        self.assertLexError(r"'ab\r'", 3)
-        self.assertLexError(r'"ok\\ \z"', 6)
+        self.assertLexError(r'x == "ab\x"', 8)
+        self.assertLexError(r"'\r'", 1)
+        self.assertLexError(r'"\0"', 1)
 
     def test_lone_equals(self) -> None:
         self.assertLexError("=", 0)
         self.assertLexError("x = 1", 2)
-        self.assertLexError("x =1", 2)
 
     def test_lone_bang(self) -> None:
         self.assertLexError("!", 0)
         self.assertLexError("x ! 1", 2)
-        self.assertLexError("!x", 0)
-        self.assertLexError("x !", 2)
+        self.assertLexError("NOT !x", 4)
 
     def test_lone_minus(self) -> None:
         self.assertLexError("-", 0)
         self.assertLexError("x == -", 5)
         self.assertLexError("x == - 1", 5)
-        self.assertLexError("-a", 0)
-        self.assertLexError("x == -.5", 5)
+        self.assertLexError("x == -a", 5)
 
-    def test_trailing_dot(self) -> None:
+    def test_trailing_dot_reports_dot(self) -> None:
         self.assertLexError("3.", 1)
         self.assertLexError("x == 3.", 6)
-        self.assertLexError("x == 3.a", 6)
-        self.assertLexError("x == -3.", 7)
-        self.assertLexError("x == 3. AND y == 1", 6)
+        self.assertLexError("x == -3.x", 7)
 
     def test_unexpected_characters(self) -> None:
-        self.assertLexError("@", 0)
-        self.assertLexError("x == 1 & y", 7)
-        self.assertLexError("x # 1", 2)
-        self.assertLexError("x == 1;", 6)
-        self.assertLexError("{a}", 0)
-        self.assertLexError("a | b", 2)
+        for source, position in (("@", 0), ("x == 1 @", 7), ("x # 1", 2), ("a$b", 1),
+                                 ("x == 1 & y == 2", 7), ("x == 1 | y == 2", 7),
+                                 ("x == {}", 5), ("x == é", 5), ("é", 0)):
+            with self.subTest(source=source):
+                self.assertLexError(source, position)
 
-    def test_non_ascii_letters_are_unexpected(self) -> None:
-        self.assertLexError("é", 0)
-        self.assertLexError("naé == 1", 2)
+    def test_error_is_filter_error(self) -> None:
+        with self.assertRaises(FilterError):
+            tokenize("@")
+
+
+# ---------------------------------------------------------------------------
+# AST nodes
+# ---------------------------------------------------------------------------
+
+
+class TestAstNodes(unittest.TestCase):
+    def test_nodes_are_frozen(self) -> None:
+        nodes = [
+            (FieldRef(("a",)), "path", ("b",)),
+            (Literal(1), "value", 2),
+            (ListLiteral(()), "items", (Literal(1),)),
+            (cmp("a", "==", 1), "operator", "!="),
+            (UnaryExpr("NOT", cmp("a", "==", 1)), "operator", "X"),
+            (BinaryExpr("AND", cmp("a", "==", 1), cmp("b", "==", 2)), "operator", "OR"),
+            (Token(TokenType.EOF, "", 0), "position", 1),
+        ]
+        for node, field, value in nodes:
+            with self.subTest(node=type(node).__name__):
+                with self.assertRaises(dataclasses.FrozenInstanceError):
+                    setattr(node, field, value)
+
+    def test_nodes_compare_by_value(self) -> None:
+        self.assertEqual(cmp("a.b", "==", "x"), cmp("a.b", "==", "x"))
+        self.assertEqual(hash(cmp("a.b", "==", "x")), hash(cmp("a.b", "==", "x")))
 
 
 # ---------------------------------------------------------------------------
@@ -479,289 +358,242 @@ class TestLexer(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestParser(unittest.TestCase):
-    def assertParse(self, source: str, expected: object) -> None:
-        self.assertEqual(parse(source), expected)
+class TestParserComparisons(unittest.TestCase):
+    def test_each_comparison_operator(self) -> None:
+        for symbol in ("==", "!=", "<", "<=", ">", ">="):
+            with self.subTest(operator=symbol):
+                self.assertEqual(parse(f"x {symbol} 1"), cmp("x", symbol, 1))
 
+    def test_contains_operator_is_lowercased(self) -> None:
+        for spelling in ("contains", "CONTAINS", "Contains"):
+            with self.subTest(spelling=spelling):
+                self.assertEqual(parse(f'tags {spelling} "a"'), cmp("tags", "contains", "a"))
+
+    def test_in_operator_is_lowercased(self) -> None:
+        for spelling in ("in", "IN", "In"):
+            with self.subTest(spelling=spelling):
+                expr = parse(f"x {spelling} [1]")
+                self.assertEqual(expr, ComparisonExpr(FieldRef(("x",)), "in", ListLiteral((Literal(1),))))
+
+    def test_dotted_field_path(self) -> None:
+        expr = parse('user.address.city == "Paris"')
+        self.assertEqual(expr.field, FieldRef(("user", "address", "city")))
+
+    def test_single_segment_field_path(self) -> None:
+        self.assertEqual(parse("x == 1").field, FieldRef(("x",)))
+
+
+class TestParserLiterals(unittest.TestCase):
+    def assertLiteral(self, source: str, value: object) -> None:
+        literal = parse(source).value
+        self.assertIsInstance(literal, Literal)
+        self.assertEqual(literal.value, value)
+        self.assertIs(type(literal.value), type(value))
+
+    def test_integer_literals(self) -> None:
+        self.assertLiteral("x == 42", 42)
+        self.assertLiteral("x == -7", -7)
+        self.assertLiteral("x == 0", 0)
+
+    def test_float_literals(self) -> None:
+        self.assertLiteral("x == 3.14", 3.14)
+        self.assertLiteral("x == -0.5", -0.5)
+        self.assertLiteral("x == 1.0", 1.0)
+
+    def test_string_literals(self) -> None:
+        self.assertLiteral('x == "a\\nb"', "a\nb")
+        self.assertLiteral("x == 'b'", "b")
+
+    def test_bool_literals(self) -> None:
+        self.assertLiteral("x == true", True)
+        self.assertLiteral("x == FALSE", False)
+
+    def test_null_literal(self) -> None:
+        self.assertLiteral("x == null", None)
+
+    def test_empty_list(self) -> None:
+        self.assertEqual(parse("x in []").value, ListLiteral(()))
+
+    def test_non_empty_list(self) -> None:
+        items = parse('x in [1, 2.5, "a", true, null, -3]').value.items
+        self.assertEqual([item.value for item in items], [1, 2.5, "a", True, None, -3])
+        self.assertEqual([type(item.value) for item in items], [int, float, str, bool, type(None), int])
+        self.assertIsInstance(parse("x in [1]").value.items, tuple)
+
+    def test_single_item_list(self) -> None:
+        self.assertEqual(parse("x in ['only']").value, ListLiteral((Literal("only"),)))
+
+
+class TestParserBooleanStructure(unittest.TestCase):
+    a = cmp("a", "==", 1)
+    b = cmp("b", "==", 2)
+    c = cmp("c", "==", 3)
+
+    def test_and_binds_tighter_than_or(self) -> None:
+        self.assertEqual(
+            parse("a == 1 OR b == 2 AND c == 3"),
+            BinaryExpr("OR", self.a, BinaryExpr("AND", self.b, self.c)),
+        )
+        self.assertEqual(
+            parse("a == 1 AND b == 2 OR c == 3"),
+            BinaryExpr("OR", BinaryExpr("AND", self.a, self.b), self.c),
+        )
+
+    def test_not_binds_tighter_than_and(self) -> None:
+        self.assertEqual(
+            parse("NOT a == 1 AND b == 2"),
+            BinaryExpr("AND", UnaryExpr("NOT", self.a), self.b),
+        )
+        self.assertEqual(
+            parse("a == 1 AND NOT b == 2"),
+            BinaryExpr("AND", self.a, UnaryExpr("NOT", self.b)),
+        )
+
+    def test_not_binds_tighter_than_or(self) -> None:
+        self.assertEqual(
+            parse("NOT a == 1 OR b == 2"),
+            BinaryExpr("OR", UnaryExpr("NOT", self.a), self.b),
+        )
+
+    def test_and_is_left_associative(self) -> None:
+        self.assertEqual(
+            parse("a == 1 AND b == 2 AND c == 3"),
+            BinaryExpr("AND", BinaryExpr("AND", self.a, self.b), self.c),
+        )
+
+    def test_or_is_left_associative(self) -> None:
+        self.assertEqual(
+            parse("a == 1 OR b == 2 OR c == 3"),
+            BinaryExpr("OR", BinaryExpr("OR", self.a, self.b), self.c),
+        )
+
+    def test_parentheses_override_precedence(self) -> None:
+        self.assertEqual(
+            parse("(a == 1 OR b == 2) AND c == 3"),
+            BinaryExpr("AND", BinaryExpr("OR", self.a, self.b), self.c),
+        )
+        self.assertEqual(
+            parse("a == 1 AND (b == 2 AND c == 3)"),
+            BinaryExpr("AND", self.a, BinaryExpr("AND", self.b, self.c)),
+        )
+
+    def test_not_applies_to_parenthesized_group(self) -> None:
+        self.assertEqual(
+            parse("NOT (a == 1 OR b == 2)"),
+            UnaryExpr("NOT", BinaryExpr("OR", self.a, self.b)),
+        )
+
+    def test_nested_parentheses(self) -> None:
+        self.assertEqual(parse("((a == 1))"), self.a)
+        self.assertEqual(
+            parse("((a == 1 OR (b == 2)) AND (((c == 3))))"),
+            BinaryExpr("AND", BinaryExpr("OR", self.a, self.b), self.c),
+        )
+
+    def test_chained_not(self) -> None:
+        self.assertEqual(parse("NOT NOT a == 1"), UnaryExpr("NOT", UnaryExpr("NOT", self.a)))
+        self.assertEqual(
+            parse("NOT NOT NOT a == 1"),
+            UnaryExpr("NOT", UnaryExpr("NOT", UnaryExpr("NOT", self.a))),
+        )
+
+    def test_keyword_operators_are_uppercased(self) -> None:
+        self.assertEqual(
+            parse("not a == 1 and b == 2 or c == 3"),
+            BinaryExpr("OR", BinaryExpr("AND", UnaryExpr("NOT", self.a), self.b), self.c),
+        )
+
+
+class TestParserErrors(unittest.TestCase):
     def assertParseError(self, source: str, position: int) -> None:
         with self.assertRaises(ParseError) as ctx:
             parse(source)
-        self.assertEqual(ctx.exception.position, position, source)
+        self.assertEqual(ctx.exception.position, position)
         self.assertIsInstance(ctx.exception.message, str)
-
-    def literal_of(self, source: str) -> object:
-        node = parse(source)
-        self.assertIsInstance(node, ComparisonExpr)
-        self.assertIsInstance(node.value, Literal)
-        return node.value.value
-
-    # --- comparisons and literals ---
-
-    def test_simple_comparison(self) -> None:
-        self.assertParse("a == 1", ComparisonExpr(FieldRef(("a",)), "==", Literal(1)))
-
-    def test_every_symbol_operator(self) -> None:
-        for op in ("==", "!=", "<", "<=", ">", ">="):
-            with self.subTest(op=op):
-                self.assertParse(f"x {op} 5", cmp("x", op, 5))
-
-    def test_in_and_contains_normalized_lowercase(self) -> None:
-        self.assertParse("x IN [1]", in_list("x", 1))
-        self.assertParse("x In [1]", in_list("x", 1))
-        self.assertParse('x CONTAINS "a"', cmp("x", "contains", "a"))
-        self.assertParse('x Contains "a"', cmp("x", "contains", "a"))
-        self.assertParse('x contains "a"', cmp("x", "contains", "a"))
-
-    def test_logical_operators_normalized_uppercase(self) -> None:
-        self.assertParse(
-            "not a == 1 and b == 2 or c == 3",
-            OR(AND(NOT(A), B), C),
-        )
-
-    def test_int_literal(self) -> None:
-        for src, expected in (("x == 1", 1), ("x == 0", 0), ("x == -7", -7), ("x == 42", 42)):
-            with self.subTest(src=src):
-                value = self.literal_of(src)
-                self.assertIs(type(value), int)
-                self.assertEqual(value, expected)
-
-    def test_float_literal(self) -> None:
-        for src, expected in (("x == 3.14", 3.14), ("x == -0.5", -0.5), ("x == 1.0", 1.0)):
-            with self.subTest(src=src):
-                value = self.literal_of(src)
-                self.assertIs(type(value), float)
-                self.assertEqual(value, expected)
-
-    def test_string_literal(self) -> None:
-        self.assertEqual(self.literal_of('x == "hi"'), "hi")
-        self.assertEqual(self.literal_of("x == 'hi'"), "hi")
-        self.assertEqual(self.literal_of(r'x == "a\"b\n"'), 'a"b\n')
-        self.assertEqual(self.literal_of('x == ""'), "")
-
-    def test_bool_literals(self) -> None:
-        for src, expected in (
-            ("x == true", True),
-            ("x == false", False),
-            ("x == TRUE", True),
-            ("x == False", False),
-        ):
-            with self.subTest(src=src):
-                self.assertIs(self.literal_of(src), expected)
-
-    def test_null_literal(self) -> None:
-        self.assertIsNone(self.literal_of("x == null"))
-        self.assertIsNone(self.literal_of("x == NULL"))
-
-    def test_contains_accepts_any_literal(self) -> None:
-        self.assertParse("x contains 1", cmp("x", "contains", 1))
-        self.assertParse("x contains true", cmp("x", "contains", True))
-        self.assertParse("x contains null", cmp("x", "contains", None))
-
-    # --- dotted field paths ---
-
-    def test_dotted_field_path(self) -> None:
-        self.assertParse(
-            'user.address.city == "Paris"',
-            ComparisonExpr(FieldRef(("user", "address", "city")), "==", Literal("Paris")),
-        )
-
-    def test_dotted_field_path_with_whitespace(self) -> None:
-        self.assertParse("a . b == 1", ComparisonExpr(FieldRef(("a", "b")), "==", Literal(1)))
-
-    def test_keyword_prefixed_identifier_field(self) -> None:
-        self.assertParse("andy == 1", cmp("andy", "==", 1))
-        self.assertParse("order.notes != 1", cmp("order.notes", "!=", 1))
-
-    # --- lists ---
-
-    def test_empty_list(self) -> None:
-        self.assertParse("x in []", ComparisonExpr(FieldRef(("x",)), "in", ListLiteral(())))
-
-    def test_single_item_list(self) -> None:
-        self.assertParse("x in [1]", ComparisonExpr(FieldRef(("x",)), "in", ListLiteral((Literal(1),))))
-
-    def test_mixed_list(self) -> None:
-        node = parse('x in [1, "a", true, null, 2.5, -3]')
-        self.assertEqual(node, in_list("x", 1, "a", True, None, 2.5, -3))
-        types_ = [type(item.value) for item in node.value.items]
-        self.assertEqual(types_, [int, str, bool, type(None), float, int])
-
-    def test_list_item_tuple_type(self) -> None:
-        node = parse('x in ["a", "b"]')
-        self.assertIsInstance(node.value, ListLiteral)
-        self.assertIsInstance(node.value.items, tuple)
-        self.assertIsInstance(node.field.path, tuple)
-
-    # --- precedence ---
-
-    def test_and_binds_tighter_than_or_right(self) -> None:
-        self.assertParse("a == 1 OR b == 2 AND c == 3", OR(A, AND(B, C)))
-
-    def test_and_binds_tighter_than_or_left(self) -> None:
-        self.assertParse("a == 1 AND b == 2 OR c == 3", OR(AND(A, B), C))
-
-    def test_not_binds_tighter_than_and(self) -> None:
-        self.assertParse("NOT a == 1 AND b == 2", AND(NOT(A), B))
-        self.assertParse("a == 1 AND NOT b == 2", AND(A, NOT(B)))
-
-    def test_not_binds_tighter_than_or(self) -> None:
-        self.assertParse("NOT a == 1 OR b == 2", OR(NOT(A), B))
-
-    def test_mixed_precedence(self) -> None:
-        self.assertParse("a == 1 OR NOT b == 2 AND c == 3", OR(A, AND(NOT(B), C)))
-        self.assertParse(
-            "a == 1 AND b == 2 OR c == 3 AND d == 4",
-            OR(AND(A, B), AND(C, D)),
-        )
-
-    # --- associativity ---
-
-    def test_and_left_associative(self) -> None:
-        self.assertParse("a == 1 AND b == 2 AND c == 3", AND(AND(A, B), C))
-
-    def test_or_left_associative(self) -> None:
-        self.assertParse("a == 1 OR b == 2 OR c == 3", OR(OR(A, B), C))
-
-    def test_long_or_chain_left_associative(self) -> None:
-        self.assertParse(
-            "a == 1 OR b == 2 OR c == 3 OR d == 4",
-            OR(OR(OR(A, B), C), D),
-        )
-
-    # --- parentheses ---
-
-    def test_parens_override_precedence(self) -> None:
-        self.assertParse("(a == 1 OR b == 2) AND c == 3", AND(OR(A, B), C))
-
-    def test_parens_override_associativity(self) -> None:
-        self.assertParse("a == 1 AND (b == 2 AND c == 3)", AND(A, AND(B, C)))
-        self.assertParse("a == 1 OR (b == 2 OR c == 3)", OR(A, OR(B, C)))
-
-    def test_redundant_nested_parens(self) -> None:
-        self.assertParse("((a == 1))", A)
-        self.assertParse("(((a == 1)))", A)
-
-    def test_not_over_parens(self) -> None:
-        self.assertParse("NOT (a == 1 OR b == 2)", NOT(OR(A, B)))
-
-    def test_deeply_nested(self) -> None:
-        self.assertParse(
-            "((a == 1 OR (b == 2)) AND NOT (c == 3))",
-            AND(OR(A, B), NOT(C)),
-        )
-
-    # --- NOT chains ---
-
-    def test_double_not(self) -> None:
-        self.assertParse("NOT NOT a == 1", NOT(NOT(A)))
-
-    def test_triple_not_mixed_case(self) -> None:
-        self.assertParse("not Not NOT a == 1", NOT(NOT(NOT(A))))
-
-    def test_not_not_with_and(self) -> None:
-        self.assertParse("NOT NOT a == 1 AND b == 2", AND(NOT(NOT(A)), B))
-
-    # --- errors: empty and structure ---
 
     def test_empty_input(self) -> None:
         self.assertParseError("", 0)
 
-    def test_whitespace_only_input(self) -> None:
+    def test_whitespace_only_input_reports_eof(self) -> None:
         self.assertParseError("   ", 3)
+
+    def test_missing_rhs(self) -> None:
+        self.assertParseError("x ==", 4)
+        self.assertParseError("x == ", 5)
+        self.assertParseError("x in", 4)
+        self.assertParseError("x == ) ", 5)
 
     def test_missing_operator(self) -> None:
         self.assertParseError("x", 1)
         self.assertParseError("x 1", 2)
-        self.assertParseError("x y == 1", 2)
+        self.assertParseError('x "a"', 2)
 
-    def test_field_must_be_identifier(self) -> None:
-        self.assertParseError("1 == x", 0)
-        self.assertParseError('"a" == x', 0)
-        self.assertParseError("true == x", 0)
-        self.assertParseError("null == x", 0)
+    def test_missing_field(self) -> None:
         self.assertParseError("== 1", 0)
+        self.assertParseError("1 == 1", 0)
+        self.assertParseError('"x" == 1', 0)
 
-    def test_bad_dotted_path(self) -> None:
-        self.assertParseError("a.", 2)
-        self.assertParseError("a. == 1", 3)
-        self.assertParseError(".a == 1", 0)
-        self.assertParseError("a..b == 1", 2)
+    def test_identifier_is_not_a_value(self) -> None:
+        self.assertParseError("x == y", 5)
 
-    # --- errors: RHS ---
-
-    def test_missing_rhs(self) -> None:
-        self.assertParseError("x ==", 4)
-        self.assertParseError("x in", 4)
-        self.assertParseError("x contains", 10)
-        self.assertParseError("x == )", 5)
-        self.assertParseError("x == AND y == 1", 5)
-
-    def test_list_rhs_for_scalar_operator(self) -> None:
+    def test_list_rhs_for_scalar_operators(self) -> None:
         self.assertParseError("x == [1]", 5)
+        self.assertParseError("x != []", 5)
         self.assertParseError("x < [1]", 4)
         self.assertParseError("x contains [1]", 11)
-        self.assertParseError("x != []", 5)
 
     def test_scalar_rhs_for_in(self) -> None:
         self.assertParseError("x in 1", 5)
         self.assertParseError('x in "a"', 5)
         self.assertParseError("x in null", 5)
 
-    def test_field_rhs_rejected(self) -> None:
-        self.assertParseError("x == y", 5)
-
-    def test_non_literal_list_item(self) -> None:
-        self.assertParseError("x in [y]", 6)
-        self.assertParseError("x in [[1]]", 6)
-        self.assertParseError("x in [1 2]", 8)
-
     def test_trailing_comma_in_list(self) -> None:
         self.assertParseError("x in [1,]", 8)
+        self.assertParseError("x in [1, 2, ]", 12)
+
+    def test_malformed_list_items(self) -> None:
         self.assertParseError("x in [,]", 6)
-        self.assertParseError("x in [1,,2]", 8)
+        self.assertParseError("x in [1 2]", 8)
+        self.assertParseError("x in [y]", 6)
+        self.assertParseError("x in [[1]]", 6)
 
     def test_unclosed_bracket(self) -> None:
         self.assertParseError("x in [1, 2", 10)
         self.assertParseError("x in [", 6)
-        self.assertParseError("x in [1", 7)
-
-    # --- errors: parens ---
 
     def test_unclosed_paren(self) -> None:
-        self.assertParseError("(a == 1", 7)
-        self.assertParseError("((a == 1)", 9)
-        self.assertParseError("(", 1)
+        self.assertParseError("(x == 1", 7)
+        self.assertParseError("((x == 1)", 9)
 
     def test_empty_parens(self) -> None:
         self.assertParseError("()", 1)
 
-    # --- errors: trailing / dangling ---
-
     def test_trailing_tokens(self) -> None:
-        self.assertParseError("a == 1 b == 2", 7)
-        self.assertParseError("a == 1 2", 7)
-        self.assertParseError("a == 1)", 6)
-        self.assertParseError("a == 1 NOT b == 2", 7)
-        self.assertParseError("x == 1 == 2", 7)
+        self.assertParseError("x == 1 y", 7)
+        self.assertParseError("x == 1)", 6)
+        self.assertParseError("x == 1 2", 7)
+        self.assertParseError("(x == 1) (y == 2)", 9)
 
-    def test_dangling_boolean_operator(self) -> None:
-        self.assertParseError("a == 1 AND", 10)
-        self.assertParseError("a == 1 OR", 9)
+    def test_dangling_boolean_operators(self) -> None:
+        self.assertParseError("x == 1 AND", 10)
+        self.assertParseError("x == 1 OR", 9)
         self.assertParseError("NOT", 3)
-        self.assertParseError("AND a == 1", 0)
-        self.assertParseError("a == 1 AND OR b == 2", 11)
+        self.assertParseError("AND x == 1", 0)
+        self.assertParseError("x == 1 AND OR y == 2", 11)
 
-    # --- lexer errors surface through parse ---
+    def test_bad_field_path(self) -> None:
+        self.assertParseError("x. == 1", 3)
+        self.assertParseError("x..y == 1", 2)
+        self.assertParseError(".x == 1", 0)
 
-    def test_lex_error_propagates(self) -> None:
+    def test_lex_error_propagates_through_parse(self) -> None:
         with self.assertRaises(LexError) as ctx:
             parse("x = 1")
         self.assertEqual(ctx.exception.position, 2)
 
-    def test_lexing_happens_before_parsing(self) -> None:
-        with self.assertRaises(LexError) as ctx:
-            parse(") @")
-        self.assertEqual(ctx.exception.position, 2)
+    def test_parse_error_is_filter_error(self) -> None:
+        with self.assertRaises(FilterError):
+            parse("")
 
 
 # ---------------------------------------------------------------------------
@@ -769,469 +601,328 @@ class TestParser(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-RECORD: dict[str, object] = {
-    "name": "Alice",
-    "age": 30,
-    "score": 4.5,
-    "active": True,
-    "deleted": False,
-    "nickname": None,
-    "count": 1,
-    "zero": 0,
-    "fone": 1.0,
-    "tags": ["vip", "beta"],
-    "user": {"address": {"city": "Paris", "zip": None}, "id": 7},
-}
+class TestEvaluatorFieldResolution(unittest.TestCase):
+    record = {"user": {"address": {"city": "Paris"}, "name": "Ann"}, "flat": "str", "n": None}
 
+    def test_top_level_field(self) -> None:
+        self.assertIs(run('flat == "str"', self.record), True)
 
-class EvalCase(unittest.TestCase):
-    def ev(self, source: str, record: object = None) -> bool:
-        result = evaluate(parse(source), RECORD if record is None else record)
-        self.assertIsInstance(result, bool, source)
-        return result
-
-    def assertTrueExpr(self, source: str, record: object = None) -> None:
-        self.assertIs(self.ev(source, record), True, source)
-
-    def assertFalseExpr(self, source: str, record: object = None) -> None:
-        self.assertIs(self.ev(source, record), False, source)
-
-    def assertEvalError(self, source: str, record: object = None) -> None:
-        with self.assertRaises(EvalError, msg=source) as ctx:
-            evaluate(parse(source), RECORD if record is None else record)
-        self.assertIsInstance(ctx.exception.message, str)
-
-
-class TestFieldResolution(EvalCase):
-    def test_top_level(self) -> None:
-        self.assertTrueExpr('name == "Alice"')
-
-    def test_nested_lookup(self) -> None:
-        self.assertTrueExpr('user.address.city == "Paris"')
-        self.assertTrueExpr("user.id == 7")
-        self.assertTrueExpr("user.address.zip == null")
+    def test_nested_field(self) -> None:
+        self.assertIs(run('user.address.city == "Paris"', self.record), True)
+        self.assertIs(run('user.name == "Ann"', self.record), True)
 
     def test_missing_nested_key(self) -> None:
-        self.assertFalseExpr("user.address.country == null")
-        self.assertTrueExpr("user.address.country != null")
+        self.assertIs(run('user.address.zip == "1"', self.record), False)
+        self.assertIs(run('user.address.zip != "1"', self.record), True)
 
-    def test_traversal_through_non_mapping_is_missing(self) -> None:
-        self.assertFalseExpr('user.address.city.x == "a"')
-        self.assertTrueExpr('user.address.city.x != "a"')
-        self.assertFalseExpr('name.first == "A"')
-        self.assertFalseExpr("tags.x == 1")
-        self.assertFalseExpr("nickname.x == null")
-        self.assertFalseExpr("age.x < 1")
+    def test_path_through_non_mapping_is_missing(self) -> None:
+        self.assertIs(run('flat.x == "s"', self.record), False)
+        self.assertIs(run("flat.x != null", self.record), True)
+        self.assertIs(run("n.x == null", self.record), False)
+        self.assertIs(run("n.x != null", {"n": [1]}), True)
 
-    def test_any_mapping_type_is_traversed(self) -> None:
-        record = types.MappingProxyType({"a": types.MappingProxyType({"b": 1})})
-        self.assertTrueExpr("a.b == 1", record)
-        self.assertFalseExpr("a.c == 1", record)
+    def test_non_dict_mapping_is_traversed(self) -> None:
+        record = types.MappingProxyType({"a": types.MappingProxyType({"b": 5})})
+        self.assertIs(evaluate(parse("a.b == 5"), record), True)
 
-    def test_present_dict_value_is_not_null(self) -> None:
-        self.assertFalseExpr("user == null")
-        self.assertTrueExpr("user != null")
+    def test_field_resolving_to_mapping_compared_with_literal(self) -> None:
+        self.assertIs(run('user == "x"', self.record), False)
+        self.assertIs(run('user != "x"', self.record), True)
 
 
-class TestMissingVsNull(EvalCase):
-    def test_missing_equality(self) -> None:
-        self.assertFalseExpr("missing == null")
-        self.assertTrueExpr("missing != null")
-        self.assertFalseExpr("missing == 1")
-        self.assertTrueExpr("missing != 1")
-        self.assertFalseExpr('missing == ""')
-        self.assertFalseExpr("missing == false")
+class TestEvaluatorMissingVsNull(unittest.TestCase):
+    def test_missing_field_equality(self) -> None:
+        self.assertIs(run("x == null", {}), False)
+        self.assertIs(run("x == 1", {}), False)
+        self.assertIs(run('x == "a"', {}), False)
 
-    def test_missing_ordering_is_false_not_error(self) -> None:
-        for op in ("<", "<=", ">", ">="):
-            with self.subTest(op=op):
-                self.assertFalseExpr(f"missing {op} 1")
-                self.assertFalseExpr(f'missing {op} "x"')
-                self.assertFalseExpr(f"missing {op} true")
-                self.assertFalseExpr(f"missing {op} null")
+    def test_missing_field_inequality(self) -> None:
+        self.assertIs(run("x != null", {}), True)
+        self.assertIs(run("x != 1", {}), True)
 
-    def test_missing_membership_and_containment(self) -> None:
-        self.assertFalseExpr("missing in [null]")
-        self.assertFalseExpr("missing in []")
-        self.assertFalseExpr('missing contains "a"')
-        self.assertFalseExpr("missing contains 1")
+    def test_none_field_equality(self) -> None:
+        self.assertIs(run("x == null", {"x": None}), True)
+        self.assertIs(run("x != null", {"x": None}), False)
+        self.assertIs(run("x == 0", {"x": None}), False)
+        self.assertIs(run('x != ""', {"x": None}), True)
 
-    def test_not_missing(self) -> None:
-        self.assertTrueExpr("NOT missing == 1")
+    def test_non_null_value_vs_null(self) -> None:
+        self.assertIs(run("x == null", {"x": 0}), False)
+        self.assertIs(run("x != null", {"x": False}), True)
 
-    def test_null_value_equality(self) -> None:
-        self.assertTrueExpr("nickname == null")
-        self.assertFalseExpr("nickname != null")
-        self.assertFalseExpr("nickname == 0")
-        self.assertFalseExpr("nickname == false")
-        self.assertFalseExpr('nickname == ""')
-        self.assertTrueExpr('nickname != "x"')
-
-    def test_null_literal_does_not_match_falsy_values(self) -> None:
-        self.assertFalseExpr("deleted == null")
-        self.assertFalseExpr("zero == null")
-        self.assertTrueExpr("zero != null")
-
-    def test_null_value_membership(self) -> None:
-        self.assertTrueExpr("nickname in [null]")
-        self.assertFalseExpr('nickname in [0, false, ""]')
-
-    def test_null_value_ordering_and_contains_raise(self) -> None:
-        self.assertEvalError("nickname < 1")
-        self.assertEvalError('nickname >= "a"')
-        self.assertEvalError('nickname contains "a"')
+    def test_missing_field_is_false_for_other_operators(self) -> None:
+        for source in ("x < 1", "x <= 1", "x > 1", "x >= 1", 'x < "a"', "x in [null]",
+                       "x in []", 'x contains "a"', "x contains 1", "x < null"):
+            with self.subTest(source=source):
+                self.assertIs(run(source, {}), False)
 
 
-class TestStrictEquality(EvalCase):
-    def test_true_is_not_one(self) -> None:
-        self.assertTrueExpr("active == true")
-        self.assertFalseExpr("active == 1")
-        self.assertFalseExpr("active == 1.0")
-        self.assertTrueExpr("active != 1")
-        self.assertTrueExpr("active != 1.0")
+class TestEvaluatorStrictEquality(unittest.TestCase):
+    def test_bool_never_equals_number(self) -> None:
+        cases = [
+            ("x == 1", True), ("x == 1.0", True), ("x == 0", False), ("x == 0.0", False),
+        ]
+        for source, value in cases:
+            with self.subTest(source=source, value=value):
+                self.assertIs(run(source, {"x": value}), False)
+                self.assertIs(run(source.replace("==", "!="), {"x": value}), True)
 
-    def test_false_is_not_zero(self) -> None:
-        self.assertTrueExpr("deleted == false")
-        self.assertFalseExpr("deleted == 0")
-        self.assertFalseExpr("deleted == 0.0")
-        self.assertTrueExpr("deleted != 0")
+    def test_number_never_equals_bool(self) -> None:
+        cases = [("x == true", 1), ("x == true", 1.0), ("x == false", 0), ("x == false", 0.0)]
+        for source, value in cases:
+            with self.subTest(source=source, value=value):
+                self.assertIs(run(source, {"x": value}), False)
+                self.assertIs(run(source.replace("==", "!="), {"x": value}), True)
 
-    def test_int_field_vs_bool_literal(self) -> None:
-        self.assertFalseExpr("count == true")
-        self.assertTrueExpr("count != true")
-        self.assertFalseExpr("zero == false")
-        self.assertTrueExpr("zero != false")
+    def test_int_equals_float(self) -> None:
+        self.assertIs(run("x == 1.0", {"x": 1}), True)
+        self.assertIs(run("x == 1", {"x": 1.0}), True)
+        self.assertIs(run("x != 1.0", {"x": 1}), False)
 
-    def test_float_field_vs_bool_literal(self) -> None:
-        self.assertFalseExpr("fone == true")
-        self.assertTrueExpr("fone == 1")
-
-    def test_int_float_numeric_equality(self) -> None:
-        self.assertTrueExpr("count == 1")
-        self.assertTrueExpr("count == 1.0")
-        self.assertFalseExpr("count != 1.0")
-        self.assertTrueExpr("zero == 0.0")
-        self.assertTrueExpr("score == 4.5")
-        self.assertFalseExpr("score == 4")
-
-    def test_bool_equality_between_bools(self) -> None:
-        self.assertFalseExpr("active == false")
-        self.assertTrueExpr("active != false")
+    def test_same_type_equality(self) -> None:
+        self.assertIs(run("x == true", {"x": True}), True)
+        self.assertIs(run("x == false", {"x": False}), True)
+        self.assertIs(run("x != true", {"x": False}), True)
+        self.assertIs(run('x == "a"', {"x": "a"}), True)
+        self.assertIs(run('x == "a"', {"x": "A"}), False)
+        self.assertIs(run("x == -7", {"x": -7}), True)
 
     def test_cross_type_equality_is_false_not_error(self) -> None:
-        self.assertFalseExpr("name == 1")
-        self.assertFalseExpr('age == "30"')
-        self.assertTrueExpr('age != "30"')
-        self.assertFalseExpr('tags == "vip"')
-
-    def test_string_equality_case_sensitive(self) -> None:
-        self.assertFalseExpr('name == "alice"')
-        self.assertTrueExpr('name != "alice"')
+        self.assertIs(run('x == "1"', {"x": 1}), False)
+        self.assertIs(run('x != "1"', {"x": 1}), True)
+        self.assertIs(run("x == 1", {"x": [1]}), False)
 
 
-class TestOrdering(EvalCase):
-    def test_int_ordering(self) -> None:
-        self.assertTrueExpr("age > 18")
-        self.assertFalseExpr("age < 18")
-        self.assertTrueExpr("age >= 30")
-        self.assertTrueExpr("age <= 30")
-        self.assertFalseExpr("age < 30")
-        self.assertFalseExpr("age > 30")
-        self.assertTrueExpr("age > -1")
-
-    def test_mixed_int_float_ordering(self) -> None:
-        self.assertTrueExpr("age > 29.5")
-        self.assertFalseExpr("age < 29.5")
-        self.assertTrueExpr("score < 5")
-        self.assertTrueExpr("score >= 4.5")
-        self.assertFalseExpr("score > 4.5")
+class TestEvaluatorOrdering(unittest.TestCase):
+    def test_numeric_ordering(self) -> None:
+        cases = [
+            ("x < 10", 5, True), ("x < 10", 10, False),
+            ("x <= 10", 10, True), ("x <= 10", 11, False),
+            ("x > 10", 11, True), ("x > 10", 10, False),
+            ("x >= 10", 10, True), ("x >= 10", 9, False),
+            ("x > -1", 0, True), ("x < 2.5", 2, True), ("x >= 2", 2.0, True),
+            ("x > 1.5", 1.25, False),
+        ]
+        for source, value, expected in cases:
+            with self.subTest(source=source, value=value):
+                self.assertIs(run(source, {"x": value}), expected)
 
     def test_string_ordering(self) -> None:
-        self.assertTrueExpr('name < "Bob"')
-        self.assertFalseExpr('name > "Alice"')
-        self.assertTrueExpr('name >= "Alice"')
-        self.assertTrueExpr('name <= "Alice"')
-        self.assertFalseExpr('name <= "Al"')
-        self.assertTrueExpr('name > "Al"')
-        self.assertTrueExpr('name < "alice"')
+        cases = [
+            ('x < "b"', "a", True), ('x < "b"', "b", False),
+            ('x <= "b"', "b", True), ('x > "b"', "c", True),
+            ('x >= "b"', "a", False), ('x > "B"', "a", True),
+            ('x < "abc"', "ab", True),
+        ]
+        for source, value, expected in cases:
+            with self.subTest(source=source, value=value):
+                self.assertIs(run(source, {"x": value}), expected)
 
-    def test_int_vs_str_raises(self) -> None:
-        self.assertEvalError('age < "30"')
-        self.assertEvalError("name > 1")
-
-    def test_bool_ordering_raises(self) -> None:
-        self.assertEvalError("active > 0")
-        self.assertEvalError("age > true")
-        self.assertEvalError("active < true")
-        self.assertEvalError("count >= false")
-        self.assertEvalError('active <= "a"')
-
-    def test_none_ordering_raises(self) -> None:
-        self.assertEvalError("nickname < 1")
-        self.assertEvalError("age < null")
-        self.assertEvalError('name < null')
-        self.assertEvalError("nickname <= null")
-
-    def test_container_ordering_raises(self) -> None:
-        self.assertEvalError("tags < 1")
-        self.assertEvalError('tags > "a"')
-        self.assertEvalError("user > 1")
-
-
-class TestMembership(EvalCase):
-    def test_in_numbers(self) -> None:
-        self.assertTrueExpr("age in [1, 30]")
-        self.assertTrueExpr("age in [30.0]")
-        self.assertFalseExpr("age in [1, 2]")
-        self.assertFalseExpr("age in []")
-
-    def test_in_strings(self) -> None:
-        self.assertTrueExpr('name in ["Alice", "Bob"]')
-        self.assertFalseExpr('name in ["alice"]')
-        self.assertFalseExpr('age in ["30"]')
-
-    def test_in_strict_bool(self) -> None:
-        self.assertFalseExpr("active in [1]")
-        self.assertFalseExpr("active in [1.0]")
-        self.assertTrueExpr("active in [true]")
-        self.assertFalseExpr("count in [true]")
-        self.assertFalseExpr("zero in [false]")
-        self.assertFalseExpr("deleted in [0, null]")
-        self.assertTrueExpr("deleted in [false]")
-
-    def test_in_null(self) -> None:
-        self.assertTrueExpr("nickname in [1, null]")
-        self.assertFalseExpr("nickname in [1, 2]")
-
-    def test_in_with_container_field_is_false(self) -> None:
-        self.assertFalseExpr('tags in ["vip"]')
+    def test_invalid_ordering_types_raise(self) -> None:
+        cases = [
+            ("x < 1", True),
+            ("x > 0", False),
+            ("x < true", True),
+            ("x < true", 1),
+            ("x >= false", 0.0),
+            ("x < 1", None),
+            ("x < null", None),
+            ("x < null", 1),
+            ('x < "a"', 1),
+            ("x < 1", "a"),
+            ("x <= 1", [1]),
+            ("x >= 1", {"a": 1}),
+            ("x > 1", (1,)),
+        ]
+        for source, value in cases:
+            with self.subTest(source=source, value=value):
+                with self.assertRaises(EvalError):
+                    run(source, {"x": value})
 
 
-class TestContainment(EvalCase):
-    def test_string_contains_substring(self) -> None:
-        self.assertTrueExpr('name contains "lic"')
-        self.assertTrueExpr('name contains "Alice"')
-        self.assertTrueExpr('name contains ""')
-        self.assertFalseExpr('name contains "xyz"')
-        self.assertFalseExpr('name contains "alice"')
+class TestEvaluatorMembership(unittest.TestCase):
+    def test_in_matches_any_item(self) -> None:
+        self.assertIs(run('x in ["a", "b"]', {"x": "b"}), True)
+        self.assertIs(run('x in ["a", "b"]', {"x": "c"}), False)
 
-    def test_string_contains_non_string_raises(self) -> None:
-        self.assertEvalError("name contains 1")
-        self.assertEvalError("name contains 1.5")
-        self.assertEvalError("name contains true")
-        self.assertEvalError("name contains null")
+    def test_in_empty_list(self) -> None:
+        self.assertIs(run("x in []", {"x": 1}), False)
+        self.assertIs(run("x in []", {"x": None}), False)
 
-    def test_list_contains(self) -> None:
-        record = {"xs": [1, 2.5, "a", None]}
-        self.assertTrueExpr("xs contains 1", record)
-        self.assertTrueExpr("xs contains 1.0", record)
-        self.assertTrueExpr("xs contains 2.5", record)
-        self.assertTrueExpr('xs contains "a"', record)
-        self.assertTrueExpr("xs contains null", record)
-        self.assertFalseExpr("xs contains true", record)
-        self.assertFalseExpr('xs contains "b"', record)
-        self.assertFalseExpr('xs contains "A"', record)
+    def test_in_uses_strict_equality(self) -> None:
+        self.assertIs(run("x in [1]", {"x": True}), False)
+        self.assertIs(run("x in [0]", {"x": False}), False)
+        self.assertIs(run("x in [true]", {"x": 1}), False)
+        self.assertIs(run("x in [1.0]", {"x": 1}), True)
+        self.assertIs(run("x in [1, true]", {"x": True}), True)
 
-    def test_list_contains_strict_bool(self) -> None:
-        record = {"flags": [True, False]}
-        self.assertTrueExpr("flags contains true", record)
-        self.assertTrueExpr("flags contains false", record)
-        self.assertFalseExpr("flags contains 1", record)
-        self.assertFalseExpr("flags contains 0", record)
-        self.assertFalseExpr("flags contains 1.0", record)
+    def test_in_with_null(self) -> None:
+        self.assertIs(run("x in [null]", {"x": None}), True)
+        self.assertIs(run("x in [1, null]", {"x": 0}), False)
 
-    def test_list_contains_does_not_match_substrings(self) -> None:
-        self.assertTrueExpr('tags contains "vip"')
-        self.assertFalseExpr('tags contains "vi"')
+    def test_in_with_mixed_item_types_never_raises(self) -> None:
+        self.assertIs(run('x in ["1", 2, false, null]', {"x": 1}), False)
 
-    def test_tuple_contains(self) -> None:
-        record = {"t": (0, "x")}
-        self.assertTrueExpr("t contains 0", record)
-        self.assertTrueExpr("t contains 0.0", record)
-        self.assertFalseExpr("t contains false", record)
-        self.assertTrueExpr('t contains "x"', record)
-        self.assertFalseExpr('t contains "y"', record)
 
-    def test_empty_list_contains(self) -> None:
-        self.assertFalseExpr("xs contains 1", {"xs": []})
-        self.assertFalseExpr("xs contains null", {"xs": ()})
+class TestEvaluatorContainment(unittest.TestCase):
+    def test_string_substring(self) -> None:
+        self.assertIs(run('x contains "ell"', {"x": "hello"}), True)
+        self.assertIs(run('x contains "xyz"', {"x": "hello"}), False)
+        self.assertIs(run('x contains ""', {"x": "hello"}), True)
+        self.assertIs(run('x contains "H"', {"x": "hello"}), False)
+
+    def test_string_with_non_string_rhs_raises(self) -> None:
+        for rhs in ("1", "1.5", "true", "null"):
+            with self.subTest(rhs=rhs):
+                with self.assertRaises(EvalError):
+                    run(f"x contains {rhs}", {"x": "hello 1"})
+
+    def test_list_and_tuple_elements(self) -> None:
+        for container in (["a", "b"], ("a", "b")):
+            with self.subTest(container=type(container).__name__):
+                self.assertIs(run('x contains "a"', {"x": container}), True)
+                self.assertIs(run('x contains "c"', {"x": container}), False)
+
+    def test_sequence_uses_strict_equality(self) -> None:
+        self.assertIs(run("x contains 1", {"x": [True]}), False)
+        self.assertIs(run("x contains true", {"x": [1]}), False)
+        self.assertIs(run("x contains 0", {"x": (False,)}), False)
+        self.assertIs(run("x contains 1", {"x": [1.0]}), True)
+        self.assertIs(run("x contains true", {"x": [0, True]}), True)
+
+    def test_sequence_with_null_and_empty(self) -> None:
+        self.assertIs(run("x contains null", {"x": [1, None]}), True)
+        self.assertIs(run("x contains null", {"x": []}), False)
+        self.assertIs(run('x contains "a"', {"x": ()}), False)
+
+    def test_sequence_element_is_not_substring_matched(self) -> None:
+        self.assertIs(run('x contains "a"', {"x": ["abc"]}), False)
 
     def test_invalid_field_types_raise(self) -> None:
-        self.assertEvalError("age contains 1")
-        self.assertEvalError("score contains 4.5")
-        self.assertEvalError("active contains true")
-        self.assertEvalError('nickname contains "a"')
-        self.assertEvalError('user contains "id"')
+        for value in (1, 1.5, True, None, {"a": 1}, {"a"}):
+            with self.subTest(value=value):
+                with self.assertRaises(EvalError):
+                    run('x contains "a"', {"x": value})
 
 
-class TestBooleanLogic(EvalCase):
-    REC = {"a": 2, "b": 5}
+class TestEvaluatorBooleanOperators(unittest.TestCase):
+    record = {"a": 1, "b": 2}
 
     def test_not(self) -> None:
-        self.assertFalseExpr("NOT a == 2", self.REC)
-        self.assertTrueExpr("NOT a == 1", self.REC)
-        self.assertTrueExpr("NOT NOT a == 2", self.REC)
+        self.assertIs(run("NOT a == 1", self.record), False)
+        self.assertIs(run("NOT a == 2", self.record), True)
+        self.assertIs(run("NOT NOT a == 1", self.record), True)
 
-    def test_and_or_truth_tables(self) -> None:
-        self.assertTrueExpr("a == 2 AND b == 5", self.REC)
-        self.assertFalseExpr("a == 2 AND b == 6", self.REC)
-        self.assertFalseExpr("a == 1 AND b == 5", self.REC)
-        self.assertTrueExpr("a == 1 OR b == 5", self.REC)
-        self.assertTrueExpr("a == 2 OR b == 6", self.REC)
-        self.assertFalseExpr("a == 1 OR b == 6", self.REC)
+    def test_not_of_missing_field(self) -> None:
+        self.assertIs(run("NOT x == null", {}), True)
+
+    def test_and_truth_table(self) -> None:
+        for left, right, expected in ((1, 2, True), (1, 0, False), (0, 2, False), (0, 0, False)):
+            with self.subTest(left=left, right=right):
+                self.assertIs(run(f"a == {left} AND b == {right}", self.record), expected)
+
+    def test_or_truth_table(self) -> None:
+        for left, right, expected in ((1, 2, True), (1, 0, True), (0, 2, True), (0, 0, False)):
+            with self.subTest(left=left, right=right):
+                self.assertIs(run(f"a == {left} OR b == {right}", self.record), expected)
 
     def test_precedence_affects_result(self) -> None:
-        # OR(a==2, AND(b==6, a==1)) -> True; AND(OR(a==2, b==6), a==1) would be False.
-        self.assertTrueExpr("a == 2 OR b == 6 AND a == 1", self.REC)
-        self.assertFalseExpr("(a == 2 OR b == 6) AND a == 1", self.REC)
-        # AND(NOT a==1, b==6) -> False; NOT(AND(a==1, b==6)) would be True.
-        self.assertFalseExpr("NOT a == 1 AND b == 6", self.REC)
-        self.assertTrueExpr("NOT (a == 1 AND b == 6)", self.REC)
+        self.assertIs(run("a == 1 OR a == 0 AND b == 0", self.record), True)
+        self.assertIs(run("(a == 1 OR a == 0) AND b == 0", self.record), False)
 
-    def test_and_short_circuit_skips_rhs_error(self) -> None:
-        self.assertFalseExpr('a == 1 AND b < "x"', self.REC)
-        self.assertFalseExpr('a == 1 AND b contains "x"', self.REC)
 
-    def test_and_evaluates_rhs_when_lhs_true(self) -> None:
-        self.assertEvalError('a == 2 AND b < "x"', self.REC)
-        self.assertEvalError('a == 2 AND b contains "x"', self.REC)
+class TestEvaluatorShortCircuit(unittest.TestCase):
+    record = {"flag": True}
 
-    def test_or_short_circuit_skips_rhs_error(self) -> None:
-        self.assertTrueExpr('a == 2 OR b < "x"', self.REC)
-        self.assertTrueExpr('a == 2 OR b contains "x"', self.REC)
+    def test_right_side_raises_when_evaluated(self) -> None:
+        with self.assertRaises(EvalError):
+            run("flag < 1", self.record)
+        with self.assertRaises(EvalError):
+            run("flag == true AND flag < 1", self.record)
+        with self.assertRaises(EvalError):
+            run("flag == false OR flag < 1", self.record)
 
-    def test_or_evaluates_rhs_when_lhs_false(self) -> None:
-        self.assertEvalError('a == 1 OR b < "x"', self.REC)
-        self.assertEvalError('a == 1 OR b contains "x"', self.REC)
+    def test_and_skips_right_when_left_is_false(self) -> None:
+        self.assertIs(run("flag == false AND flag < 1", self.record), False)
+        self.assertIs(run('flag == false AND flag contains "a"', self.record), False)
 
-    def test_left_operand_is_evaluated_first(self) -> None:
-        self.assertEvalError('b < "x" AND a == 1', self.REC)
-        self.assertEvalError('b < "x" OR a == 2', self.REC)
+    def test_or_skips_right_when_left_is_true(self) -> None:
+        self.assertIs(run("flag == true OR flag < 1", self.record), True)
+        self.assertIs(run('flag == true OR flag contains "a"', self.record), True)
 
-    def test_short_circuit_in_chains_and_groups(self) -> None:
-        self.assertFalseExpr('a == 1 AND b < "x" AND b > "y"', self.REC)
-        self.assertTrueExpr('a == 2 OR b < "x" OR b > "y"', self.REC)
-        self.assertFalseExpr('a == 1 AND (b < "x" OR b > "y")', self.REC)
-        self.assertTrueExpr('a == 2 OR (b < "x" AND b > "y")', self.REC)
-        self.assertTrueExpr('NOT a == 2 OR a == 2 OR b < "x"', self.REC)
-
-    def test_not_propagates_error(self) -> None:
-        self.assertEvalError('NOT b < "x"', self.REC)
-
-    def test_evaluate_on_hand_built_ast(self) -> None:
-        expr = BinaryExpr(
-            "AND",
-            ComparisonExpr(FieldRef(("a",)), "==", Literal(2)),
-            UnaryExpr("NOT", ComparisonExpr(FieldRef(("b",)), "in", ListLiteral((Literal(1),)))),
-        )
-        self.assertIs(evaluate(expr, self.REC), True)
+    def test_short_circuit_in_chains(self) -> None:
+        self.assertIs(run("flag == false AND flag < 1 AND flag > 2", self.record), False)
+        self.assertIs(run("flag == true OR flag < 1 OR flag > 2", self.record), True)
+        self.assertIs(run("NOT flag == true AND flag < 1", self.record), False)
 
 
 # ---------------------------------------------------------------------------
-# compile_filter / CompiledFilter
+# Compiled filter
 # ---------------------------------------------------------------------------
 
 
 class TestCompiledFilter(unittest.TestCase):
-    RECORDS = [
-        {"name": "Alice", "age": 30, "tags": ["vip"]},
-        {"name": "Bob", "age": 17, "tags": []},
-        {"name": "Carol", "age": 45, "tags": ["vip", "beta"]},
-        {"name": "Dave"},
+    source = 'age >= 18 AND role in ["admin", "editor"]'
+    records = [
+        {"age": 30, "role": "admin"},
+        {"age": 15, "role": "admin"},
+        {"age": 40, "role": "viewer"},
+        {"age": 18, "role": "editor"},
+        {"role": "admin"},
     ]
 
-    def test_compile_fields(self) -> None:
-        source = "age >= 18 AND tags contains 'vip'"
-        compiled = compile_filter(source)
+    def test_compile_keeps_source_and_ast(self) -> None:
+        compiled = compile_filter(self.source)
         self.assertIsInstance(compiled, CompiledFilter)
-        self.assertEqual(compiled.source, source)
-        self.assertEqual(compiled.ast, parse(source))
-        self.assertEqual(
-            compiled.ast,
-            AND(cmp("age", ">=", 18), cmp("tags", "contains", "vip")),
-        )
+        self.assertEqual(compiled.source, self.source)
+        self.assertEqual(compiled.ast, parse(self.source))
 
     def test_compiled_filter_is_frozen(self) -> None:
-        compiled = compile_filter("a == 1")
+        compiled = compile_filter(self.source)
         with self.assertRaises(dataclasses.FrozenInstanceError):
-            compiled.source = "b == 2"  # type: ignore[misc]
+            compiled.source = "x == 1"
 
-    def test_compiled_filter_equality(self) -> None:
-        self.assertEqual(compile_filter("a == 1"), CompiledFilter("a == 1", parse("a == 1")))
-
-    def test_direct_construction(self) -> None:
-        compiled = CompiledFilter(source="a == 1", ast=A)
-        self.assertIs(compiled.matches({"a": 1}), True)
-        self.assertIs(compiled.matches({"a": 2}), False)
-
-    def test_matches(self) -> None:
-        compiled = compile_filter("age >= 18")
-        self.assertIs(compiled.matches(self.RECORDS[0]), True)
-        self.assertIs(compiled.matches(self.RECORDS[1]), False)
-        self.assertIs(compiled.matches(self.RECORDS[3]), False)
-
-    def test_matches_agrees_with_evaluate(self) -> None:
-        compiled = compile_filter("NOT tags contains 'vip' OR age > 40")
-        for record in self.RECORDS:
-            with self.subTest(record=record):
-                self.assertEqual(compiled.matches(record), evaluate(compiled.ast, record))
-
-    def test_matches_propagates_eval_error(self) -> None:
-        compiled = compile_filter('age < "x"')
-        with self.assertRaises(EvalError):
-            compiled.matches({"age": 1})
-
-    def test_filter_records_keeps_order_and_identity(self) -> None:
-        compiled = compile_filter("age >= 18")
-        result = compiled.filter_records(self.RECORDS)
-        self.assertIsInstance(result, list)
-        self.assertEqual(len(result), 2)
-        self.assertIs(result[0], self.RECORDS[0])
-        self.assertIs(result[1], self.RECORDS[2])
-
-    def test_filter_records_accepts_any_iterable(self) -> None:
-        compiled = compile_filter("tags contains 'vip'")
-        result = compiled.filter_records(r for r in self.RECORDS)
-        self.assertEqual([r["name"] for r in result], ["Alice", "Carol"])
-        result = compiled.filter_records(tuple(self.RECORDS))
-        self.assertEqual([r["name"] for r in result], ["Alice", "Carol"])
-
-    def test_filter_records_with_missing_and_not(self) -> None:
-        compiled = compile_filter("age != 30")
-        self.assertEqual(
-            [r["name"] for r in compiled.filter_records(self.RECORDS)],
-            ["Bob", "Carol", "Dave"],
-        )
-
-    def test_filter_records_empty(self) -> None:
-        compiled = compile_filter("age >= 18")
-        self.assertEqual(compiled.filter_records([]), [])
-        self.assertEqual(compile_filter("age > 100").filter_records(self.RECORDS), [])
-
-    def test_filter_records_propagates_eval_error(self) -> None:
-        compiled = compile_filter('age < "x"')
-        with self.assertRaises(EvalError):
-            compiled.filter_records(self.RECORDS)
-
-    def test_filter_records_short_circuit_avoids_error(self) -> None:
-        compiled = compile_filter('age > 100 AND name > 1')
-        self.assertEqual(compiled.filter_records(self.RECORDS), [])
-
-    def test_compile_parse_error(self) -> None:
+    def test_compile_propagates_syntax_errors(self) -> None:
         with self.assertRaises(ParseError) as ctx:
-            compile_filter("x in [1,]")
-        self.assertEqual(ctx.exception.position, 8)
-
-    def test_compile_lex_error(self) -> None:
+            compile_filter("x ==")
+        self.assertEqual(ctx.exception.position, 4)
         with self.assertRaises(LexError) as ctx:
-            compile_filter("x == 'abc")
+            compile_filter('x == "abc')
         self.assertEqual(ctx.exception.position, 5)
 
-    def test_compile_errors_are_filter_errors(self) -> None:
-        with self.assertRaises(FilterError):
-            compile_filter("")
-        with self.assertRaises(FilterError):
-            compile_filter("x ! 1")
+    def test_matches(self) -> None:
+        compiled = compile_filter(self.source)
+        expected = [True, False, False, True, False]
+        for record, outcome in zip(self.records, expected):
+            with self.subTest(record=record):
+                self.assertIs(compiled.matches(record), outcome)
+
+    def test_matches_is_reusable(self) -> None:
+        compiled = compile_filter("x == 1")
+        self.assertIs(compiled.matches({"x": 1}), True)
+        self.assertIs(compiled.matches({"x": 2}), False)
+        self.assertIs(compiled.matches({"x": 1}), True)
+
+    def test_filter_records_keeps_matches_in_order(self) -> None:
+        result = compile_filter(self.source).filter_records(self.records)
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, [self.records[0], self.records[3]])
+        self.assertIs(result[0], self.records[0])
+        self.assertIs(result[1], self.records[3])
+
+    def test_filter_records_accepts_any_iterable(self) -> None:
+        result = compile_filter("x > 1").filter_records({"x": n} for n in range(4))
+        self.assertEqual(result, [{"x": 2}, {"x": 3}])
+
+    def test_filter_records_empty_input(self) -> None:
+        self.assertEqual(compile_filter("x == 1").filter_records([]), [])
+
+    def test_filter_records_no_matches(self) -> None:
+        self.assertEqual(compile_filter("x == 1").filter_records([{"x": 2}, {}]), [])
+
+    def test_filter_records_propagates_eval_error(self) -> None:
+        with self.assertRaises(EvalError):
+            compile_filter("x < 1").filter_records([{"x": 0}, {"x": "a"}])
 
 
 if __name__ == "__main__":

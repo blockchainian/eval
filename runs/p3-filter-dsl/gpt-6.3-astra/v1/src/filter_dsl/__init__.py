@@ -13,22 +13,9 @@ from .lexer import Token, TokenType, tokenize
 from .parser import parse
 
 __all__ = [
-    "FilterError",
-    "LexError",
-    "ParseError",
-    "EvalError",
-    "TokenType",
-    "Token",
-    "tokenize",
-    "FieldRef",
-    "Literal",
-    "ListLiteral",
-    "ComparisonExpr",
-    "UnaryExpr",
-    "BinaryExpr",
-    "Expr",
-    "parse",
-    "evaluate",
-    "CompiledFilter",
-    "compile_filter",
+    "FilterError", "LexError", "ParseError", "EvalError",
+    "TokenType", "Token", "tokenize",
+    "FieldRef", "Literal", "ListLiteral", "ComparisonExpr",
+    "UnaryExpr", "BinaryExpr", "Expr",
+    "parse", "evaluate", "CompiledFilter", "compile_filter",
 ]

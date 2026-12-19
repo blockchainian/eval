@@ -1,58 +1,61 @@
 import Image from 'next/image';
 import { ChevronRight, Globe } from 'lucide-react';
-import { MessageDialog } from '@/features/event/message-dialog';
-import { SubscribeButton } from '@/features/event/subscribe-button';
-import type { EventDetail } from '@/types/event';
+import { EventMessageDialog } from '@/features/event/registration-dialogs';
+import { SubscriptionToggle } from '@/features/event/subscription-toggle';
+import type { CommunityInfo, EventGoingSummary, HostPerson } from '@/types/event';
 
-export function EventSidebar({ event }: { event: EventDetail }) {
-  const { presentedBy, hostedBy, going, slug } = event;
+type SidebarProps = {
+  community: CommunityInfo;
+  hosts: HostPerson[];
+  going: EventGoingSummary;
+};
 
+export function EventSidebar({ community, hosts, going }: SidebarProps) {
   return (
-    <aside className="event-sidebar" aria-label="Event community">
-      <section aria-labelledby="community-name">
-        <div className="community-heading">
-          <Image className="community-logo" src={presentedBy.logoUrl} alt="" width={32} height={32} />
-          <div className="community-name">
-            <p>Presented by</p>
-            <h2 id="community-name">
-              <a href={presentedBy.websiteUrl}>{presentedBy.name} <ChevronRight size={14} aria-hidden /></a>
-            </h2>
-          </div>
-          <SubscribeButton slug={slug} subscribed={presentedBy.isSubscribed} />
+    <aside className="event-sidebar" id="community" aria-label="Event community">
+      <section className="community">
+        <div className="community-header">
+          <a className="community-name" href={community.websiteUrl}>
+            <Image className="community-logo" src={community.logoUrl} alt="" width={32} height={32} />
+            <span>
+              <small>Presented by</small>
+              <strong>{community.name} <ChevronRight size={14} /></strong>
+            </span>
+          </a>
+          <SubscriptionToggle subscribed={community.isSubscribed} />
         </div>
-        <p className="community-description">{presentedBy.description}</p>
-        <a className="community-website" href={presentedBy.websiteUrl} aria-label={`${presentedBy.name} website`}>
-          <Globe size={16} aria-hidden />
-        </a>
+        <p>{community.description}</p>
+        <a className="community-site icon-link" href={community.websiteUrl} aria-label={`${community.name} website`}><Globe size={16} /></a>
       </section>
-      <section className="sidebar-section" aria-labelledby="hosts-title">
-        <h2 className="section-title" id="hosts-title">Hosted By</h2>
-        <ul className="host-list">
-          {hostedBy.map((host) => (
+      <section className="hosts" aria-labelledby="hosts-heading">
+        <h2 className="section-heading" id="hosts-heading">Hosted By</h2>
+        <ul>
+          {hosts.map((host) => (
             <li key={host.id}>
               <Image className="avatar" src={host.avatarUrl} alt="" width={24} height={24} />
               <span>{host.name}</span>
               {host.socialLinks.x && (
-                <a href={host.socialLinks.x} aria-label={`${host.name} on X`}>𝕏</a>
+                <a className="icon-link host-social" href={host.socialLinks.x} aria-label={`${host.name} on X`}>𝕏</a>
+              )}
+              {host.socialLinks.website && (
+                <a className="icon-link host-social" href={host.socialLinks.website} aria-label={`${host.name} website`}><Globe size={16} /></a>
               )}
             </li>
           ))}
         </ul>
       </section>
-      <section className="sidebar-section" aria-labelledby="going-title">
-        <h2 className="section-title" id="going-title">{going.totalCount} Going</h2>
+      <section className="going" aria-labelledby="going-heading">
+        <h2 className="section-heading" id="going-heading">{going.totalCount} Going</h2>
         <ul className="attendee-avatars" aria-label="Featured attendees">
           {going.featured.map((attendee) => (
-            <li key={attendee.id}>
-              <Image className="avatar" src={attendee.avatarUrl} alt={attendee.name} width={24} height={24} />
-            </li>
+            <li key={attendee.id}><Image className="avatar" src={attendee.avatarUrl} alt={attendee.name} width={24} height={24} /></li>
           ))}
         </ul>
-        <p className="going-summary">{going.summaryText}</p>
+        <p>{going.summaryText}</p>
       </section>
-      <div className="event-links">
-        <MessageDialog slug={slug} kind="contact" />
-        <MessageDialog slug={slug} kind="report" />
+      <div className="sidebar-links">
+        <EventMessageDialog kind="contact" className="sidebar-action" />
+        <EventMessageDialog kind="report" className="sidebar-action" />
       </div>
     </aside>
   );

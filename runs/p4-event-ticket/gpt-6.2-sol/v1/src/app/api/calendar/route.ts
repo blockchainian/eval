@@ -1,22 +1,21 @@
-import { DEFAULT_EVENT_SLUG, getMockApiBaseUrl } from '@/config/env';
+import { fetchEventCalendar } from '@/lib/api/client';
 
 export async function GET() {
   try {
-    const url = `${getMockApiBaseUrl()}/api/events/${encodeURIComponent(DEFAULT_EVENT_SLUG)}/calendar.ics`;
-    const response = await fetch(url, { cache: 'no-store' });
-
-    if (response.ok && response.body) {
-      return new Response(response.body, {
-        headers: {
-          'Content-Type': response.headers.get('Content-Type') ?? 'text/calendar; charset=utf-8',
-          'Content-Disposition': response.headers.get('Content-Disposition') ?? 'attachment; filename="event.ics"',
-          'Cache-Control': 'no-store',
-        },
-      });
+    const calendar = await fetchEventCalendar();
+    if (!calendar.ok) {
+      return new Response('Calendar is unavailable.', { status: calendar.status });
     }
-  } catch {
-    // The download can be retried when the upstream is reachable again.
-  }
 
-  return new Response('Calendar download is temporarily unavailable.', { status: 502 });
+    return new Response(calendar.body, {
+      headers: {
+        'Cache-Control': 'no-store',
+        'Content-Type': calendar.headers.get('Content-Type') ?? 'text/calendar; charset=utf-8',
+        'Content-Disposition': calendar.headers.get('Content-Disposition') ??
+          'attachment; filename="event.ics"',
+      },
+    });
+  } catch {
+    return new Response('Calendar is unavailable.', { status: 502 });
+  }
 }

@@ -1,35 +1,53 @@
-use p2_kv_store::{Clock, Entry, KvStore, ManualClock, StoreError, WriteOptions};
+use p2_kv_store::{Clock, Entry, ManualClock, Metadata, Store, WriteOptions};
+
+fn expire_after(ttl_ms: u64) -> WriteOptions {
+    WriteOptions {
+        ttl_ms: Some(ttl_ms),
+        ..Default::default()
+    }
+}
 
 mod entries {
     use super::*;
 
     #[test]
-    fn track_bytes_versions_and_live_count_per_key() {
-        let mut store = KvStore::new();
+    fn track_versions_independently_and_reset_after_delete() {
+        let mut store = Store::new();
+        let key = "é/🦀";
         assert!(store.is_empty());
-        assert_eq!(store.get("猫").unwrap(), None);
+        assert_eq!(store.get(key), Ok(None));
+        assert!(!store.delete(key).unwrap());
 
-        let first = store.put("猫", vec![0, 255, 128]).unwrap();
+        let bytes = vec![0, 255, 128];
         assert_eq!(
-            first,
-            Entry {
-                key: "猫".into(),
-                value: vec![0, 255, 128],
+            store.put(key, bytes.clone()),
+            Ok(Metadata {
+                version: 1,
+                expires_at_ms: None
+            })
+        );
+        assert_eq!(
+            store.get(key).unwrap().unwrap(),
+            &Entry {
+                key: key.into(),
+                value: bytes,
                 version: 1,
                 expires_at_ms: None,
             }
         );
-        assert_eq!(store.get("猫").unwrap(), Some(first));
-        let second = store.put("猫", vec![]).unwrap();
-        assert_eq!(second.version, 2);
-        assert_eq!(store.get("猫").unwrap(), Some(second));
-        assert_eq!(store.put("dog", vec![1]).unwrap().version, 1);
-        assert_eq!(store.len(), 2);
 
-        assert!(store.delete("猫").unwrap());
-        assert!(!store.delete("猫").unwrap());
+        assert_eq!(store.put(key, []).unwrap().version, 2);
+        assert!(store.get(key).unwrap().unwrap().value.is_empty());
+        assert_eq!(store.put(" ", []).unwrap().version, 1);
+        assert_eq!(store.put(key, []).unwrap().version, 3);
+        assert_eq!(store.len(), 2);
+        assert!(!store.is_empty());
+
+        assert!(store.delete(key).unwrap());
+        assert_eq!(store.get(key), Ok(None));
         assert_eq!(store.len(), 1);
-        assert_eq!(store.put("猫", vec![]).unwrap().version, 1);
+        assert!(!store.delete(key).unwrap());
+        assert_eq!(store.put(key, []).unwrap().version, 1);
     }
 }
 
@@ -37,103 +55,111 @@ mod time {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn ttl(ms: u64) -> WriteOptions {
-        WriteOptions {
-            ttl_ms: Some(ms),
-            ..Default::default()
-        }
-    }
-
     #[test]
-    fn read_system_time_in_epoch_milliseconds() {
-        let now = || {
+    fn read_epoch_milliseconds_by_default() {
+        let epoch_ms = || {
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis()
         };
-        let before = now();
-        let stamp = KvStore::new().clock().now_ms();
-        assert!((before..=now()).contains(&u128::from(stamp)));
+        let before = epoch_ms();
+        let now = u128::from(Store::new().clock().now_ms());
+        assert!((before..=epoch_ms()).contains(&now));
     }
 
     #[test]
-    fn expire_at_the_exact_deadline_and_restart_versions() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        store.put("k", vec![]).unwrap();
-        let entry = store.put_with_options("k", vec![2], ttl(10)).unwrap();
-        assert_eq!(entry.expires_at_ms, Some(110));
-        assert_eq!(entry.version, 2);
+    fn expire_exactly_at_deadline_and_restart_version() {
+        let mut store = Store::with_clock(ManualClock::new(20));
+        store.put("k", []).unwrap();
+        let meta = store.put_with_options("k", [1], expire_after(5)).unwrap();
+        assert_eq!(
+            meta,
+            Metadata {
+                version: 2,
+                expires_at_ms: Some(25)
+            }
+        );
 
         let view = &store;
-        view.clock().advance_ms(9);
-        assert_eq!(view.get("k").unwrap(), Some(entry));
-        assert!(!view.is_empty());
-        view.clock().advance_ms(1);
-        assert_eq!(view.get("k").unwrap(), None);
+        view.clock().advance(4);
+        assert_eq!(view.clock().now_ms(), 24);
+        assert_eq!(view.get("k").unwrap().unwrap().expires_at_ms, Some(25));
+        assert_eq!(view.len(), 1);
+        assert_eq!(view.transaction_depth(), 0);
+
+        view.clock().set(25);
+        assert_eq!(view.get("k"), Ok(None));
+        assert!(view.scan_prefix("", None).is_empty());
         assert_eq!(view.len(), 0);
         assert!(view.is_empty());
         assert!(!store.delete("k").unwrap());
-        assert_eq!(store.put("k", vec![]).unwrap().version, 1);
+        assert_eq!(store.put("k", []).unwrap().version, 1);
+        assert_eq!(store.cleanup_expired(), 0);
     }
 
     #[test]
-    fn purge_expired_entries_once_and_clear_ttl_on_overwrite() {
-        let mut store = KvStore::with_clock(ManualClock::new(1));
-        for key in ["a", "b"] {
-            store.put_with_options(key, vec![], ttl(5)).unwrap();
+    fn clean_only_expired_values_and_clear_ttl_on_plain_overwrite() {
+        let mut store = Store::with_clock(ManualClock::new(0));
+        for key in ["a", "b", "c"] {
+            store.put_with_options(key, [], expire_after(2)).unwrap();
         }
-        let kept = store.put("b", vec![3]).unwrap();
-        assert_eq!(kept.expires_at_ms, None);
-        let expired = store.put_with_options("c", vec![], ttl(0)).unwrap();
-        assert_eq!(expired.expires_at_ms, Some(1));
-        assert_eq!(store.get("c").unwrap(), None);
+        assert_eq!(store.put("c", []).unwrap().expires_at_ms, None);
+        store.put_with_options("a", [], expire_after(0)).unwrap();
+        assert_eq!(store.get("a"), Ok(None));
+        assert_eq!(store.len(), 2);
+        assert_eq!(store.cleanup_expired(), 1);
 
-        store.clock().set_ms(6);
-        assert_eq!(store.purge_expired(), 2);
-        assert_eq!(store.purge_expired(), 0);
-        store.clock().set_ms(0);
-        assert_eq!(store.scan_prefix("", None), vec![kept]);
+        store.clock().advance(2);
+        store.put_with_options("d", [], expire_after(0)).unwrap();
+        assert_eq!(store.cleanup_expired(), 2);
+        assert_eq!(store.cleanup_expired(), 0);
+        store.clock().set(0);
+        assert_eq!(store.len(), 1);
+        assert_eq!(store.get("c").unwrap().unwrap().version, 2);
     }
 
     #[test]
-    fn saturate_clock_and_deadline() {
-        let mut store = KvStore::with_clock(ManualClock::new(u64::MAX - 1));
-        let entry = store.put_with_options("k", vec![], ttl(2)).unwrap();
-        assert_eq!(entry.expires_at_ms, Some(u64::MAX));
-        assert_eq!(store.len(), 1);
+    fn saturate_both_deadline_and_clock() {
+        let mut store = Store::with_clock(ManualClock::new(u64::MAX - 1));
+        let meta = store.put_with_options("x", [], expire_after(10)).unwrap();
+        assert_eq!(meta.expires_at_ms, Some(u64::MAX));
+        assert!(!store.is_empty());
 
-        store.clock().advance_ms(10);
+        store.clock().advance(10);
         assert_eq!(store.clock().now_ms(), u64::MAX);
         assert!(store.is_empty());
+        store.put("x", []).unwrap();
+        assert_eq!(store.len(), 1);
     }
 }
 
-mod errors {
-    use super::StoreError::*;
+mod scans {
+    use super::*;
 
     #[test]
-    fn describe_failures_with_key_and_version_context() {
-        let key = "item".to_string();
-        assert!(EmptyKey.to_string().contains("empty"));
-        assert!(NoActiveTransaction.to_string().contains("transaction"));
-        assert!(KeyAlreadyExists { key: key.clone() }
-            .to_string()
-            .contains("item"));
-        assert!(KeyNotFound { key: key.clone() }
-            .to_string()
-            .contains("item"));
-
-        for (actual, detail) in [(Some(32), "32"), (None, "absent")] {
-            let error = VersionMismatch {
-                key: key.clone(),
-                expected: 17,
-                actual,
-            };
-            let message = (&error as &dyn std::error::Error).to_string();
-            for part in ["item", "17", detail] {
-                assert!(message.contains(part));
-            }
+    fn order_full_entries_and_limit_after_filtering() {
+        let mut store = Store::with_clock(ManualClock::default());
+        for key in ["aé", "b", "a2", "a10", "a", "A"] {
+            store.put(key, key.as_bytes()).unwrap();
         }
+        store.put_with_options("a0", [], expire_after(0)).unwrap();
+
+        let expected = |keys: &[&str]| {
+            keys.iter()
+                .map(|key| store.get(key).unwrap().unwrap().clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            store.scan_prefix("", None),
+            expected(&["A", "a", "a10", "a2", "aé", "b"])
+        );
+        assert_eq!(store.scan_prefix("a", Some(2)), expected(&["a", "a10"]));
+        assert_eq!(
+            store.scan_prefix("a", Some(20)),
+            expected(&["a", "a10", "a2", "aé"])
+        );
+        assert!(store.scan_prefix("", Some(0)).is_empty());
+        assert!(store.scan_prefix("aa", None).is_empty());
     }
 }

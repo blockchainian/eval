@@ -29,114 +29,142 @@ class _Parser:
         self._tokens = tokens
         self._index = 0
 
-    def _current(self) -> Token:
+    def peek(self) -> Token:
         return self._tokens[self._index]
 
-    def _advance(self) -> Token:
+    def advance(self) -> Token:
         token = self._tokens[self._index]
+
         if self._index < len(self._tokens) - 1:
             self._index += 1
+
         return token
 
-    def _expect(self, token_type: TokenType, message: str) -> Token:
-        token = self._current()
+    def expect(self, token_type: TokenType, message: str) -> Token:
+        token = self.peek()
+
         if token.type != token_type:
             raise ParseError(message, token.position)
-        return self._advance()
 
-    def parse(self) -> Expr:
-        expr = self._parse_or()
-        trailing = self._current()
-        if trailing.type != TokenType.EOF:
-            raise ParseError(f"Unexpected token {trailing.value!r}", trailing.position)
+        return self.advance()
+
+    def parse_expression(self) -> Expr:
+        expr = self.parse_or()
+
+        token = self.peek()
+        if token.type != TokenType.EOF:
+            raise ParseError(f"Unexpected token {token.value!r}", token.position)
+
         return expr
 
-    def _parse_or(self) -> Expr:
-        expr = self._parse_and()
-        while self._current().type == TokenType.OR:
-            self._advance()
-            right = self._parse_and()
+    def parse_or(self) -> Expr:
+        expr = self.parse_and()
+
+        while self.peek().type == TokenType.OR:
+            self.advance()
+            right = self.parse_and()
             expr = BinaryExpr(operator="OR", left=expr, right=right)
+
         return expr
 
-    def _parse_and(self) -> Expr:
-        expr = self._parse_not()
-        while self._current().type == TokenType.AND:
-            self._advance()
-            right = self._parse_not()
+    def parse_and(self) -> Expr:
+        expr = self.parse_not()
+
+        while self.peek().type == TokenType.AND:
+            self.advance()
+            right = self.parse_not()
             expr = BinaryExpr(operator="AND", left=expr, right=right)
+
         return expr
 
-    def _parse_not(self) -> Expr:
-        if self._current().type == TokenType.NOT:
-            self._advance()
-            operand = self._parse_not()
+    def parse_not(self) -> Expr:
+        if self.peek().type == TokenType.NOT:
+            self.advance()
+            operand = self.parse_not()
             return UnaryExpr(operator="NOT", operand=operand)
-        return self._parse_primary()
 
-    def _parse_primary(self) -> Expr:
-        token = self._current()
-        if token.type == TokenType.LPAREN:
-            self._advance()
-            expr = self._parse_or()
-            self._expect(TokenType.RPAREN, "Expected ')'")
+        return self.parse_primary()
+
+    def parse_primary(self) -> Expr:
+        if self.peek().type == TokenType.LPAREN:
+            self.advance()
+            expr = self.parse_or()
+            self.expect(TokenType.RPAREN, "Expected ')'")
             return expr
-        return self._parse_comparison()
 
-    def _parse_comparison(self) -> ComparisonExpr:
-        field = self._parse_field_ref()
-        op_token = self._current()
+        return self.parse_comparison()
+
+    def parse_comparison(self) -> ComparisonExpr:
+        field = self.parse_field_ref()
+
+        op_token = self.peek()
         operator = _COMPARISON_OPERATORS.get(op_token.type)
         if operator is None:
             raise ParseError("Expected comparison operator", op_token.position)
-        self._advance()
+        self.advance()
 
+        value: Literal | ListLiteral
         if operator == "in":
-            value: Literal | ListLiteral = self._parse_list_literal()
+            value = self.parse_list_literal()
         else:
-            value = self._parse_literal()
+            value = self.parse_literal()
 
         return ComparisonExpr(field=field, operator=operator, value=value)
 
-    def _parse_field_ref(self) -> FieldRef:
-        first = self._expect(TokenType.IDENT, "Expected field identifier")
+    def parse_field_ref(self) -> FieldRef:
+        first = self.expect(TokenType.IDENT, "Expected field identifier")
         parts = [first.value]
-        while self._current().type == TokenType.DOT:
-            self._advance()
-            segment = self._expect(TokenType.IDENT, "Expected identifier after '.'")
+
+        while self.peek().type == TokenType.DOT:
+            self.advance()
+            segment = self.expect(TokenType.IDENT, "Expected field identifier after '.'")
             parts.append(segment.value)
+
         return FieldRef(path=tuple(parts))
 
-    def _parse_list_literal(self) -> ListLiteral:
-        self._expect(TokenType.LBRACKET, "Expected '[' for list literal")
-        items: list[Literal] = []
-        if self._current().type != TokenType.RBRACKET:
-            items.append(self._parse_literal())
-            while self._current().type == TokenType.COMMA:
-                self._advance()
-                items.append(self._parse_literal())
-        self._expect(TokenType.RBRACKET, "Expected ']'")
+    def parse_list_literal(self) -> ListLiteral:
+        self.expect(TokenType.LBRACKET, "Expected '[' for list literal")
+
+        if self.peek().type == TokenType.RBRACKET:
+            self.advance()
+            return ListLiteral(items=())
+
+        items = [self.parse_literal()]
+
+        while self.peek().type == TokenType.COMMA:
+            self.advance()
+            items.append(self.parse_literal())
+
+        self.expect(TokenType.RBRACKET, "Expected ']' or ',' in list literal")
+
         return ListLiteral(items=tuple(items))
 
-    def _parse_literal(self) -> Literal:
-        token = self._current()
+    def parse_literal(self) -> Literal:
+        token = self.peek()
+
         if token.type == TokenType.STRING:
-            self._advance()
+            self.advance()
             return Literal(value=token.value)
+
         if token.type == TokenType.NUMBER:
-            self._advance()
-            if "." in token.value:
-                return Literal(value=float(token.value))
-            return Literal(value=int(token.value))
+            self.advance()
+            number: int | float = (
+                float(token.value) if "." in token.value else int(token.value)
+            )
+            return Literal(value=number)
+
         if token.type == TokenType.BOOL:
-            self._advance()
-            return Literal(value=(token.value == "true"))
+            self.advance()
+            return Literal(value=token.value == "true")
+
         if token.type == TokenType.NULL:
-            self._advance()
+            self.advance()
             return Literal(value=None)
+
         raise ParseError("Expected literal value", token.position)
 
 
 def parse(source: str) -> Expr:
     tokens = tokenize(source)
-    return _Parser(tokens).parse()
+    parser = _Parser(tokens)
+    return parser.parse_expression()

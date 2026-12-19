@@ -6,22 +6,25 @@ import {
 } from './errors.ts';
 import type { TaskDefinition } from './types.ts';
 
-export function validateTaskRegistration(
+export function validateTask(
   task: TaskDefinition,
-  registered: { has(id: string): boolean },
+  knownIds: ReadonlySet<string> | ReadonlyMap<string, unknown>,
 ): void {
   if (typeof task.id !== 'string' || task.id.trim() === '') {
     throw new InvalidConfigError('id', 'Task ID must be a non-empty string');
   }
-  if (registered.has(task.id)) {
+
+  if (knownIds.has(task.id)) {
     throw new DuplicateTaskError(task.id);
   }
 
   if (task.retry !== undefined) {
-    const { maxRetries, delayMs } = task.retry ?? {};
-    if (maxRetries === undefined || !Number.isInteger(maxRetries) || maxRetries < 0) {
+    const maxRetries = task.retry?.maxRetries;
+    if (typeof maxRetries !== 'number' || !Number.isInteger(maxRetries) || maxRetries < 0) {
       throw new InvalidConfigError('retry', 'maxRetries must be a non-negative integer');
     }
+
+    const { delayMs } = task.retry;
     if (delayMs !== undefined && (!Number.isFinite(delayMs) || delayMs < 0)) {
       throw new InvalidConfigError('retry', 'delayMs must be a finite non-negative number');
     }
@@ -29,144 +32,149 @@ export function validateTaskRegistration(
 }
 
 export function validateGraph(tasks: readonly TaskDefinition[]): void {
-  const byId = new Map<string, TaskDefinition>();
+  const dependencies = new Map<string, readonly string[]>();
   for (const task of tasks) {
-    validateTaskRegistration(task, byId);
-    byId.set(task.id, task);
+    validateTask(task, dependencies);
+    dependencies.set(task.id, task.deps ?? []);
   }
-  for (const task of tasks) {
-    for (const dependency of task.deps ?? []) {
-      if (!byId.has(dependency)) {
-        throw new UnknownDependencyError(task.id, dependency);
+
+  for (const [taskId, deps] of dependencies) {
+    for (const dependencyId of deps) {
+      if (!dependencies.has(dependencyId)) {
+        throw new UnknownDependencyError(taskId, dependencyId);
       }
     }
   }
 
   const visited = new Set<string>();
-  const pathIndices = new Map<string, number>();
-  for (const { id } of tasks) {
-    if (visited.has(id)) continue;
+  const active = new Map<string, number>();
+  for (const taskId of dependencies.keys()) {
+    if (visited.has(taskId)) {
+      continue;
+    }
 
-    const stack = [{ id, dependencies: (byId.get(id)!.deps ?? []).values() }];
-    pathIndices.set(id, 0);
-    while (stack.length > 0) {
-      const frame = stack[stack.length - 1];
-      const next = frame.dependencies.next();
+    const path = [{ id: taskId, deps: dependencies.get(taskId)![Symbol.iterator]() }];
+    active.set(taskId, 0);
+
+    while (path.length > 0) {
+      const current = path[path.length - 1]!;
+      const next = current.deps.next();
       if (next.done) {
-        stack.pop();
-        pathIndices.delete(frame.id);
-        visited.add(frame.id);
+        path.pop();
+        active.delete(current.id);
+        visited.add(current.id);
         continue;
       }
 
-      const dependency = next.value;
-      const cycleStart = pathIndices.get(dependency);
+      const dependencyId = next.value;
+      const cycleStart = active.get(dependencyId);
       if (cycleStart !== undefined) {
-        const cycle = stack.slice(cycleStart).map(({ id }) => id);
-        throw new CycleDetectedError([...cycle, dependency]);
+        const cycle = path.slice(cycleStart).map(({ id }) => id);
+        cycle.push(dependencyId);
+        throw new CycleDetectedError(cycle);
       }
-      if (!visited.has(dependency)) {
-        pathIndices.set(dependency, stack.length);
-        stack.push({ id: dependency, dependencies: (byId.get(dependency)!.deps ?? []).values() });
+
+      if (!visited.has(dependencyId)) {
+        active.set(dependencyId, path.length);
+        path.push({ id: dependencyId, deps: dependencies.get(dependencyId)![Symbol.iterator]() });
       }
     }
   }
 }
 
-export function buildDependencyIndex(tasks: readonly TaskDefinition[]): {
-  dependents: Map<string, string[]>;
-  remaining: Map<string, number>;
-  ready: ReadyQueue;
-} {
-  const dependents = new Map<string, string[]>();
-  const remaining = new Map<string, number>();
-  const ready = new ReadyQueue();
+class TaskIdQueue {
+  readonly #heap: string[] = [];
 
-  for (const task of tasks) {
-    const { id } = task;
-    const deps = task.deps ?? [];
-    remaining.set(id, deps.length);
-    if (deps.length === 0) {
-      ready.push(id);
+  get size(): number {
+    return this.#heap.length;
+  }
+
+  add(id: string): void {
+    let index = this.#heap.length;
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2);
+      const parentId = this.#heap[parent]!;
+      if (parentId <= id) {
+        break;
+      }
+
+      this.#heap[index] = parentId;
+      index = parent;
     }
-    for (const dependency of deps) {
-      const children = dependents.get(dependency);
+
+    this.#heap[index] = id;
+  }
+
+  take(): string | undefined {
+    const first = this.#heap[0];
+    const last = this.#heap.pop();
+    if (last === undefined || this.#heap.length === 0) {
+      return first;
+    }
+
+    let index = 0;
+    while (2 * index + 1 < this.#heap.length) {
+      let child = 2 * index + 1;
+      const right = child + 1;
+      if (right < this.#heap.length && this.#heap[right]! < this.#heap[child]!) {
+        child = right;
+      }
+
+      const childId = this.#heap[child]!;
+      if (last <= childId) {
+        break;
+      }
+
+      this.#heap[index] = childId;
+      index = child;
+    }
+
+    this.#heap[index] = last;
+    return first;
+  }
+}
+
+export function indexDependencies(tasks: Iterable<TaskDefinition>) {
+  const ready = new TaskIdQueue();
+  const inDegrees = new Map<string, number>();
+  const dependents = new Map<string, string[]>();
+  for (const task of tasks) {
+    const deps = task.deps ?? [];
+    inDegrees.set(task.id, deps.length);
+    if (deps.length === 0) {
+      ready.add(task.id);
+    }
+
+    for (const dependencyId of deps) {
+      const children = dependents.get(dependencyId);
       if (children) {
-        children.push(id);
+        children.push(task.id);
       } else {
-        dependents.set(dependency, [id]);
+        dependents.set(dependencyId, [task.id]);
       }
     }
   }
-  return { dependents, remaining, ready };
+
+  return { ready, inDegrees, dependents };
 }
 
 export function topologicalSort(tasks: readonly TaskDefinition[]): string[] {
   validateGraph(tasks);
-  const { dependents, remaining, ready } = buildDependencyIndex(tasks);
+
+  const { ready, inDegrees, dependents } = indexDependencies(tasks);
   const order: string[] = [];
-
   while (ready.size > 0) {
-    const id = ready.pop();
-    order.push(id);
-    releaseDependents(id, dependents, remaining, ready);
-  }
-  return order;
-}
+    const taskId = ready.take()!;
+    order.push(taskId);
 
-export function releaseDependents(
-  id: string,
-  dependents: ReadonlyMap<string, string[]>,
-  remaining: Map<string, number>,
-  ready: ReadyQueue,
-): void {
-  for (const dependent of dependents.get(id) ?? []) {
-    const count = remaining.get(dependent)! - 1;
-    remaining.set(dependent, count);
-    if (count === 0) {
-      ready.push(dependent);
-    }
-  }
-}
-
-class ReadyQueue {
-  private readonly heap: string[] = [];
-
-  get size(): number {
-    return this.heap.length;
-  }
-
-  push(id: string): void {
-    const heap = this.heap;
-    let index = heap.length;
-    heap.push(id);
-    while (index > 0) {
-      const parent = Math.floor((index - 1) / 2);
-      if (heap[parent] <= id) break;
-      heap[index] = heap[parent];
-      index = parent;
-    }
-    heap[index] = id;
-  }
-
-  pop(): string {
-    const heap = this.heap;
-    const smallest = heap[0];
-    const last = heap.pop()!;
-    if (heap.length === 0) return smallest;
-
-    let index = 0;
-    while (2 * index + 1 < heap.length) {
-      let child = 2 * index + 1;
-      const right = child + 1;
-      if (right < heap.length && heap[right] < heap[child]) {
-        child = right;
+    for (const dependent of dependents.get(taskId) ?? []) {
+      const remaining = inDegrees.get(dependent)! - 1;
+      inDegrees.set(dependent, remaining);
+      if (remaining === 0) {
+        ready.add(dependent);
       }
-      if (last <= heap[child]) break;
-      heap[index] = heap[child];
-      index = child;
     }
-    heap[index] = last;
-    return smallest;
   }
+
+  return order;
 }

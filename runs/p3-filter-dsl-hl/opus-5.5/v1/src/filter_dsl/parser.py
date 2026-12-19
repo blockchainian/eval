@@ -1,45 +1,51 @@
-"""Recursive-descent parser producing an immutable syntax tree."""
+"""Recursive-descent parser building a syntax tree from filter source text.
 
-from dataclasses import dataclass
+Grammar, from lowest to highest precedence:
+
+    expression  := and_expr ("OR" and_expr)*
+    and_expr    := not_expr ("AND" not_expr)*
+    not_expr    := "NOT" not_expr | primary
+    primary     := "(" expression ")" | comparison
+    comparison  := path scalar_op scalar | path "IN" list
+    path        := IDENTIFIER ("." IDENTIFIER)*
+    list        := "[" (scalar ("," scalar)*)? "]"
+"""
 
 from .errors import FilterSyntaxError
-from .lexer import Scalar, Token, TokenKind, tokenize
+from .lexer import Token, TokenKind, tokenize
+from .nodes import And, Comparison, Expression, Not, Operator, Or, Scalar
 
+_SCALAR_OPERATORS: dict[TokenKind, Operator] = {
+    TokenKind.EQ: Operator.EQ,
+    TokenKind.NE: Operator.NE,
+    TokenKind.LT: Operator.LT,
+    TokenKind.LE: Operator.LE,
+    TokenKind.GT: Operator.GT,
+    TokenKind.GE: Operator.GE,
+    TokenKind.CONTAINS: Operator.CONTAINS,
+}
 
-@dataclass(frozen=True)
-class Comparison:
-    path: tuple[str, ...]
-    operator: str
-    operand: Scalar | tuple[Scalar, ...]
-
-
-@dataclass(frozen=True)
-class Not:
-    operand: "Node"
-
-
-@dataclass(frozen=True)
-class And:
-    left: "Node"
-    right: "Node"
-
-
-@dataclass(frozen=True)
-class Or:
-    left: "Node"
-    right: "Node"
-
-
-Node = Comparison | Not | And | Or
-
-_SCALAR_OPERATORS = frozenset({"==", "!=", "<", "<=", ">", ">=", "CONTAINS"})
-_LITERAL_KEYWORDS = frozenset({"TRUE", "FALSE", "NULL"})
+_SCALAR_KINDS = frozenset(
+    {TokenKind.STRING, TokenKind.NUMBER, TokenKind.TRUE, TokenKind.FALSE, TokenKind.NULL}
+)
 
 
 class _Parser:
     def __init__(self, tokens: list[Token]) -> None:
         self._tokens = tokens
         self._index = 0
+
+    def parse(self) -> Expression:
+        first = self._peek()
+        if first.kind is TokenKind.EOF:
+            raise FilterSyntaxError("Empty filter expression", first.position)
+
+        expression = self._parse_or()
+
+        trailing = self._peek()
+        if trailing.kind is not TokenKind.EOF:
+            raise FilterSyntaxError("Unexpected trailing token", trailing.position)
+        return expression
 
     def _peek(self) -> Token:
         return self._tokens[self._index]
@@ -50,110 +56,84 @@ class _Parser:
             self._index += 1
         return token
 
-    def _is_keyword(self, word: str) -> bool:
+    def _expect(self, kind: TokenKind, description: str) -> Token:
         token = self._peek()
-        return token.kind is TokenKind.KEYWORD and token.text == word
-
-    def _is_punct(self, char: str) -> bool:
-        token = self._peek()
-        return token.kind is TokenKind.PUNCT and token.text == char
-
-    def _reject(self, expected: str) -> FilterSyntaxError:
-        token = self._peek()
-        if token.kind is TokenKind.EOF:
-            return FilterSyntaxError(f"Expected {expected} but reached end of input", token.position)
-        return FilterSyntaxError(f"Expected {expected} but found {token.text!r}", token.position)
-
-    def _expect_punct(self, char: str) -> Token:
-        if not self._is_punct(char):
-            raise self._reject(repr(char))
+        if token.kind is not kind:
+            raise FilterSyntaxError(f"Expected {description}", token.position)
         return self._advance()
 
-    def parse_expression(self) -> Node:
-        node = self._parse_or()
-        if self._peek().kind is not TokenKind.EOF:
-            raise self._reject("end of input")
-        return node
-
-    def _parse_or(self) -> Node:
-        node = self._parse_and()
-        while self._is_keyword("OR"):
+    def _parse_or(self) -> Expression:
+        expression = self._parse_and()
+        while self._peek().kind is TokenKind.OR:
             self._advance()
-            node = Or(node, self._parse_and())
-        return node
+            expression = Or(expression, self._parse_and())
+        return expression
 
-    def _parse_and(self) -> Node:
-        node = self._parse_not()
-        while self._is_keyword("AND"):
+    def _parse_and(self) -> Expression:
+        expression = self._parse_not()
+        while self._peek().kind is TokenKind.AND:
             self._advance()
-            node = And(node, self._parse_not())
-        return node
+            expression = And(expression, self._parse_not())
+        return expression
 
-    def _parse_not(self) -> Node:
-        if self._is_keyword("NOT"):
+    def _parse_not(self) -> Expression:
+        if self._peek().kind is TokenKind.NOT:
             self._advance()
             return Not(self._parse_not())
+        return self._parse_primary()
 
-        if self._is_punct("("):
+    def _parse_primary(self) -> Expression:
+        if self._peek().kind is TokenKind.LPAREN:
             self._advance()
-            node = self._parse_or()
-            self._expect_punct(")")
-            return node
-
+            expression = self._parse_or()
+            self._expect(TokenKind.RPAREN, "')'")
+            return expression
         return self._parse_comparison()
 
     def _parse_comparison(self) -> Comparison:
         path = self._parse_path()
 
-        token = self._peek()
-        if token.kind is TokenKind.OPERATOR:
-            operator = token.text
-        elif token.kind is TokenKind.KEYWORD and token.text in ("IN", "CONTAINS"):
-            operator = token.text
-        else:
-            raise self._reject("comparison operator")
-        self._advance()
+        token = self._advance()
+        if token.kind is TokenKind.IN:
+            return Comparison(path, Operator.IN, self._parse_list())
 
-        if operator in _SCALAR_OPERATORS:
-            return Comparison(path, operator, self._parse_scalar())
-
-        return Comparison(path, operator, self._parse_list())
+        operator = _SCALAR_OPERATORS.get(token.kind)
+        if operator is None:
+            raise FilterSyntaxError("Expected comparison operator", token.position)
+        return Comparison(path, operator, self._parse_scalar())
 
     def _parse_path(self) -> tuple[str, ...]:
         parts = [self._parse_identifier()]
-        while self._is_punct("."):
+        while self._peek().kind is TokenKind.DOT:
             self._advance()
             parts.append(self._parse_identifier())
         return tuple(parts)
 
     def _parse_identifier(self) -> str:
-        if self._peek().kind is not TokenKind.IDENT:
-            raise self._reject("field name")
-        return self._advance().text
+        token = self._expect(TokenKind.IDENTIFIER, "field name")
+        assert isinstance(token.value, str)
+        return token.value
 
     def _parse_scalar(self) -> Scalar:
         token = self._peek()
-        is_literal_keyword = token.kind is TokenKind.KEYWORD and token.text in _LITERAL_KEYWORDS
-        if token.kind not in (TokenKind.STRING, TokenKind.NUMBER) and not is_literal_keyword:
-            raise self._reject("literal value")
+        if token.kind not in _SCALAR_KINDS:
+            raise FilterSyntaxError("Expected scalar literal", token.position)
         return self._advance().value
 
     def _parse_list(self) -> tuple[Scalar, ...]:
-        self._expect_punct("[")
-        if self._is_punct("]"):
-            self._advance()
-            return ()
+        self._expect(TokenKind.LBRACKET, "'['")
 
-        items = [self._parse_scalar()]
-        while self._is_punct(","):
-            self._advance()
+        items: list[Scalar] = []
+        if self._peek().kind is not TokenKind.RBRACKET:
             items.append(self._parse_scalar())
+            while self._peek().kind is TokenKind.COMMA:
+                self._advance()
+                items.append(self._parse_scalar())
 
-        self._expect_punct("]")
+        self._expect(TokenKind.RBRACKET, "']'")
         return tuple(items)
 
 
-def parse(expression: str) -> Node:
-    """Parse ``expression`` into a syntax tree, raising FilterSyntaxError on failure."""
-    tokens = tokenize(expression)
-    return _Parser(tokens).parse_expression()
+def parse(source: str) -> Expression:
+    """Parse filter source text into a syntax tree, raising FilterSyntaxError."""
+    return _Parser(tokenize(source)).parse()

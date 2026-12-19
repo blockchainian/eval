@@ -6,23 +6,20 @@ export async function GET(): Promise<Response> {
   try {
     const response = await fetch(upstreamUrl, {
       cache: 'no-store',
-      headers: {
-        Accept: 'text/calendar',
-      },
     });
 
     if (!response.ok) {
-      return new Response('Failed to generate calendar invite.', {
+      return new Response('Unable to generate calendar file.', {
         status: response.status,
       });
     }
 
-    const icsContent = await response.text();
+    const icsBody = await response.text();
     const contentDisposition =
       response.headers.get('content-disposition') ??
       `attachment; filename="${DEFAULT_EVENT_SLUG}.ics"`;
 
-    return new Response(icsContent, {
+    return new Response(icsBody, {
       status: 200,
       headers: {
         'Content-Type': 'text/calendar; charset=utf-8',

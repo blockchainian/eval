@@ -1,35 +1,39 @@
-use p2_kv_store::{KvError, ManualClock, Store, WriteOptions};
+use p2_kv_store::{KvError, KvStore, ManualClock, WriteOptions};
+
+fn new_store() -> (KvStore<ManualClock>, ManualClock) {
+    let clock = ManualClock::new(1_000);
+
+    (KvStore::with_clock(clock.clone()), clock)
+}
+
+fn value_of(store: &KvStore<ManualClock>, key: &str) -> Option<Vec<u8>> {
+    store.get(key).unwrap().map(|entry| entry.value)
+}
+
+fn version_of(store: &KvStore<ManualClock>, key: &str) -> Option<u64> {
+    store.get(key).unwrap().map(|entry| entry.version)
+}
 
 mod depth {
     use super::*;
 
     #[test]
-    fn starts_at_zero() {
-        let store = Store::with_clock(ManualClock::new(0));
+    fn is_zero_without_transaction() {
+        let (store, _) = new_store();
 
         assert_eq!(store.depth(), 0);
     }
 
     #[test]
-    fn increments_on_each_begin() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn tracks_begin_commit_and_rollback() {
+        let (mut store, _) = new_store();
 
         store.begin();
         assert_eq!(store.depth(), 1);
 
         store.begin();
-        assert_eq!(store.depth(), 2);
-
         store.begin();
         assert_eq!(store.depth(), 3);
-    }
-
-    #[test]
-    fn decrements_on_commit_and_rollback() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.begin();
-        store.begin();
-        store.begin();
 
         store.commit().unwrap();
         assert_eq!(store.depth(), 2);
@@ -42,57 +46,31 @@ mod depth {
     }
 
     #[test]
-    fn stays_zero_after_failed_commit_or_rollback() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn commit_without_transaction_fails() {
+        let (mut store, _) = new_store();
 
-        assert!(store.commit().is_err());
-        assert!(store.rollback().is_err());
-
+        assert_eq!(store.commit(), Err(KvError::NoActiveTransaction));
         assert_eq!(store.depth(), 0);
     }
-}
-
-mod no_active_transaction {
-    use super::*;
 
     #[test]
-    fn rejects_commit_without_transaction() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
-        assert_eq!(store.commit(), Err(KvError::NoActiveTransaction));
-    }
-
-    #[test]
-    fn rejects_rollback_without_transaction() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn rollback_without_transaction_fails() {
+        let (mut store, _) = new_store();
 
         assert_eq!(store.rollback(), Err(KvError::NoActiveTransaction));
+        assert_eq!(store.depth(), 0);
     }
 
     #[test]
-    fn rejects_commit_after_all_transactions_close() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.begin();
+    fn commit_and_rollback_fail_after_all_transactions_close() {
+        let (mut store, _) = new_store();
+        store.set("k", "v").unwrap();
         store.begin();
         store.commit().unwrap();
-        store.rollback().unwrap();
 
         assert_eq!(store.commit(), Err(KvError::NoActiveTransaction));
         assert_eq!(store.rollback(), Err(KvError::NoActiveTransaction));
-    }
-
-    #[test]
-    fn leaves_store_unchanged_on_failed_commit_or_rollback() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v").unwrap();
-
-        assert!(store.commit().is_err());
-        assert!(store.rollback().is_err());
-
-        let entry = store.get("k").unwrap().unwrap();
-        assert_eq!(entry.value, b"v".to_vec());
-        assert_eq!(entry.version, 1);
-        assert_eq!(store.len(), 1);
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"v"[..]));
     }
 }
 
@@ -101,32 +79,20 @@ mod single_level {
 
     #[test]
     fn reads_own_writes() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
+        let (mut store, _) = new_store();
         store.begin();
-        store.set("k", "v").unwrap();
 
-        let entry = store.get("k").unwrap().unwrap();
-        assert_eq!(entry.value, b"v".to_vec());
-        assert_eq!(entry.version, 1);
+        store.set("k", "tx").unwrap();
+
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"tx"[..]));
     }
 
     #[test]
-    fn reads_committed_entries_not_touched_by_transaction() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "stored").unwrap();
-
+    fn delete_shadows_committed_value() {
+        let (mut store, _) = new_store();
+        store.set("k", "base").unwrap();
         store.begin();
 
-        assert_eq!(store.get("k").unwrap().unwrap().value, b"stored".to_vec());
-    }
-
-    #[test]
-    fn hides_store_entry_after_delete() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v").unwrap();
-
-        store.begin();
         assert!(store.delete("k").unwrap());
 
         assert_eq!(store.get("k").unwrap(), None);
@@ -134,323 +100,82 @@ mod single_level {
     }
 
     #[test]
-    fn persists_changes_on_commit() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("old", "1").unwrap();
-
+    fn len_and_is_empty_reflect_transaction_view() {
+        let (mut store, _) = new_store();
+        store.set("a", "v").unwrap();
         store.begin();
-        store.set("new", "2").unwrap();
-        store.delete("old").unwrap();
-        store.commit().unwrap();
 
-        assert_eq!(store.depth(), 0);
-        assert_eq!(store.get("new").unwrap().unwrap().value, b"2".to_vec());
-        assert_eq!(store.get("old").unwrap(), None);
-    }
+        store.set("b", "v").unwrap();
+        store.set("a", "v2").unwrap();
+        assert_eq!(store.len(), 2);
+        assert!(!store.is_empty());
 
-    #[test]
-    fn discards_changes_on_rollback() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("kept", "1").unwrap();
+        store.delete("a").unwrap();
+        store.delete("b").unwrap();
+        assert_eq!(store.len(), 0);
+        assert!(store.is_empty());
 
-        store.begin();
-        store.set("kept", "changed").unwrap();
-        store.set("new", "2").unwrap();
         store.rollback().unwrap();
-
-        let entry = store.get("kept").unwrap().unwrap();
-        assert_eq!(store.depth(), 0);
-        assert_eq!(entry.value, b"1".to_vec());
-        assert_eq!(entry.version, 1);
-        assert_eq!(store.get("new").unwrap(), None);
-    }
-
-    #[test]
-    fn restores_deleted_entry_on_rollback() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v").unwrap();
-
-        store.begin();
-        store.delete("k").unwrap();
-        store.rollback().unwrap();
-
-        let entry = store.get("k").unwrap().unwrap();
-        assert_eq!(entry.value, b"v".to_vec());
-        assert_eq!(entry.version, 1);
-    }
-
-    #[test]
-    fn evaluates_conditional_writes_against_transaction_view() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v").unwrap();
-
-        store.begin();
-        store.delete("k").unwrap();
-
-        let absent = store.set_with("k", "again", WriteOptions::new().if_present());
-        let created = store
-            .set_with("k", "again", WriteOptions::new().if_absent())
-            .unwrap();
-
-        assert_eq!(
-            absent,
-            Err(KvError::KeyNotFound {
-                key: "k".to_string()
-            })
-        );
-        assert_eq!(created.version, 1);
-    }
-}
-
-mod nested {
-    use super::*;
-
-    #[test]
-    fn reads_own_writes_at_every_level() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
-        store.begin();
-        store.set("outer", "1").unwrap();
-        store.begin();
-        store.set("middle", "2").unwrap();
-        store.begin();
-        store.set("inner", "3").unwrap();
-
-        assert_eq!(store.get("outer").unwrap().unwrap().value, b"1".to_vec());
-        assert_eq!(store.get("middle").unwrap().unwrap().value, b"2".to_vec());
-        assert_eq!(store.get("inner").unwrap().unwrap().value, b"3".to_vec());
-    }
-
-    #[test]
-    fn shows_inner_overwrite_over_outer_value() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
-        store.begin();
-        store.set("k", "outer").unwrap();
-        store.begin();
-        store.set("k", "inner").unwrap();
-
-        assert_eq!(store.get("k").unwrap().unwrap().value, b"inner".to_vec());
-    }
-
-    #[test]
-    fn hides_outer_transaction_entry_after_inner_delete() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
-        store.begin();
-        store.set("k", "outer").unwrap();
-        store.begin();
-        assert!(store.delete("k").unwrap());
-
-        assert_eq!(store.get("k").unwrap(), None);
-    }
-
-    #[test]
-    fn hides_store_entry_after_deepest_delete() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "stored").unwrap();
-
-        store.begin();
-        store.begin();
-        store.begin();
-        assert!(store.delete("k").unwrap());
-
-        assert_eq!(store.get("k").unwrap(), None);
-    }
-
-    #[test]
-    fn restores_outer_entry_after_rolling_back_inner_delete() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
-        store.begin();
-        store.set("k", "outer").unwrap();
-        store.begin();
-        store.delete("k").unwrap();
-        store.rollback().unwrap();
-
-        assert_eq!(store.get("k").unwrap().unwrap().value, b"outer".to_vec());
-    }
-
-    #[test]
-    fn leaves_nothing_after_inner_commit_and_outer_rollback() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("stored", "orig").unwrap();
-
-        store.begin();
-        store.set("outer", "1").unwrap();
-        store.begin();
-        store.set("inner", "2").unwrap();
-        store.set("stored", "changed").unwrap();
-        store.commit().unwrap();
-        store.rollback().unwrap();
-
-        let entry = store.get("stored").unwrap().unwrap();
-        assert_eq!(store.depth(), 0);
-        assert_eq!(store.get("outer").unwrap(), None);
-        assert_eq!(store.get("inner").unwrap(), None);
-        assert_eq!(entry.value, b"orig".to_vec());
-        assert_eq!(entry.version, 1);
         assert_eq!(store.len(), 1);
+        assert!(!store.is_empty());
     }
 
     #[test]
-    fn leaves_nothing_after_two_inner_commits_and_outermost_rollback() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("stored", "orig").unwrap();
+    fn commit_makes_changes_permanent() {
+        let (mut store, _) = new_store();
+        store.set("kept", "base").unwrap();
+        store.set("removed", "base").unwrap();
+        store.begin();
+        store.set("kept", "tx").unwrap();
+        store.set("added", "tx").unwrap();
+        store.delete("removed").unwrap();
 
-        store.begin();
-        store.begin();
-        store.set("middle", "1").unwrap();
-        store.begin();
-        store.set("inner", "2").unwrap();
-        store.delete("stored").unwrap();
-        store.commit().unwrap();
-        store.commit().unwrap();
-        store.rollback().unwrap();
-
-        assert_eq!(store.depth(), 0);
-        assert_eq!(store.get("middle").unwrap(), None);
-        assert_eq!(store.get("inner").unwrap(), None);
-        assert_eq!(
-            store.get("stored").unwrap().unwrap().value,
-            b"orig".to_vec()
-        );
-    }
-
-    #[test]
-    fn keeps_only_outer_changes_after_inner_rollback_and_outer_commit() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("shared", "orig").unwrap();
-
-        store.begin();
-        store.set("outer", "1").unwrap();
-        store.set("shared", "outer").unwrap();
-        store.begin();
-        store.set("inner", "2").unwrap();
-        store.set("shared", "inner").unwrap();
-        store.delete("outer").unwrap();
-        store.rollback().unwrap();
-        store.commit().unwrap();
-
-        let shared = store.get("shared").unwrap().unwrap();
-        assert_eq!(store.depth(), 0);
-        assert_eq!(store.get("outer").unwrap().unwrap().value, b"1".to_vec());
-        assert_eq!(store.get("inner").unwrap(), None);
-        assert_eq!(shared.value, b"outer".to_vec());
-        assert_eq!(shared.version, 2);
-    }
-
-    #[test]
-    fn keeps_outer_and_middle_changes_after_innermost_rollback() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
-        store.begin();
-        store.set("outer", "1").unwrap();
-        store.begin();
-        store.set("middle", "2").unwrap();
-        store.begin();
-        store.set("inner", "3").unwrap();
-        store.rollback().unwrap();
-        store.commit().unwrap();
-        store.commit().unwrap();
-
-        assert_eq!(store.get("outer").unwrap().unwrap().value, b"1".to_vec());
-        assert_eq!(store.get("middle").unwrap().unwrap().value, b"2".to_vec());
-        assert_eq!(store.get("inner").unwrap(), None);
-    }
-
-    #[test]
-    fn persists_everything_after_full_commit() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("doomed", "x").unwrap();
-
-        store.begin();
-        store.set("outer", "1").unwrap();
-        store.begin();
-        store.set("middle", "2").unwrap();
-        store.begin();
-        store.set("inner", "3").unwrap();
-        store.delete("doomed").unwrap();
-        store.commit().unwrap();
-        store.commit().unwrap();
         store.commit().unwrap();
 
         assert_eq!(store.depth(), 0);
-        assert_eq!(store.get("outer").unwrap().unwrap().value, b"1".to_vec());
-        assert_eq!(store.get("middle").unwrap().unwrap().value, b"2".to_vec());
-        assert_eq!(store.get("inner").unwrap().unwrap().value, b"3".to_vec());
-        assert_eq!(store.get("doomed").unwrap(), None);
-        assert_eq!(store.commit(), Err(KvError::NoActiveTransaction));
+        assert_eq!(value_of(&store, "kept").as_deref(), Some(&b"tx"[..]));
+        assert_eq!(version_of(&store, "kept"), Some(2));
+        assert_eq!(value_of(&store, "added").as_deref(), Some(&b"tx"[..]));
+        assert_eq!(store.get("removed").unwrap(), None);
+        assert_eq!(store.len(), 2);
     }
 
     #[test]
-    fn survives_later_transaction_rollback_after_full_commit() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn rollback_restores_original_value_and_version() {
+        let (mut store, _) = new_store();
+        store.set("k", "v1").unwrap();
+        store.set("k", "v2").unwrap();
+        store.set("gone", "base").unwrap();
+        store.begin();
+        store.set("k", "tx").unwrap();
+        store.delete("gone").unwrap();
+        store.set("added", "tx").unwrap();
 
-        store.begin();
-        store.begin();
-        store.set("k", "committed").unwrap();
-        store.commit().unwrap();
-        store.commit().unwrap();
-
-        store.begin();
-        store.set("k", "temporary").unwrap();
         store.rollback().unwrap();
 
         let entry = store.get("k").unwrap().unwrap();
-        assert_eq!(entry.value, b"committed".to_vec());
-        assert_eq!(entry.version, 1);
-    }
-
-    #[test]
-    fn merges_inner_commit_into_parent_only() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
-        store.begin();
-        store.begin();
-        store.set("k", "inner").unwrap();
-        store.commit().unwrap();
-
-        assert_eq!(store.depth(), 1);
-        assert_eq!(store.get("k").unwrap().unwrap().value, b"inner".to_vec());
-
-        store.rollback().unwrap();
-
-        assert_eq!(store.get("k").unwrap(), None);
-    }
-
-    #[test]
-    fn merges_inner_delete_into_parent_only() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "stored").unwrap();
-
-        store.begin();
-        store.begin();
-        store.delete("k").unwrap();
-        store.commit().unwrap();
-
-        assert_eq!(store.depth(), 1);
-        assert_eq!(store.get("k").unwrap(), None);
-
-        store.rollback().unwrap();
-
-        assert_eq!(store.get("k").unwrap().unwrap().value, b"stored".to_vec());
-    }
-
-    #[test]
-    fn lets_parent_overwrite_committed_inner_write() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
-        store.begin();
-        store.begin();
-        store.set("k", "inner").unwrap();
-        store.commit().unwrap();
-        store.set("k", "outer").unwrap();
-        store.commit().unwrap();
-
-        let entry = store.get("k").unwrap().unwrap();
-        assert_eq!(entry.value, b"outer".to_vec());
+        assert_eq!(entry.value, b"v2");
         assert_eq!(entry.version, 2);
+        assert_eq!(value_of(&store, "gone").as_deref(), Some(&b"base"[..]));
+        assert_eq!(store.get("added").unwrap(), None);
+        assert_eq!(store.len(), 2);
+    }
+
+    #[test]
+    fn rollback_restores_original_ttl() {
+        let (mut store, clock) = new_store();
+        store
+            .set_with("k", "base", WriteOptions::default().ttl(100))
+            .unwrap();
+        store.begin();
+        store.set("k", "tx").unwrap();
+        store.rollback().unwrap();
+
+        assert_eq!(store.get("k").unwrap().unwrap().expires_at, Some(1_100));
+
+        clock.advance(100);
+
+        assert_eq!(store.get("k").unwrap(), None);
     }
 }
 
@@ -458,209 +183,441 @@ mod versions {
     use super::*;
 
     #[test]
-    fn increments_version_when_overwriting_store_key() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn overwriting_outer_value_increments_version() {
+        let (mut store, _) = new_store();
         store.set("k", "v1").unwrap();
-
-        store.begin();
-        let meta = store.set("k", "v2").unwrap();
-
-        assert_eq!(meta.version, 2);
-        assert_eq!(store.get("k").unwrap().unwrap().version, 2);
-    }
-
-    #[test]
-    fn increments_version_across_nested_overwrites() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "store").unwrap();
-
-        store.begin();
-        let outer = store.set("k", "outer").unwrap();
-        store.begin();
-        let middle = store.set("k", "middle").unwrap();
-        store.begin();
-        let inner = store.set("k", "inner").unwrap();
-
-        assert_eq!(outer.version, 2);
-        assert_eq!(middle.version, 3);
-        assert_eq!(inner.version, 4);
-    }
-
-    #[test]
-    fn keeps_incremented_version_after_commit() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v1").unwrap();
-
-        store.begin();
         store.set("k", "v2").unwrap();
         store.begin();
-        store.set("k", "v3").unwrap();
-        store.commit().unwrap();
-        store.commit().unwrap();
 
-        assert_eq!(store.get("k").unwrap().unwrap().version, 3);
-        assert_eq!(store.set("k", "v4").unwrap().version, 4);
+        let meta = store.set("k", "tx").unwrap();
+
+        assert_eq!(meta.version, 3);
+        assert_eq!(version_of(&store, "k"), Some(3));
     }
 
     #[test]
-    fn restores_version_after_rollback() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn repeated_overwrites_in_transaction_keep_incrementing() {
+        let (mut store, _) = new_store();
         store.set("k", "v1").unwrap();
-
         store.begin();
+
+        assert_eq!(store.set("k", "a").unwrap().version, 2);
+        assert_eq!(store.set("k", "b").unwrap().version, 3);
+    }
+
+    #[test]
+    fn delete_then_write_in_transaction_restarts_at_one() {
+        let (mut store, _) = new_store();
+        store.set("k", "v1").unwrap();
         store.set("k", "v2").unwrap();
-        store.set("k", "v3").unwrap();
+        store.begin();
+        store.delete("k").unwrap();
+
+        let meta = store.set("k", "fresh").unwrap();
+
+        assert_eq!(meta.version, 1);
+        assert_eq!(version_of(&store, "k"), Some(1));
+    }
+
+    #[test]
+    fn rollback_restores_version() {
+        let (mut store, _) = new_store();
+        store.set("k", "v1").unwrap();
+        store.set("k", "v2").unwrap();
+        store.begin();
+        store.set("k", "a").unwrap();
+        store.set("k", "b").unwrap();
+        assert_eq!(version_of(&store, "k"), Some(4));
+
         store.rollback().unwrap();
 
-        assert_eq!(store.get("k").unwrap().unwrap().version, 1);
-        assert_eq!(store.set("k", "v2").unwrap().version, 2);
+        assert_eq!(version_of(&store, "k"), Some(2));
+        assert_eq!(store.set("k", "after").unwrap().version, 3);
     }
 
     #[test]
-    fn resets_version_when_recreating_deleted_key() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn commit_keeps_transaction_version() {
+        let (mut store, _) = new_store();
         store.set("k", "v1").unwrap();
-        store.set("k", "v2").unwrap();
-
         store.begin();
-        store.delete("k").unwrap();
-        let meta = store.set("k", "fresh").unwrap();
-
-        assert_eq!(meta.version, 1);
-        assert_eq!(store.get("k").unwrap().unwrap().version, 1);
-    }
-
-    #[test]
-    fn resets_version_when_recreating_key_deleted_in_outer_transaction() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v1").unwrap();
-        store.set("k", "v2").unwrap();
-
+        store.set("k", "a").unwrap();
         store.begin();
-        store.delete("k").unwrap();
-        store.begin();
-        let meta = store.set("k", "fresh").unwrap();
+        store.set("k", "b").unwrap();
+
         store.commit().unwrap();
         store.commit().unwrap();
 
-        assert_eq!(meta.version, 1);
-        assert_eq!(store.get("k").unwrap().unwrap().version, 1);
+        assert_eq!(version_of(&store, "k"), Some(3));
     }
 
     #[test]
-    fn checks_expected_version_against_transaction_view() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn inner_rollback_restores_outer_transaction_version() {
+        let (mut store, _) = new_store();
         store.set("k", "v1").unwrap();
-
         store.begin();
-        store.set("k", "v2").unwrap();
+        store.set("k", "outer").unwrap();
+        store.begin();
+        store.set("k", "inner").unwrap();
+        assert_eq!(version_of(&store, "k"), Some(3));
 
-        let stale = store.set_with("k", "v3", WriteOptions::new().expect_version(1));
-        let fresh = store
-            .set_with("k", "v3", WriteOptions::new().expect_version(2))
+        store.rollback().unwrap();
+
+        assert_eq!(version_of(&store, "k"), Some(2));
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"outer"[..]));
+    }
+}
+
+mod nested {
+    use super::*;
+
+    #[test]
+    fn inner_sees_outer_uncommitted_writes() {
+        let (mut store, _) = new_store();
+        store.set("base", "b").unwrap();
+        store.begin();
+        store.set("outer", "o").unwrap();
+        store.begin();
+        store.set("middle", "m").unwrap();
+        store.begin();
+
+        assert_eq!(store.depth(), 3);
+        assert_eq!(value_of(&store, "base").as_deref(), Some(&b"b"[..]));
+        assert_eq!(value_of(&store, "outer").as_deref(), Some(&b"o"[..]));
+        assert_eq!(value_of(&store, "middle").as_deref(), Some(&b"m"[..]));
+        assert_eq!(store.len(), 3);
+    }
+
+    #[test]
+    fn inner_delete_shadows_outer_and_base() {
+        let (mut store, _) = new_store();
+        store.set("base", "b").unwrap();
+        store.begin();
+        store.set("outer", "o").unwrap();
+        store.begin();
+
+        assert!(store.delete("base").unwrap());
+        assert!(store.delete("outer").unwrap());
+
+        assert_eq!(store.get("base").unwrap(), None);
+        assert_eq!(store.get("outer").unwrap(), None);
+        assert!(store.is_empty());
+
+        store.rollback().unwrap();
+        assert_eq!(value_of(&store, "base").as_deref(), Some(&b"b"[..]));
+        assert_eq!(value_of(&store, "outer").as_deref(), Some(&b"o"[..]));
+    }
+
+    #[test]
+    fn deepest_delete_shadows_all_three_levels() {
+        let (mut store, _) = new_store();
+        store.set("k", "base").unwrap();
+        store.begin();
+        store.set("k", "outer").unwrap();
+        store.begin();
+        store.set("k", "middle").unwrap();
+        store.begin();
+
+        assert!(store.delete("k").unwrap());
+
+        assert_eq!(store.get("k").unwrap(), None);
+
+        store.rollback().unwrap();
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"middle"[..]));
+    }
+
+    #[test]
+    fn inner_commit_then_outer_rollback_discards_everything() {
+        let (mut store, _) = new_store();
+        store.set("k", "base").unwrap();
+        store.set("doomed", "base").unwrap();
+        store.begin();
+        store.set("outer", "o").unwrap();
+        store.begin();
+        store.set("k", "inner").unwrap();
+        store.set("inner", "i").unwrap();
+        store.delete("doomed").unwrap();
+
+        store.commit().unwrap();
+        store.rollback().unwrap();
+
+        assert_eq!(store.depth(), 0);
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"base"[..]));
+        assert_eq!(version_of(&store, "k"), Some(1));
+        assert_eq!(value_of(&store, "doomed").as_deref(), Some(&b"base"[..]));
+        assert_eq!(store.get("outer").unwrap(), None);
+        assert_eq!(store.get("inner").unwrap(), None);
+        assert_eq!(store.len(), 2);
+    }
+
+    #[test]
+    fn inner_rollback_then_outer_commit_keeps_only_outer_changes() {
+        let (mut store, _) = new_store();
+        store.set("k", "base").unwrap();
+        store.set("kept", "base").unwrap();
+        store.begin();
+        store.set("k", "outer").unwrap();
+        store.set("outer", "o").unwrap();
+        store.begin();
+        store.set("k", "inner").unwrap();
+        store.set("inner", "i").unwrap();
+        store.delete("kept").unwrap();
+
+        store.rollback().unwrap();
+        store.commit().unwrap();
+
+        assert_eq!(store.depth(), 0);
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"outer"[..]));
+        assert_eq!(version_of(&store, "k"), Some(2));
+        assert_eq!(value_of(&store, "outer").as_deref(), Some(&b"o"[..]));
+        assert_eq!(value_of(&store, "kept").as_deref(), Some(&b"base"[..]));
+        assert_eq!(store.get("inner").unwrap(), None);
+    }
+
+    #[test]
+    fn three_level_commit_makes_everything_permanent() {
+        let (mut store, _) = new_store();
+        store.set("k", "base").unwrap();
+        store.set("doomed", "base").unwrap();
+        store.begin();
+        store.set("one", "1").unwrap();
+        store.begin();
+        store.set("two", "2").unwrap();
+        store.set("k", "middle").unwrap();
+        store.begin();
+        store.set("three", "3").unwrap();
+        store.set("k", "inner").unwrap();
+        store.delete("doomed").unwrap();
+
+        store.commit().unwrap();
+        store.commit().unwrap();
+        store.commit().unwrap();
+
+        assert_eq!(store.depth(), 0);
+        assert_eq!(value_of(&store, "one").as_deref(), Some(&b"1"[..]));
+        assert_eq!(value_of(&store, "two").as_deref(), Some(&b"2"[..]));
+        assert_eq!(value_of(&store, "three").as_deref(), Some(&b"3"[..]));
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"inner"[..]));
+        assert_eq!(version_of(&store, "k"), Some(3));
+        assert_eq!(store.get("doomed").unwrap(), None);
+        assert_eq!(store.len(), 4);
+        assert_eq!(store.commit(), Err(KvError::NoActiveTransaction));
+    }
+
+    #[test]
+    fn inner_commit_merges_only_into_parent() {
+        let (mut store, _) = new_store();
+        store.set("k", "base").unwrap();
+        store.begin();
+        store.begin();
+        store.set("k", "inner").unwrap();
+        store.set("new", "n").unwrap();
+
+        store.commit().unwrap();
+
+        assert_eq!(store.depth(), 1);
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"inner"[..]));
+        assert_eq!(value_of(&store, "new").as_deref(), Some(&b"n"[..]));
+
+        store.rollback().unwrap();
+
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"base"[..]));
+        assert_eq!(store.get("new").unwrap(), None);
+    }
+
+    #[test]
+    fn three_level_middle_commit_stays_inside_outermost() {
+        let (mut store, _) = new_store();
+        store.begin();
+        store.set("outer", "o").unwrap();
+        store.begin();
+        store.set("middle", "m").unwrap();
+        store.begin();
+        store.set("inner", "i").unwrap();
+
+        store.commit().unwrap();
+        store.commit().unwrap();
+
+        assert_eq!(store.depth(), 1);
+        assert_eq!(store.len(), 3);
+
+        store.rollback().unwrap();
+
+        assert!(store.is_empty());
+    }
+
+    #[test]
+    fn parent_rollback_discards_committed_child() {
+        let (mut store, _) = new_store();
+        store.begin();
+        store.begin();
+        store.set("a", "a").unwrap();
+        store.begin();
+        store.set("b", "b").unwrap();
+
+        store.commit().unwrap();
+        store.rollback().unwrap();
+        store.commit().unwrap();
+
+        assert_eq!(store.depth(), 0);
+        assert!(store.is_empty());
+    }
+}
+
+mod conditional_ops {
+    use super::*;
+
+    #[test]
+    fn if_absent_sees_transaction_write() {
+        let (mut store, _) = new_store();
+        store.begin();
+        store.set("k", "tx").unwrap();
+
+        let result = store.set_with("k", "again", WriteOptions::default().if_absent());
+
+        assert_eq!(result, Err(KvError::KeyAlreadyExists { key: "k".into() }));
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"tx"[..]));
+    }
+
+    #[test]
+    fn if_absent_succeeds_after_transaction_delete() {
+        let (mut store, _) = new_store();
+        store.set("k", "base").unwrap();
+        store.begin();
+        store.delete("k").unwrap();
+
+        let meta = store
+            .set_with("k", "fresh", WriteOptions::default().if_absent())
             .unwrap();
 
+        assert_eq!(meta.version, 1);
+    }
+
+    #[test]
+    fn if_present_fails_after_transaction_delete() {
+        let (mut store, _) = new_store();
+        store.set("k", "base").unwrap();
+        store.begin();
+        store.delete("k").unwrap();
+
+        let result = store.set_with("k", "v", WriteOptions::default().if_present());
+
+        assert_eq!(result, Err(KvError::KeyNotFound { key: "k".into() }));
+        assert_eq!(store.get("k").unwrap(), None);
+    }
+
+    #[test]
+    fn if_present_sees_outer_transaction_write() {
+        let (mut store, _) = new_store();
+        store.begin();
+        store.set("k", "outer").unwrap();
+        store.begin();
+
+        let meta = store
+            .set_with("k", "inner", WriteOptions::default().if_present())
+            .unwrap();
+
+        assert_eq!(meta.version, 2);
+    }
+
+    #[test]
+    fn expected_version_uses_transaction_version() {
+        let (mut store, _) = new_store();
+        store.set("k", "v1").unwrap();
+        store.begin();
+        store.set("k", "v2").unwrap();
+
+        let stale = store.set_with("k", "x", WriteOptions::default().if_version(1));
         assert_eq!(
             stale,
             Err(KvError::VersionMismatch {
-                key: "k".to_string(),
+                key: "k".into(),
                 expected: 1,
                 actual: Some(2),
             })
         );
-        assert_eq!(fresh.version, 3);
-    }
-}
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"v2"[..]));
 
-mod counts {
-    use super::*;
-
-    #[test]
-    fn counts_uncommitted_writes() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("a", "1").unwrap();
-
-        store.begin();
-        store.set("b", "2").unwrap();
-        store.set("a", "overwrite").unwrap();
-
-        assert_eq!(store.len(), 2);
-        assert!(!store.is_empty());
-    }
-
-    #[test]
-    fn excludes_keys_deleted_in_transaction() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("a", "1").unwrap();
-        store.set("b", "2").unwrap();
-
-        store.begin();
-        store.delete("a").unwrap();
-
-        assert_eq!(store.len(), 1);
-    }
-
-    #[test]
-    fn reports_empty_when_transaction_deletes_everything() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("a", "1").unwrap();
-
-        store.begin();
-        store.begin();
-        store.delete("a").unwrap();
-
-        assert_eq!(store.len(), 0);
-        assert!(store.is_empty());
-    }
-
-    #[test]
-    fn reports_non_empty_when_transaction_writes_into_empty_store() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
-        store.begin();
-        store.set("a", "1").unwrap();
-
-        assert_eq!(store.len(), 1);
-        assert!(!store.is_empty());
-    }
-
-    #[test]
-    fn follows_view_through_nested_commit_and_rollback() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("a", "1").unwrap();
-
-        store.begin();
-        store.set("b", "2").unwrap();
-        store.begin();
-        store.set("c", "3").unwrap();
-        store.begin();
-        store.delete("a").unwrap();
-        assert_eq!(store.len(), 2);
-
-        store.rollback().unwrap();
-        assert_eq!(store.len(), 3);
-
-        store.commit().unwrap();
-        assert_eq!(store.len(), 3);
-
-        store.rollback().unwrap();
-        assert_eq!(store.len(), 1);
-        assert!(!store.is_empty());
-    }
-
-    #[test]
-    fn excludes_transactional_writes_that_expire() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
-        store.begin();
-        store
-            .set_with("k", "v", WriteOptions::new().ttl(10))
+        let meta = store
+            .set_with("k", "v3", WriteOptions::default().if_version(2))
             .unwrap();
-        assert_eq!(store.len(), 1);
+        assert_eq!(meta.version, 3);
+    }
 
-        store.clock().advance(10);
+    #[test]
+    fn expected_version_fails_on_key_deleted_in_transaction() {
+        let (mut store, _) = new_store();
+        store.set("k", "v1").unwrap();
+        store.begin();
+        store.delete("k").unwrap();
 
-        assert_eq!(store.len(), 0);
-        assert!(store.is_empty());
+        let result = store.set_with("k", "x", WriteOptions::default().if_version(1));
+
+        assert_eq!(
+            result,
+            Err(KvError::VersionMismatch {
+                key: "k".into(),
+                expected: 1,
+                actual: None,
+            })
+        );
+    }
+
+    #[test]
+    fn delete_if_version_uses_transaction_version() {
+        let (mut store, _) = new_store();
+        store.set("k", "v1").unwrap();
+        store.begin();
+        store.set("k", "v2").unwrap();
+
+        let stale = store.delete_if_version("k", 1);
+        assert_eq!(
+            stale,
+            Err(KvError::VersionMismatch {
+                key: "k".into(),
+                expected: 1,
+                actual: Some(2),
+            })
+        );
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"v2"[..]));
+
+        assert_eq!(store.delete_if_version("k", 2), Ok(true));
+        assert_eq!(store.get("k").unwrap(), None);
+
+        store.rollback().unwrap();
+        assert_eq!(version_of(&store, "k"), Some(1));
+    }
+
+    #[test]
+    fn delete_if_version_fails_on_key_deleted_in_outer_transaction() {
+        let (mut store, _) = new_store();
+        store.set("k", "v1").unwrap();
+        store.begin();
+        store.delete("k").unwrap();
+        store.begin();
+
+        let result = store.delete_if_version("k", 1);
+
+        assert_eq!(
+            result,
+            Err(KvError::VersionMismatch {
+                key: "k".into(),
+                expected: 1,
+                actual: None,
+            })
+        );
+    }
+
+    #[test]
+    fn failed_conditional_write_in_transaction_leaves_view_unchanged() {
+        let (mut store, _) = new_store();
+        store.set("k", "base").unwrap();
+        store.begin();
+        store.set("k", "tx").unwrap();
+
+        let result = store.set_with("k", "x", WriteOptions::default().if_absent().if_version(9));
+
+        assert_eq!(result, Err(KvError::KeyAlreadyExists { key: "k".into() }));
+        assert_eq!(value_of(&store, "k").as_deref(), Some(&b"tx"[..]));
+        assert_eq!(version_of(&store, "k"), Some(2));
     }
 }

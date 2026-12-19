@@ -1,173 +1,195 @@
 from __future__ import annotations
 
-from .ast import (
-    AndExpr,
+from filter_dsl.errors import FilterSyntaxError
+from filter_dsl.lexer import Token, TokenType, tokenize
+from filter_dsl.nodes import (
     ComparisonExpr,
-    ComparisonOp,
     Expr,
     InExpr,
+    LogicalExpr,
+    LogicalOp,
     NotExpr,
-    OrExpr,
+    ScalarOp,
     ScalarValue,
 )
-from .errors import FilterSyntaxError
-from .lexer import Token, TokenKind, tokenize
 
-_COMPARISON_OPS: dict[TokenKind, ComparisonOp] = {
-    TokenKind.EQ: ComparisonOp.EQ,
-    TokenKind.NE: ComparisonOp.NE,
-    TokenKind.LT: ComparisonOp.LT,
-    TokenKind.LE: ComparisonOp.LE,
-    TokenKind.GT: ComparisonOp.GT,
-    TokenKind.GE: ComparisonOp.GE,
-    TokenKind.CONTAINS: ComparisonOp.CONTAINS,
+_SCALAR_OPERATOR_MAP: dict[TokenType, ScalarOp] = {
+    TokenType.EQ: ScalarOp.EQ,
+    TokenType.NE: ScalarOp.NE,
+    TokenType.LT: ScalarOp.LT,
+    TokenType.LE: ScalarOp.LE,
+    TokenType.GT: ScalarOp.GT,
+    TokenType.GE: ScalarOp.GE,
+    TokenType.CONTAINS: ScalarOp.CONTAINS,
 }
 
-_SCALAR_KINDS: frozenset[TokenKind] = frozenset(
-    {
-        TokenKind.STRING,
-        TokenKind.INT,
-        TokenKind.FLOAT,
-        TokenKind.TRUE,
-        TokenKind.FALSE,
-        TokenKind.NULL,
-    }
+_SCALAR_LITERAL_KINDS = frozenset(
+    (
+        TokenType.STRING,
+        TokenType.INT,
+        TokenType.FLOAT,
+        TokenType.BOOL,
+        TokenType.NULL,
+    )
 )
 
 
 class _Parser:
-    __slots__ = ("_tokens", "_index")
-
     def __init__(self, tokens: list[Token]) -> None:
         self._tokens = tokens
         self._index = 0
 
     def parse(self) -> Expr:
-        if self._peek().kind is TokenKind.EOF:
-            raise FilterSyntaxError("Empty filter expression", self._peek().position)
+        if self._current().kind is TokenType.EOF:
+            raise FilterSyntaxError("Empty filter expression", self._current().position)
+
         expr = self._parse_or()
-        trailing = self._peek()
-        if trailing.kind is not TokenKind.EOF:
+
+        if self._current().kind is not TokenType.EOF:
+            token = self._current()
             raise FilterSyntaxError(
-                f"Unexpected token {trailing.value!r}",
-                trailing.position,
+                f"Unexpected token {token.value!r}",
+                token.position,
             )
+
         return expr
 
-    def _peek(self) -> Token:
+    def _current(self) -> Token:
         return self._tokens[self._index]
 
     def _advance(self) -> Token:
-        tok = self._tokens[self._index]
-        if tok.kind is not TokenKind.EOF:
+        token = self._tokens[self._index]
+        if token.kind is not TokenType.EOF:
             self._index += 1
-        return tok
+        return token
 
     def _parse_or(self) -> Expr:
-        left = self._parse_and()
-        while self._peek().kind is TokenKind.OR:
+        expr = self._parse_and()
+
+        while self._current().kind is TokenType.OR:
             self._advance()
             right = self._parse_and()
-            left = OrExpr(left, right)
-        return left
+            expr = LogicalExpr(LogicalOp.OR, expr, right)
+
+        return expr
 
     def _parse_and(self) -> Expr:
-        left = self._parse_not()
-        while self._peek().kind is TokenKind.AND:
+        expr = self._parse_not()
+
+        while self._current().kind is TokenType.AND:
             self._advance()
             right = self._parse_not()
-            left = AndExpr(left, right)
-        return left
+            expr = LogicalExpr(LogicalOp.AND, expr, right)
+
+        return expr
 
     def _parse_not(self) -> Expr:
-        if self._peek().kind is TokenKind.NOT:
+        if self._current().kind is TokenType.NOT:
             self._advance()
             return NotExpr(self._parse_not())
+
         return self._parse_primary()
 
     def _parse_primary(self) -> Expr:
-        tok = self._peek()
-        if tok.kind is TokenKind.LPAREN:
+        token = self._current()
+
+        if token.kind is TokenType.LPAREN:
             self._advance()
             expr = self._parse_or()
-            closing = self._peek()
-            if closing.kind is not TokenKind.RPAREN:
-                raise FilterSyntaxError("Expected ')'", closing.position)
+            if self._current().kind is not TokenType.RPAREN:
+                raise FilterSyntaxError("Expected ')'", self._current().position)
             self._advance()
             return expr
-        return self._parse_comparison()
 
-    def _parse_comparison(self) -> Expr:
+        if token.kind is TokenType.IDENT:
+            return self._parse_comparison()
+
+        raise FilterSyntaxError(
+            "Expected field identifier, 'NOT', or '('",
+            token.position,
+        )
+
+    def _parse_comparison(self) -> ComparisonExpr | InExpr:
         path = self._parse_field_path()
-        op_tok = self._peek()
+        op_token = self._current()
 
-        if op_tok.kind is TokenKind.IN:
+        if op_token.kind is TokenType.IN:
             self._advance()
             values = self._parse_list_literal()
             return InExpr(path, values)
 
-        cmp_op = _COMPARISON_OPS.get(op_tok.kind)
-        if cmp_op is not None:
+        scalar_op = _SCALAR_OPERATOR_MAP.get(op_token.kind)
+        if scalar_op is not None:
             self._advance()
             value = self._parse_scalar_literal()
-            return ComparisonExpr(path, cmp_op, value)
+            return ComparisonExpr(path, scalar_op, value)
 
         raise FilterSyntaxError(
             "Expected comparison operator",
-            op_tok.position,
+            op_token.position,
         )
 
     def _parse_field_path(self) -> tuple[str, ...]:
-        first = self._peek()
-        if first.kind is not TokenKind.IDENT or not isinstance(first.value, str):
-            raise FilterSyntaxError("Expected field identifier", first.position)
-        self._advance()
+        first = self._advance()
+        assert isinstance(first.value, str)
         segments: list[str] = [first.value]
 
-        while self._peek().kind is TokenKind.DOT:
+        while self._current().kind is TokenType.DOT:
             self._advance()
-            seg = self._peek()
-            if seg.kind is not TokenKind.IDENT or not isinstance(seg.value, str):
+            segment_token = self._current()
+            if segment_token.kind is not TokenType.IDENT:
                 raise FilterSyntaxError(
                     "Expected field identifier after '.'",
-                    seg.position,
+                    segment_token.position,
                 )
             self._advance()
-            segments.append(seg.value)
+            assert isinstance(segment_token.value, str)
+            segments.append(segment_token.value)
 
         return tuple(segments)
 
     def _parse_scalar_literal(self) -> ScalarValue:
-        tok = self._peek()
-        if tok.kind not in _SCALAR_KINDS:
-            raise FilterSyntaxError("Expected scalar literal", tok.position)
+        token = self._current()
+        if token.kind not in _SCALAR_LITERAL_KINDS:
+            raise FilterSyntaxError(
+                "Expected scalar literal",
+                token.position,
+            )
         self._advance()
-        return tok.value
+        return token.value
 
     def _parse_list_literal(self) -> tuple[ScalarValue, ...]:
-        opening = self._peek()
-        if opening.kind is not TokenKind.LBRACKET:
-            raise FilterSyntaxError("Expected '[' for 'in' list", opening.position)
+        open_token = self._current()
+        if open_token.kind is not TokenType.LBRACKET:
+            raise FilterSyntaxError(
+                "Expected '[' to start list literal",
+                open_token.position,
+            )
         self._advance()
 
-        items: list[ScalarValue] = []
-        if self._peek().kind is TokenKind.RBRACKET:
+        if self._current().kind is TokenType.RBRACKET:
             self._advance()
             return ()
 
-        items.append(self._parse_scalar_literal())
-        while self._peek().kind is TokenKind.COMMA:
-            self._advance()
-            items.append(self._parse_scalar_literal())
+        values: list[ScalarValue] = []
+        while True:
+            values.append(self._parse_scalar_literal())
 
-        closing = self._peek()
-        if closing.kind is not TokenKind.RBRACKET:
-            raise FilterSyntaxError("Expected ']' or ',' in list", closing.position)
-        self._advance()
-        return tuple(items)
+            next_token = self._current()
+            if next_token.kind is TokenType.COMMA:
+                self._advance()
+                continue
+
+            if next_token.kind is TokenType.RBRACKET:
+                self._advance()
+                return tuple(values)
+
+            raise FilterSyntaxError(
+                "Expected ',' or ']'",
+                next_token.position,
+            )
 
 
-def parse(source: str) -> Expr:
-    """Parse a filter DSL expression into an immutable AST."""
+def parse_expression(source: str) -> Expr:
     tokens = tokenize(source)
     return _Parser(tokens).parse()

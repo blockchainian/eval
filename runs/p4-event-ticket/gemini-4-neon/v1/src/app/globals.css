@@ -5,32 +5,12 @@
   --surface-card: #f8f8fa;
   --surface-elevated: #ffffff;
   --surface-control: #eeedf1;
-  --surface-control-hover: #e5e4e9;
   --text-primary: #131517;
   --text-secondary: #5c6168;
   --text-tertiary: #878c94;
   --border-subtle: rgba(19, 21, 23, 0.08);
-  --border-strong: rgba(19, 21, 23, 0.14);
   --accent-event: #d9132d;
   --accent-countdown: #c85d17;
-}
-
-@theme inline {
-  --color-canvas: var(--surface-canvas);
-  --color-card: var(--surface-card);
-  --color-elevated: var(--surface-elevated);
-  --color-control: var(--surface-control);
-  --color-control-hover: var(--surface-control-hover);
-  --color-ink-primary: var(--text-primary);
-  --color-ink-secondary: var(--text-secondary);
-  --color-ink-tertiary: var(--text-tertiary);
-  --color-countdown: var(--accent-countdown);
-  --font-sans: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-}
-
-html {
-  background-color: var(--surface-canvas);
-  color: var(--text-primary);
 }
 
 body {

@@ -2,10 +2,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TypeVar
 
-from .evaluator import Record, matches
-from .parser import Expression, Parser
+from .expressions import Expression, Record
+from .parser import Parser
 
-_R = TypeVar("_R", bound=Record)
+_Record = TypeVar("_Record", bound=Record)
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,15 +13,15 @@ class CompiledFilter:
     _expression: Expression
 
     def matches(self, record: Record) -> bool:
-        return matches(self._expression, record)
+        return self._expression.matches(record)
 
-    def filter(self, records: Iterable[_R]) -> list[_R]:
+    def filter(self, records: Iterable[_Record]) -> list[_Record]:
         return [record for record in records if self.matches(record)]
 
 
-def compile_filter(expression: str) -> CompiledFilter:
-    return CompiledFilter(Parser(expression).parse())
+def compile_filter(source: str) -> CompiledFilter:
+    return CompiledFilter(Parser(source).parse())
 
 
-def evaluate(expression: str, record: Record) -> bool:
-    return compile_filter(expression).matches(record)
+def evaluate(source: str, record: Record) -> bool:
+    return compile_filter(source).matches(record)

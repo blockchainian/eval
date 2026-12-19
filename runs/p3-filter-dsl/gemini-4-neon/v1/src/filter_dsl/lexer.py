@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 
@@ -39,7 +37,7 @@ class Token:
     position: int
 
 
-_WHITESPACE = frozenset((" ", "\t", "\n", "\r"))
+_WHITESPACE: frozenset[str] = frozenset((" ", "\t", "\n", "\r"))
 
 _SINGLE_CHAR_TOKENS: dict[str, TokenType] = {
     "(": TokenType.LPAREN,
@@ -50,18 +48,15 @@ _SINGLE_CHAR_TOKENS: dict[str, TokenType] = {
     ".": TokenType.DOT,
 }
 
-_KEYWORDS: dict[str, tuple[TokenType, str | None]] = {
-    "and": (TokenType.AND, None),
-    "or": (TokenType.OR, None),
-    "not": (TokenType.NOT, None),
-    "in": (TokenType.IN, None),
-    "contains": (TokenType.CONTAINS, None),
-    "true": (TokenType.BOOL, "true"),
-    "false": (TokenType.BOOL, "false"),
-    "null": (TokenType.NULL, "null"),
+_KEYWORDS: dict[str, TokenType] = {
+    "and": TokenType.AND,
+    "or": TokenType.OR,
+    "not": TokenType.NOT,
+    "in": TokenType.IN,
+    "contains": TokenType.CONTAINS,
 }
 
-_ESCAPE_MAP: dict[str, str] = {
+_ESCAPE_SEQUENCES: dict[str, str] = {
     "\\": "\\",
     '"': '"',
     "'": "'",
@@ -86,134 +81,149 @@ def _is_ident_part(ch: str) -> bool:
     return _is_ascii_letter(ch) or _is_ascii_digit(ch) or ch == "_"
 
 
+def _scan_identifier(source: str, start: int) -> tuple[Token, int]:
+    pos = start + 1
+    length = len(source)
+
+    while pos < length and _is_ident_part(source[pos]):
+        pos += 1
+
+    text = source[start:pos]
+    lowered = text.lower()
+
+    if lowered in ("true", "false"):
+        return Token(TokenType.BOOL, lowered, start), pos
+
+    if lowered == "null":
+        return Token(TokenType.NULL, "null", start), pos
+
+    keyword_type = _KEYWORDS.get(lowered)
+    if keyword_type is not None:
+        return Token(keyword_type, text, start), pos
+
+    return Token(TokenType.IDENT, text, start), pos
+
+
 def _scan_string(source: str, start: int) -> tuple[Token, int]:
     quote = source[start]
+    pos = start + 1
     length = len(source)
-    i = start + 1
     chars: list[str] = []
 
-    while i < length:
-        ch = source[i]
+    while pos < length:
+        ch = source[pos]
+
         if ch == quote:
-            return Token(TokenType.STRING, "".join(chars), start), i + 1
+            return Token(TokenType.STRING, "".join(chars), start), pos + 1
+
         if ch == "\\":
-            if i + 1 >= length:
+            escape_pos = pos
+            if pos + 1 >= length:
                 raise LexError("Unterminated string literal", start)
-            escaped = source[i + 1]
-            if escaped not in _ESCAPE_MAP:
-                raise LexError(f"Invalid escape sequence '\\{escaped}'", i)
-            chars.append(_ESCAPE_MAP[escaped])
-            i += 2
+
+            escaped = source[pos + 1]
+            replacement = _ESCAPE_SEQUENCES.get(escaped)
+            if replacement is None:
+                raise LexError(f"Invalid escape sequence '\\{escaped}'", escape_pos)
+
+            chars.append(replacement)
+            pos += 2
             continue
+
         chars.append(ch)
-        i += 1
+        pos += 1
 
     raise LexError("Unterminated string literal", start)
 
 
 def _scan_number(source: str, start: int) -> tuple[Token, int]:
+    pos = start
     length = len(source)
-    i = start
-    if source[i] == "-":
-        i += 1
-        if i >= length or not _is_ascii_digit(source[i]):
+
+    if source[pos] == "-":
+        if pos + 1 >= length or not _is_ascii_digit(source[pos + 1]):
             raise LexError("Unexpected character '-'", start)
+        pos += 1
 
-    while i < length and _is_ascii_digit(source[i]):
-        i += 1
+    while pos < length and _is_ascii_digit(source[pos]):
+        pos += 1
 
-    if i < length and source[i] == ".":
-        dot_pos = i
-        i += 1
-        if i >= length or not _is_ascii_digit(source[i]):
+    if pos < length and source[pos] == ".":
+        dot_pos = pos
+        pos += 1
+        if pos >= length or not _is_ascii_digit(source[pos]):
             raise LexError("Expected digit after decimal point", dot_pos)
-        while i < length and _is_ascii_digit(source[i]):
-            i += 1
 
-    return Token(TokenType.NUMBER, source[start:i], start), i
+        while pos < length and _is_ascii_digit(source[pos]):
+            pos += 1
+
+    return Token(TokenType.NUMBER, source[start:pos], start), pos
 
 
-def _scan_identifier(source: str, start: int) -> tuple[Token, int]:
-    length = len(source)
-    i = start + 1
-    while i < length and _is_ident_part(source[i]):
-        i += 1
+def _scan_operator(source: str, start: int) -> tuple[Token, int]:
+    ch = source[start]
+    has_next = start + 1 < len(source)
+    next_ch = source[start + 1] if has_next else ""
 
-    lexeme = source[start:i]
-    keyword = _KEYWORDS.get(lexeme.lower())
-    if keyword is not None:
-        token_type, normalized = keyword
-        value = normalized if normalized is not None else lexeme
-        return Token(token_type, value, start), i
-    return Token(TokenType.IDENT, lexeme, start), i
+    if ch == "=":
+        if next_ch == "=":
+            return Token(TokenType.EQ, "==", start), start + 2
+        raise LexError("Unexpected character '='", start)
+
+    if ch == "!":
+        if next_ch == "=":
+            return Token(TokenType.NEQ, "!=", start), start + 2
+        raise LexError("Unexpected character '!'", start)
+
+    if ch == "<":
+        if next_ch == "=":
+            return Token(TokenType.LTE, "<=", start), start + 2
+        return Token(TokenType.LT, "<", start), start + 1
+
+    if next_ch == "=":
+        return Token(TokenType.GTE, ">=", start), start + 2
+    return Token(TokenType.GT, ">", start), start + 1
 
 
 def tokenize(source: str) -> list[Token]:
     tokens: list[Token] = []
+    pos = 0
     length = len(source)
-    i = 0
 
-    while i < length:
-        ch = source[i]
+    while pos < length:
+        ch = source[pos]
 
         if ch in _WHITESPACE:
-            i += 1
+            pos += 1
             continue
 
         single_type = _SINGLE_CHAR_TOKENS.get(ch)
         if single_type is not None:
-            tokens.append(Token(single_type, ch, i))
-            i += 1
+            tokens.append(Token(single_type, ch, pos))
+            pos += 1
             continue
 
-        if ch == "=":
-            if i + 1 < length and source[i + 1] == "=":
-                tokens.append(Token(TokenType.EQ, "==", i))
-                i += 2
-                continue
-            raise LexError("Unexpected character '='", i)
-
-        if ch == "!":
-            if i + 1 < length and source[i + 1] == "=":
-                tokens.append(Token(TokenType.NEQ, "!=", i))
-                i += 2
-                continue
-            raise LexError("Unexpected character '!'", i)
-
-        if ch == "<":
-            if i + 1 < length and source[i + 1] == "=":
-                tokens.append(Token(TokenType.LTE, "<=", i))
-                i += 2
-                continue
-            tokens.append(Token(TokenType.LT, "<", i))
-            i += 1
-            continue
-
-        if ch == ">":
-            if i + 1 < length and source[i + 1] == "=":
-                tokens.append(Token(TokenType.GTE, ">=", i))
-                i += 2
-                continue
-            tokens.append(Token(TokenType.GT, ">", i))
-            i += 1
-            continue
-
-        if ch in ('"', "'"):
-            token, i = _scan_string(source, i)
+        if ch in ("=", "!", "<", ">"):
+            token, pos = _scan_operator(source, pos)
             tokens.append(token)
             continue
 
-        if ch == "-" or _is_ascii_digit(ch):
-            token, i = _scan_number(source, i)
+        if ch in ('"', "'"):
+            token, pos = _scan_string(source, pos)
+            tokens.append(token)
+            continue
+
+        if _is_ascii_digit(ch) or ch == "-":
+            token, pos = _scan_number(source, pos)
             tokens.append(token)
             continue
 
         if _is_ident_start(ch):
-            token, i = _scan_identifier(source, i)
+            token, pos = _scan_identifier(source, pos)
             tokens.append(token)
             continue
 
-        raise LexError(f"Unexpected character {ch!r}", i)
+        raise LexError(f"Unexpected character {ch!r}", pos)
 
     tokens.append(Token(TokenType.EOF, "", length))
     return tokens

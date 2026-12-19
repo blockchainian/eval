@@ -12,66 +12,51 @@ import {
   toggleCommunitySubscription,
   updateReminderPreference,
 } from '@/lib/api/client';
+import type { EventRegistration, ReminderChannel } from '@/types/event';
 
-const eventSlug = z.string().min(1).regex(/^[a-z0-9-]+$/);
-const reminderChannel = z.enum(['Email', 'SMS', 'None']);
-const message = z.string().trim().min(1, 'Enter a message.');
-const reason = z.string().trim().min(1, 'Enter a reason.');
-const email = z.string().trim().pipe(z.email('Enter a valid email address.'));
-
-async function mutate<T>(schema: z.ZodType<T>, input: unknown, write: (value: T) => Promise<unknown>) {
-  const parsed = schema.safeParse(input);
-
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? 'Check your input.' };
+async function save<T>(schema: z.ZodType<T>, input: unknown, mutate: (value: T) => Promise<unknown>) {
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    return { ok: false, error: result.error.issues[0]?.message ?? 'Invalid input.' } as const;
   }
 
   try {
-    await write(parsed.data);
+    await mutate(result.data);
   } catch (error) {
-    if (error instanceof ApiRequestError && error.status < 500) {
-      return { error: error.message };
-    }
-
-    return { error: 'Something went wrong. Please try again.' };
+    return {
+      ok: false,
+      error: error instanceof ApiRequestError && error.status < 500
+        ? error.message
+        : 'Something went wrong. Please try again.',
+    } as const;
   }
 
   revalidatePath('/');
-  return { error: null };
+  return { ok: true } as const;
 }
 
-export async function setSubscription(slug: string, subscribed: boolean) {
-  return mutate(z.tuple([eventSlug, z.boolean()]), [slug, subscribed], ([event, value]) =>
-    toggleCommunitySubscription(event, value),
-  );
+export async function setSubscription(subscribed: boolean) {
+  return save(z.boolean(), subscribed, (value) => toggleCommunitySubscription(undefined, value));
 }
 
-export async function setRegistration(slug: string, status: 'going' | 'cancelled') {
-  return mutate(z.tuple([eventSlug, z.enum(['going', 'cancelled'])]), [slug, status], ([event, value]) =>
-    value === 'going' ? restoreEventRegistration(event) : cancelEventRegistration(event),
-  );
+export async function setReminder(channel: ReminderChannel) {
+  return save(z.enum(['Email', 'SMS', 'None']), channel, updateReminderPreference);
 }
 
-export async function setReminder(slug: string, channel: string) {
-  return mutate(z.tuple([eventSlug, reminderChannel]), [slug, channel], ([event, value]) =>
-    updateReminderPreference(value, event),
-  );
+export async function setRegistration(status: EventRegistration['status']) {
+  return save(z.enum(['going', 'cancelled']), status, (value) => (
+    value === 'going' ? restoreEventRegistration() : cancelEventRegistration()
+  ));
 }
 
-export async function inviteFriend(slug: string, value: string) {
-  return mutate(z.tuple([eventSlug, email]), [slug, value], ([event, address]) =>
-    inviteFriendToEvent(address, event),
-  );
+export async function inviteFriend(email: string) {
+  return save(z.string().trim().pipe(z.email('Please provide a valid email address.')), email, inviteFriendToEvent);
 }
 
-export async function contactHost(slug: string, value: string) {
-  return mutate(z.tuple([eventSlug, message]), [slug, value], ([event, text]) =>
-    sendHostMessage(text, event),
-  );
+export async function contactHost(message: string) {
+  return save(z.string().trim().min(1, 'Message cannot be empty.'), message, sendHostMessage);
 }
 
-export async function submitReport(slug: string, value: string) {
-  return mutate(z.tuple([eventSlug, reason]), [slug, value], ([event, text]) =>
-    reportEvent(text, event),
-  );
+export async function submitReport(reason: string) {
+  return save(z.string().trim().min(1, 'Reason cannot be empty.'), reason, reportEvent);
 }

@@ -1,179 +1,160 @@
-use p2_kv_store::{KvStore, ManualClock, StoreError, WriteOptions};
+use p2_kv_store::*;
 
-#[test]
-fn reject_empty_keys_before_evaluating_preconditions() {
-    let mut store = KvStore::with_clock(ManualClock::new(100));
-    let options = WriteOptions {
-        if_present: true,
-        if_absent: true,
-        expected_version: Some(1),
-        ttl_ms: Some(10),
-    };
+fn mismatch(actual: Option<u64>) -> Error {
+    Error::VersionMismatch {
+        key: "item".into(),
+        expected: 42,
+        actual,
+    }
+}
 
-    assert_eq!(store.get(""), Err(StoreError::EmptyKey));
-    assert_eq!(store.put("", vec![]), Err(StoreError::EmptyKey));
-    assert_eq!(
-        store.put_with_options("", vec![1], options),
-        Err(StoreError::EmptyKey)
-    );
-    assert_eq!(store.delete(""), Err(StoreError::EmptyKey));
-    assert_eq!(store.delete_if_version("", 1), Err(StoreError::EmptyKey));
-    assert!(store.is_empty());
+mod validation {
+    use super::*;
+
+    #[test]
+    fn reject_empty_keys_before_checking_conditions() {
+        let mut store = Store::with_clock(ManualClock::new(10));
+        let options = WriteOptions {
+            only_if_absent: true,
+            only_if_present: true,
+            expected_version: Some(42),
+            ttl_ms: Some(0),
+        };
+
+        assert_eq!(store.get(""), Err(Error::EmptyKey));
+        assert_eq!(store.put("", b"value"), Err(Error::EmptyKey));
+        assert_eq!(
+            store.put_with_options("", b"value", options),
+            Err(Error::EmptyKey)
+        );
+        assert_eq!(store.delete(""), Err(Error::EmptyKey));
+        assert_eq!(store.delete_if_version("", 42), Err(Error::EmptyKey));
+    }
+
+    #[test]
+    fn describe_errors_with_relevant_details() {
+        let cases: [(Error, &[&str]); 6] = [
+            (Error::EmptyKey, &["key", "empty"]),
+            (Error::NoActiveTransaction, &["transaction"]),
+            (
+                Error::KeyAlreadyExists { key: "item".into() },
+                &["item", "exist"],
+            ),
+            (
+                Error::KeyNotFound { key: "item".into() },
+                &["item", "not found"],
+            ),
+            (mismatch(Some(17)), &["item", "version", "42", "17"]),
+            (mismatch(None), &["item", "version", "42"]),
+        ];
+
+        for (error, details) in cases {
+            let error: &dyn std::error::Error = &error;
+            let message = error.to_string().to_lowercase();
+            for detail in details {
+                assert!(message.contains(detail), "{message:?} lacks {detail:?}");
+            }
+        }
+    }
 }
 
 mod writes {
     use super::*;
 
     #[test]
-    fn enforce_each_existence_flag_without_a_version() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        let create = || WriteOptions {
-            if_absent: true,
-            ..Default::default()
-        };
-        let update = || WriteOptions {
-            if_present: true,
-            ..Default::default()
-        };
+    fn treat_missing_and_expired_keys_as_absent() {
+        for expired in [false, true] {
+            let mut store = Store::with_clock(ManualClock::new(10));
+            if expired {
+                let options = WriteOptions {
+                    ttl_ms: Some(5),
+                    ..Default::default()
+                };
+                store.put_with_options("item", b"old", options).unwrap();
+                store.clock().advance(5);
+            }
 
-        assert_eq!(
-            store.put_with_options("k", vec![0], update()),
-            Err(StoreError::KeyNotFound { key: "k".into() })
-        );
-        let first = store.put_with_options("k", vec![1], create()).unwrap();
-        assert_eq!(
-            store.put_with_options("k", vec![2], create()),
-            Err(StoreError::KeyAlreadyExists { key: "k".into() })
-        );
-        assert_eq!(store.get("k").unwrap(), Some(first));
+            let missing = || Error::KeyNotFound { key: "item".into() };
+            for (only_if_absent, only_if_present, expected_version, error) in [
+                (false, true, None, missing()),
+                (true, true, Some(42), missing()),
+                (false, false, Some(42), mismatch(None)),
+                (true, false, Some(42), mismatch(None)),
+            ] {
+                let options = WriteOptions {
+                    only_if_absent,
+                    only_if_present,
+                    expected_version,
+                    ttl_ms: Some(100),
+                };
+                assert_eq!(store.put_with_options("item", b"bad", options), Err(error));
+                assert_eq!(store.get("item").unwrap(), None);
+            }
 
-        let second = store.put_with_options("k", vec![3], update()).unwrap();
-        assert_eq!(second.version, 2);
-        assert_eq!(second.value, vec![3]);
+            let options = WriteOptions {
+                only_if_absent: true,
+                ttl_ms: Some(3),
+                ..Default::default()
+            };
+            let result = store.put_with_options("item", b"new", options).unwrap();
+            assert_eq!(result.version, 1);
+            assert_eq!(result.expires_at_ms, Some(if expired { 18 } else { 13 }));
+            assert_eq!(store.get("item").unwrap().unwrap().value, b"new");
+        }
     }
 
     #[test]
     fn check_existence_before_version_and_preserve_live_entry_on_failure() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        let original = store.put("k", vec![1]).unwrap();
-
-        for (if_absent, expected_error) in [
-            (true, StoreError::KeyAlreadyExists { key: "k".into() }),
-            (
-                false,
-                StoreError::VersionMismatch {
-                    key: "k".into(),
-                    expected: 2,
-                    actual: Some(1),
-                },
-            ),
-        ] {
-            let options = WriteOptions {
-                if_absent,
-                if_present: true,
-                expected_version: Some(2),
-                ttl_ms: Some(0),
-            };
-
-            assert_eq!(
-                store.put_with_options("k", vec![2], options),
-                Err(expected_error)
-            );
-            assert_eq!(store.get("k").unwrap().as_ref(), Some(&original));
-        }
-
+        let mut store = Store::with_clock(ManualClock::new(10));
         let options = WriteOptions {
-            if_present: true,
-            expected_version: Some(1),
             ttl_ms: Some(5),
             ..Default::default()
         };
-        let updated = store.put_with_options("k", vec![3], options).unwrap();
+        store
+            .put_with_options("item", b"original", options)
+            .unwrap();
+        let original = store.get("item").unwrap().cloned();
 
-        assert_eq!(updated.version, 2);
-        assert_eq!(updated.value, vec![3]);
-        assert_eq!(updated.expires_at_ms, Some(105));
-        assert_eq!(store.get("k").unwrap(), Some(updated));
-        store.clock().advance_ms(5);
-        assert_eq!(store.get("k").unwrap(), None);
-    }
-
-    #[test]
-    fn treat_missing_and_expired_keys_as_absent() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        let expiring = WriteOptions {
-            ttl_ms: Some(10),
-            ..Default::default()
-        };
-        store.put_with_options("old", vec![1], expiring).unwrap();
-        store.clock().advance_ms(10);
-
-        for key in ["new", "old"] {
-            for (if_present, expected_error) in [
-                (true, StoreError::KeyNotFound { key: key.into() }),
-                (
-                    false,
-                    StoreError::VersionMismatch {
-                        key: key.into(),
-                        expected: 1,
-                        actual: None,
-                    },
-                ),
-            ] {
-                let options = WriteOptions {
-                    if_absent: true,
-                    if_present,
-                    expected_version: Some(1),
-                    ..Default::default()
-                };
-
-                assert_eq!(
-                    store.put_with_options(key, vec![2], options),
-                    Err(expected_error)
-                );
-                assert_eq!(store.get(key).unwrap(), None);
-            }
-
+        let exists = || Error::KeyAlreadyExists { key: "item".into() };
+        for (only_if_absent, only_if_present, expected_version, error) in [
+            (true, false, None, exists()),
+            (true, true, Some(42), exists()),
+            (false, true, Some(42), mismatch(Some(1))),
+            (false, false, Some(42), mismatch(Some(1))),
+        ] {
             let options = WriteOptions {
-                if_absent: true,
-                ttl_ms: Some(20),
-                ..Default::default()
+                only_if_absent,
+                only_if_present,
+                expected_version,
+                ttl_ms: Some(0),
             };
-            let created = store.put_with_options(key, vec![3], options).unwrap();
-
-            assert_eq!(created.version, 1);
-            assert_eq!(created.expires_at_ms, Some(130));
-            assert_eq!(store.get(key).unwrap(), Some(created));
+            assert_eq!(store.put_with_options("item", b"bad", options), Err(error));
+            assert_eq!(store.get("item").unwrap(), original.as_ref());
         }
     }
 
     #[test]
-    fn check_versions_against_the_innermost_visible_state() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        let base = store.put("k", vec![0]).unwrap();
-        store.begin();
-        store.put("k", vec![1]).unwrap();
-        store.begin();
+    fn update_live_keys_with_individual_and_combined_conditions() {
+        let mut store = Store::with_clock(ManualClock::new(10));
+        store.put("item", b"first").unwrap();
 
-        let options = WriteOptions {
-            expected_version: Some(2),
-            ..Default::default()
-        };
-        let updated = store.put_with_options("k", vec![2], options).unwrap();
-        assert_eq!(updated.version, 3);
-        assert_eq!(store.delete_if_version("k", 3), Ok(true));
-
-        let options = WriteOptions {
-            if_absent: true,
-            ..Default::default()
-        };
-        let recreated = store.put_with_options("k", vec![3], options).unwrap();
-        assert_eq!(recreated.version, 1);
-
-        store.rollback().unwrap();
-        assert_eq!(store.get("k").unwrap().unwrap().version, 2);
-        store.rollback().unwrap();
-        assert_eq!(store.get("k").unwrap(), Some(base));
+        for (only_if_present, expected_version, version) in
+            [(true, None, 2), (false, Some(2), 3), (true, Some(3), 4)]
+        {
+            let options = WriteOptions {
+                only_if_present,
+                expected_version,
+                ttl_ms: Some(version),
+                ..Default::default()
+            };
+            let result = store.put_with_options("item", b"next", options).unwrap();
+            assert_eq!(result.version, version);
+            assert_eq!(result.expires_at_ms, Some(10 + version));
+            let entry = store.get("item").unwrap().unwrap();
+            assert_eq!(entry.value, b"next");
+            assert_eq!(entry.version, version);
+            assert_eq!(entry.expires_at_ms, result.expires_at_ms);
+        }
     }
 }
 
@@ -181,44 +162,36 @@ mod deletes {
     use super::*;
 
     #[test]
-    fn remove_only_the_requested_live_version() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
-        store.put("k", vec![1]).unwrap();
-        let entry = store.put("k", vec![2]).unwrap();
+    fn delete_only_the_matching_live_version() {
+        let mut store = Store::with_clock(ManualClock::new(10));
+        assert_eq!(store.delete_if_version("item", 42), Err(mismatch(None)));
+        store.put("item", b"first").unwrap();
+        store.put("item", b"second").unwrap();
 
-        assert_eq!(
-            store.delete_if_version("k", 1),
-            Err(StoreError::VersionMismatch {
-                key: "k".into(),
-                expected: 1,
-                actual: Some(2),
-            })
-        );
-        assert_eq!(store.get("k").unwrap(), Some(entry));
-        assert_eq!(store.delete_if_version("k", 2), Ok(true));
-        assert!(store.is_empty());
+        assert_eq!(store.delete_if_version("item", 42), Err(mismatch(Some(2))));
+        assert_eq!(store.get("item").unwrap().unwrap().value, b"second");
+        assert_eq!(store.delete_if_version("item", 2), Ok(true));
+        assert_eq!(store.get("item").unwrap(), None);
     }
 
     #[test]
-    fn report_no_live_version_for_absent_and_expired_keys() {
-        let mut store = KvStore::with_clock(ManualClock::new(100));
+    fn reject_the_former_version_at_expiry() {
+        let mut store = Store::with_clock(ManualClock::new(10));
         let options = WriteOptions {
-            ttl_ms: Some(1),
+            ttl_ms: Some(5),
             ..Default::default()
         };
-        store.put_with_options("old", vec![1], options).unwrap();
-        store.clock().advance_ms(1);
+        store.put_with_options("item", b"old", options).unwrap();
+        store.clock().advance(5);
 
-        for key in ["missing", "old"] {
-            assert_eq!(
-                store.delete_if_version(key, 1),
-                Err(StoreError::VersionMismatch {
-                    key: key.into(),
-                    expected: 1,
-                    actual: None,
-                })
-            );
-            assert_eq!(store.delete(key), Ok(false));
-        }
+        assert_eq!(
+            store.delete_if_version("item", 1),
+            Err(Error::VersionMismatch {
+                key: "item".into(),
+                expected: 1,
+                actual: None,
+            })
+        );
+        assert_eq!(store.delete("item"), Ok(false));
     }
 }

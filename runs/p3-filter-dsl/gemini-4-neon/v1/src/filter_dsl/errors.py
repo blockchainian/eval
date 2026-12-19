@@ -6,7 +6,7 @@ class FilterError(Exception):
 
 
 class LexError(FilterError):
-    """Raised when the lexer encounters invalid syntax."""
+    """Raised when the lexer encounters invalid input."""
 
     message: str
     position: int
@@ -18,7 +18,7 @@ class LexError(FilterError):
 
 
 class ParseError(FilterError):
-    """Raised when the parser encounters an invalid token sequence."""
+    """Raised when the parser encounters a syntax error."""
 
     message: str
     position: int
@@ -30,7 +30,7 @@ class ParseError(FilterError):
 
 
 class EvalError(FilterError):
-    """Raised when evaluation fails due to incompatible types."""
+    """Raised when evaluating a filter expression fails."""
 
     message: str
 

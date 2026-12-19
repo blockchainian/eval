@@ -1,19 +1,17 @@
-//! Errors reported by store operations.
-
+use std::error::Error;
 use std::fmt;
 
-/// An error returned by a store operation.
+/// Errors reported by [`crate::KvStore`] operations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KvError {
     /// The key was the empty string.
     EmptyKey,
     /// Commit or rollback was called with no active transaction.
     NoActiveTransaction,
-    /// The expected version did not match the live version.
+    /// The expected version did not match the live version, or no live entry exists.
     VersionMismatch {
         key: String,
         expected: u64,
-        /// The live version, or `None` if no live entry exists.
         actual: Option<u64>,
     },
     /// An only-if-absent write found a live entry.
@@ -33,7 +31,7 @@ impl fmt::Display for KvError {
                 actual: Some(actual),
             } => write!(
                 f,
-                "version mismatch for key {key:?}: expected {expected}, found {actual}"
+                "version mismatch for key '{key}': expected {expected}, actual {actual}"
             ),
             KvError::VersionMismatch {
                 key,
@@ -41,12 +39,12 @@ impl fmt::Display for KvError {
                 actual: None,
             } => write!(
                 f,
-                "version mismatch for key {key:?}: expected {expected}, but key is absent"
+                "version mismatch for key '{key}': expected {expected}, but key is absent"
             ),
-            KvError::KeyAlreadyExists { key } => write!(f, "key {key:?} already exists"),
-            KvError::KeyNotFound { key } => write!(f, "key {key:?} not found"),
+            KvError::KeyAlreadyExists { key } => write!(f, "key '{key}' already exists"),
+            KvError::KeyNotFound { key } => write!(f, "key '{key}' not found"),
         }
     }
 }
 
-impl std::error::Error for KvError {}
+impl Error for KvError {}

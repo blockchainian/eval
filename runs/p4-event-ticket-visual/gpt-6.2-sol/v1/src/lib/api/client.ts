@@ -69,6 +69,17 @@ export const fetchEventTicket = cache(
   },
 );
 
+export async function fetchEventCalendar(slug: string = DEFAULT_EVENT_SLUG): Promise<Response> {
+  const url = `${getMockApiBaseUrl()}/api/events/${encodeURIComponent(slug)}/calendar.ics`;
+  const response = await fetch(url, { cache: 'no-store' });
+
+  if (!response.ok) {
+    throw new ApiRequestError(response.status, 'Unable to fetch the event calendar.');
+  }
+
+  return response;
+}
+
 export async function toggleCommunitySubscription(
   slug: string = DEFAULT_EVENT_SLUG,
   subscribed?: boolean,
@@ -148,11 +159,4 @@ export async function reportEvent(
     method: 'POST',
     body: JSON.stringify({ reason }),
   });
-}
-
-export function fetchEventCalendar(slug: string = DEFAULT_EVENT_SLUG): Promise<Response> {
-  return fetch(
-    `${getMockApiBaseUrl()}/api/events/${encodeURIComponent(slug)}/calendar.ics`,
-    { cache: 'no-store' },
-  );
 }

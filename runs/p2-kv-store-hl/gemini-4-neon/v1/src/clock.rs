@@ -2,14 +2,24 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Abstraction over wall-clock time in milliseconds since the Unix epoch.
+/// Source of timestamps in Unix epoch milliseconds.
 pub trait Clock {
+    /// Returns the current timestamp in milliseconds.
     fn now_ms(&self) -> u64;
 }
 
-/// Clock backed by `std::time::SystemTime`.
+/// Real system clock backed by `SystemTime::now()`.
+///
+/// Timestamps before the Unix epoch are clamped to `0`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemClock;
+
+impl SystemClock {
+    /// Creates a new `SystemClock`.
+    pub fn new() -> Self {
+        Self
+    }
+}
 
 impl Clock for SystemClock {
     fn now_ms(&self) -> u64 {
@@ -20,40 +30,43 @@ impl Clock for SystemClock {
     }
 }
 
-/// Deterministic, thread-safe clock for testing and controlled time progression.
-#[derive(Debug, Clone)]
+/// Deterministic, manually controlled clock for testing.
+///
+/// Uses interior mutability so timestamps can be read, advanced, or set
+/// without requiring exclusive mutable access to the store.
+#[derive(Debug, Clone, Default)]
 pub struct ManualClock {
-    now: Arc<AtomicU64>,
-}
-
-impl Default for ManualClock {
-    fn default() -> Self {
-        Self::new(0)
-    }
+    now_ms: Arc<AtomicU64>,
 }
 
 impl ManualClock {
+    /// Creates a `ManualClock` initialized to `initial_ms`.
     pub fn new(initial_ms: u64) -> Self {
         Self {
-            now: Arc::new(AtomicU64::new(initial_ms)),
+            now_ms: Arc::new(AtomicU64::new(initial_ms)),
         }
     }
 
+    /// Returns the current timestamp in milliseconds.
     pub fn now_ms(&self) -> u64 {
-        self.now.load(Ordering::SeqCst)
+        self.now_ms.load(Ordering::SeqCst)
     }
 
-    pub fn set(&self, ms: u64) {
-        self.now.store(ms, Ordering::SeqCst);
+    /// Sets the current timestamp directly to `timestamp_ms`.
+    pub fn set_ms(&self, timestamp_ms: u64) {
+        self.now_ms.store(timestamp_ms, Ordering::SeqCst);
     }
 
-    pub fn advance(&self, delta_ms: u64) -> u64 {
+    /// Advances the clock by `delta_ms` using saturating addition and returns
+    /// the updated timestamp.
+    pub fn advance_ms(&self, delta_ms: u64) -> u64 {
         let prev = self
-            .now
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
-                Some(current.saturating_add(delta_ms))
+            .now_ms
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |cur| {
+                Some(cur.saturating_add(delta_ms))
             })
-            .expect("closure always returns Some");
+            .expect("saturating update always returns Some");
+
         prev.saturating_add(delta_ms)
     }
 }

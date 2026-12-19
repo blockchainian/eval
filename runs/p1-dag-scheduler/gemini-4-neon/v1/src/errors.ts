@@ -41,7 +41,7 @@ export class InvalidConfigError extends SchedulerError {
   readonly field: string;
 
   constructor(field: string, message: string) {
-    super(`Invalid configuration for "${field}": ${message}`);
+    super(message);
     this.name = 'InvalidConfigError';
     this.field = field;
   }

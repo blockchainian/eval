@@ -9,7 +9,7 @@ export class DuplicateTaskError extends SchedulerError {
   readonly taskId: string;
 
   constructor(taskId: string) {
-    super(`Task "${taskId}" is already registered`);
+    super(`Duplicate task '${taskId}'`);
     this.taskId = taskId;
   }
 }
@@ -19,7 +19,7 @@ export class UnknownDependencyError extends SchedulerError {
   readonly dependencyId: string;
 
   constructor(taskId: string, dependencyId: string) {
-    super(`Task "${taskId}" depends on unknown task "${dependencyId}"`);
+    super(`Task '${taskId}' depends on unknown task '${dependencyId}'`);
     this.taskId = taskId;
     this.dependencyId = dependencyId;
   }

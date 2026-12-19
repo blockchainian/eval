@@ -1,95 +1,66 @@
-import { runTask } from './attempts.ts';
-import { indexDependencies } from './dependencies.ts';
-import type { FailureMode, RunEvent, RunSummary, TaskDefinition, TaskResult } from './types.ts';
+import type { RunEvent, TaskDefinition, TaskResult } from './types.ts';
 
-export async function executeGraph(
-  tasks: ReadonlyMap<string, TaskDefinition>,
-  concurrency: number,
-  failureMode: FailureMode,
-  signals: AbortSignal[],
+export async function executeTask(
+  task: TaskDefinition,
+  signal: AbortSignal,
+  results: ReadonlyMap<string, TaskResult>,
   emit: (event: RunEvent) => void,
-): Promise<RunSummary> {
-  const controller = new AbortController();
-  const signal = AbortSignal.any([...signals, controller.signal]);
-  const { ready, dependents, releaseDependents } = indexDependencies(tasks.values());
-  const pending = new Set(tasks.keys());
-  const results = new Map<string, TaskResult>();
-  const order: string[] = [];
-  let active = 0;
-
-  function record(result: TaskResult) {
-    const { id, status, attempts } = result;
-    results.set(id, result);
-    if (status === 'succeeded' || status === 'failed') {
-      order.push(id);
-    }
-
-    emit({ type: 'task:complete', taskId: id, status, attempts });
+  settle: (result: TaskResult) => void,
+): Promise<void> {
+  const { id, retry } = task;
+  const inputs = new Map<string, unknown>();
+  for (const dep of task.deps ?? []) {
+    inputs.set(dep, results.get(dep)!.value);
   }
 
-  function skipDependents(id: string) {
-    const queue = [id];
-    for (const parent of queue) {
-      for (const child of dependents.get(parent)!) {
-        if (pending.delete(child)) {
-          queue.push(child);
-          record({ id: child, status: 'skipped', attempts: 0 });
-        }
+  let attempts = 0;
+  while (!signal.aborted) {
+    attempts++;
+    emit({ type: 'task:start', taskId: id, attempt: attempts });
+
+    let value: unknown;
+    try {
+      value = await task.run({ taskId: id, attempt: attempts, signal, results: inputs });
+    } catch (error) {
+      if (signal.aborted) {
+        break;
       }
+      if (!retry || attempts > retry.maxRetries) {
+        settle({ id, status: 'failed', attempts, error });
+        return;
+      }
+
+      emit({ type: 'task:retry', taskId: id, attempt: attempts, error });
+      await waitForRetry(retry.delayMs ?? 0, signal);
+      continue;
     }
+
+    settle({ id, status: 'succeeded', attempts, value });
+    return;
   }
 
-  function cancelPending() {
-    for (const id of pending) {
-      pending.delete(id);
-      record({ id, status: 'cancelled', attempts: 0 });
-    }
-  }
+  settle({ id, status: 'cancelled', attempts });
+}
 
-  function settle(result: TaskResult) {
-    active--;
-    record(result);
+// Node clamps timer delays above the signed 32-bit limit to one millisecond.
+async function waitForRetry(delay: number, signal: AbortSignal): Promise<void> {
+  let remaining = Math.ceil(delay);
+  do {
     if (signal.aborted) {
       return;
     }
 
-    if (result.status === 'failed') {
-      if (failureMode === 'fail-fast') {
-        controller.abort();
-      } else {
-        skipDependents(result.id);
-      }
-      return;
-    }
-
-    releaseDependents(result.id);
-  }
-
-  signal.addEventListener('abort', cancelPending);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      function dispatch() {
-        while (!signal.aborted && active < concurrency && ready.size > 0) {
-          const id = ready.pop()!;
-          pending.delete(id);
-          active++;
-          runTask(tasks.get(id)!, results, signal, emit, settle).then(dispatch, reject);
-        }
-
-        if (results.size === tasks.size) {
-          resolve();
-        }
+    const duration = Math.min(remaining, 2_147_483_647);
+    await new Promise<void>(resolve => {
+      const timer = setTimeout(finish, duration);
+      function finish() {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', finish);
+        resolve();
       }
 
-      if (signal.aborted) {
-        cancelPending();
-      }
-      dispatch();
+      signal.addEventListener('abort', finish, { once: true });
     });
-  } finally {
-    signal.removeEventListener('abort', cancelPending);
-  }
-
-  const succeeded = [...results.values()].every(result => result.status === 'succeeded');
-  return { succeeded, results, order };
+    remaining -= duration;
+  } while (remaining > 0);
 }

@@ -13,12 +13,12 @@ import {
 import { cancelRegistrationAction } from '@/features/event-detail/actions';
 
 interface CancelRegistrationDialogProps {
-  eventSlug: string;
+  slug: string;
   eventTitle: string;
 }
 
 export function CancelRegistrationDialog({
-  eventSlug,
+  slug,
   eventTitle,
 }: CancelRegistrationDialogProps) {
   const [open, setOpen] = useState(false);
@@ -29,7 +29,8 @@ export function CancelRegistrationDialog({
     setErrorMessage(null);
 
     startTransition(async () => {
-      const result = await cancelRegistrationAction(eventSlug);
+      const result = await cancelRegistrationAction({ slug });
+
       if (!result.ok) {
         setErrorMessage(result.error);
         return;
@@ -45,18 +46,18 @@ export function CancelRegistrationDialog({
         render={
           <button
             type="button"
-            className="inline font-medium text-[var(--text-primary)] underline decoration-black/30 underline-offset-3 transition-colors hover:decoration-black/70"
+            className="inline cursor-pointer underline decoration-neutral-400 underline-offset-2 transition-colors hover:text-[var(--text-primary)] hover:decoration-neutral-700 focus-visible:rounded focus-visible:ring-2 focus-visible:ring-neutral-900/20 focus-visible:outline-none"
           />
         }
       >
         canceling your registration
       </DialogTrigger>
 
-      <DialogContent className="w-[min(calc(100vw-2rem),24rem)] p-6">
+      <DialogContent className="w-[min(calc(100vw-2rem),24rem)] p-5">
         <DialogTitle>Cancel Registration?</DialogTitle>
-        <DialogDescription className="mt-1.5">
-          Your spot for {eventTitle} will be released and the hosts will be
-          notified. You can register again later if seats are available.
+        <DialogDescription className="mt-1">
+          Are you sure you want to cancel your spot for {eventTitle}? You can
+          register again later if spots remain available.
         </DialogDescription>
 
         {errorMessage ? (
@@ -65,26 +66,22 @@ export function CancelRegistrationDialog({
           </p>
         ) : null}
 
-        <div className="mt-5 flex items-center justify-end gap-2">
+        <div className="mt-5 flex justify-end gap-2">
           <DialogClose
             render={
-              <Button
-                type="button"
-                variant="secondary"
-                className="h-11 md:h-9"
-              />
+              <Button type="button" variant="secondary" className="min-h-11 md:min-h-0" />
             }
           >
-            Keep Registration
+            Keep Spot
           </DialogClose>
           <Button
             type="button"
             variant="destructive"
             disabled={isPending}
             onClick={handleConfirmCancel}
-            className="h-11 md:h-9"
+            className="min-h-11 md:min-h-0"
           >
-            {isPending ? 'Canceling...' : 'Cancel Registration'}
+            {isPending ? 'Canceling...' : 'Confirm Cancel'}
           </Button>
         </div>
       </DialogContent>

@@ -1,352 +1,361 @@
-//! TTL and expiration behaviour under a manually controlled clock.
+use p2_kv_store::{KvError, KvStore, ManualClock, WriteOptions};
 
-use p2_kv_store::{Clock, EntryMeta, ManualClock, Store, WriteOptions};
+const START_MS: u64 = 1_000;
+
+fn new_store() -> (KvStore<ManualClock>, ManualClock) {
+    let clock = ManualClock::new(START_MS);
+    let store = KvStore::with_clock(clock.clone());
+
+    (store, clock)
+}
+
+fn ttl(ttl_ms: u64) -> WriteOptions {
+    WriteOptions::default().ttl(ttl_ms)
+}
+
+fn value_of(store: &KvStore<ManualClock>, key: &str) -> Option<Vec<u8>> {
+    store.get(key).unwrap().map(|entry| entry.value)
+}
+
+fn keys_of(store: &KvStore<ManualClock>) -> Vec<String> {
+    store
+        .scan("", None)
+        .into_iter()
+        .map(|entry| entry.key)
+        .collect()
+}
 
 mod expiry_boundary {
     use super::*;
 
     #[test]
-    fn keeps_entry_visible_before_expiry() {
-        let mut store = Store::with_clock(ManualClock::new(1_000));
-        store
-            .set_with("k", "v", WriteOptions::new().ttl(100))
-            .unwrap();
+    fn entry_is_visible_before_expiry() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v", ttl(100)).unwrap();
 
-        store.clock().advance(99);
+        clock.advance(50);
 
-        let entry = store.get("k").unwrap().expect("entry must be live at 1099");
-        assert_eq!(entry.value, b"v");
-        assert_eq!(entry.expires_at, Some(1_100));
+        assert_eq!(value_of(&store, "k"), Some(b"v".to_vec()));
     }
 
     #[test]
-    fn hides_entry_at_exact_expiry_timestamp() {
-        let mut store = Store::with_clock(ManualClock::new(1_000));
-        store
-            .set_with("k", "v", WriteOptions::new().ttl(100))
-            .unwrap();
+    fn entry_is_visible_one_millisecond_before_expires_at() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v", ttl(100)).unwrap();
 
-        store.clock().set(1_100);
+        clock.advance(99);
+
+        assert_eq!(value_of(&store, "k"), Some(b"v".to_vec()));
+    }
+
+    #[test]
+    fn entry_is_invisible_exactly_at_expires_at() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v", ttl(100)).unwrap();
+
+        clock.advance(100);
 
         assert_eq!(store.get("k").unwrap(), None);
     }
 
     #[test]
-    fn hides_entry_after_expiry() {
-        let mut store = Store::with_clock(ManualClock::new(1_000));
-        store
-            .set_with("k", "v", WriteOptions::new().ttl(100))
-            .unwrap();
+    fn entry_stays_invisible_after_expires_at() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v", ttl(100)).unwrap();
 
-        store.clock().advance(5_000);
+        clock.advance(10_000);
 
         assert_eq!(store.get("k").unwrap(), None);
     }
 
     #[test]
-    fn expires_zero_ttl_immediately() {
-        let mut store = Store::with_clock(ManualClock::new(1_000));
+    fn zero_ttl_expires_immediately() {
+        let (mut store, _clock) = new_store();
 
-        let meta = store
-            .set_with("k", "v", WriteOptions::new().ttl(0))
-            .unwrap();
+        let meta = store.set_with("k", "v", ttl(0)).unwrap();
 
-        assert_eq!(meta.expires_at, Some(1_000));
+        assert_eq!(meta.expires_at, Some(START_MS));
         assert_eq!(store.get("k").unwrap(), None);
         assert_eq!(store.len(), 0);
-        assert!(store.is_empty());
     }
 
     #[test]
-    fn never_expires_entry_without_ttl() {
-        let mut store = Store::with_clock(ManualClock::new(1_000));
-        let meta = store.set("k", "v").unwrap();
+    fn entry_without_ttl_never_expires() {
+        let (mut store, clock) = new_store();
 
-        store.clock().set(u64::MAX);
+        let meta = store.set("k", "v").unwrap();
+        clock.set(u64::MAX);
 
         assert_eq!(meta.expires_at, None);
-        let entry = store
-            .get("k")
-            .unwrap()
-            .expect("entry without TTL must stay live");
-        assert_eq!(entry.expires_at, None);
-        assert_eq!(store.len(), 1);
+        assert_eq!(value_of(&store, "k"), Some(b"v".to_vec()));
     }
 
     #[test]
-    fn clears_expiration_when_overwritten_without_ttl() {
-        let mut store = Store::with_clock(ManualClock::new(1_000));
-        store
-            .set_with("k", "v1", WriteOptions::new().ttl(100))
-            .unwrap();
+    fn clock_set_moves_time_directly() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v", ttl(100)).unwrap();
+
+        clock.set(START_MS + 99);
+        assert_eq!(value_of(&store, "k"), Some(b"v".to_vec()));
+
+        clock.set(START_MS + 100);
+        assert_eq!(store.get("k").unwrap(), None);
+    }
+
+    #[test]
+    fn clock_set_backwards_revives_unpurged_entry() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v", ttl(100)).unwrap();
+
+        clock.set(START_MS + 100);
+        assert_eq!(store.get("k").unwrap(), None);
+
+        clock.set(START_MS + 50);
+        assert_eq!(value_of(&store, "k"), Some(b"v".to_vec()));
+    }
+}
+
+mod expires_at {
+    use super::*;
+
+    #[test]
+    fn is_now_plus_ttl() {
+        let (mut store, _clock) = new_store();
+
+        let meta = store.set_with("k", "v", ttl(250)).unwrap();
+
+        assert_eq!(meta.expires_at, Some(START_MS + 250));
+        assert_eq!(
+            store.get("k").unwrap().unwrap().expires_at,
+            Some(START_MS + 250)
+        );
+    }
+
+    #[test]
+    fn follows_the_clock_at_write_time() {
+        let (mut store, clock) = new_store();
+        clock.advance(500);
+
+        let meta = store.set_with("k", "v", ttl(10)).unwrap();
+
+        assert_eq!(meta.expires_at, Some(START_MS + 510));
+    }
+
+    #[test]
+    fn saturates_at_u64_max_when_now_is_large() {
+        let (mut store, clock) = new_store();
+        clock.set(u64::MAX - 10);
+
+        let meta = store.set_with("k", "v", ttl(100)).unwrap();
+
+        assert_eq!(meta.expires_at, Some(u64::MAX));
+        assert_eq!(value_of(&store, "k"), Some(b"v".to_vec()));
+    }
+
+    #[test]
+    fn saturated_entry_expires_at_u64_max() {
+        let (mut store, clock) = new_store();
+        clock.set(u64::MAX - 10);
+        store.set_with("k", "v", ttl(u64::MAX)).unwrap();
+
+        clock.set(u64::MAX - 1);
+        assert_eq!(value_of(&store, "k"), Some(b"v".to_vec()));
+
+        clock.advance(1);
+        assert_eq!(store.get("k").unwrap(), None);
+    }
+
+    #[test]
+    fn overwrite_without_ttl_clears_expiration() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v1", ttl(100)).unwrap();
 
         let meta = store.set("k", "v2").unwrap();
-        store.clock().advance(10_000);
+        clock.advance(1_000);
 
-        assert_eq!(
-            meta,
-            EntryMeta {
-                version: 2,
-                expires_at: None
-            }
-        );
-        let entry = store
-            .get("k")
-            .unwrap()
-            .expect("overwrite without TTL must not expire");
-        assert_eq!(entry.value, b"v2");
+        assert_eq!(meta.expires_at, None);
+        assert_eq!(value_of(&store, "k"), Some(b"v2".to_vec()));
+    }
+
+    #[test]
+    fn overwrite_with_ttl_replaces_expiration() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v1", ttl(100)).unwrap();
+        clock.advance(50);
+
+        let meta = store.set_with("k", "v2", ttl(100)).unwrap();
+
+        assert_eq!(meta.expires_at, Some(START_MS + 150));
+        assert_eq!(meta.version, 2);
     }
 }
 
-mod expiration_timestamp {
+mod expired_key_acts_as_absent {
     use super::*;
 
-    #[test]
-    fn sets_expires_at_to_now_plus_ttl() {
-        let mut store = Store::with_clock(ManualClock::new(5_000));
+    fn store_with_expired_key() -> (KvStore<ManualClock>, ManualClock) {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v", ttl(10)).unwrap();
+        clock.advance(10);
 
-        let meta = store
-            .set_with("k", "v", WriteOptions::new().ttl(250))
-            .unwrap();
-
-        assert_eq!(
-            meta,
-            EntryMeta {
-                version: 1,
-                expires_at: Some(5_250)
-            }
-        );
-        assert_eq!(store.get("k").unwrap().unwrap().expires_at, Some(5_250));
+        (store, clock)
     }
 
     #[test]
-    fn measures_ttl_from_write_time_not_store_creation() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.clock().advance(700);
+    fn get_returns_none() {
+        let (store, _clock) = store_with_expired_key();
 
-        let meta = store
-            .set_with("k", "v", WriteOptions::new().ttl(300))
-            .unwrap();
-
-        assert_eq!(meta.expires_at, Some(1_000));
+        assert_eq!(store.get("k"), Ok(None));
     }
 
     #[test]
-    fn saturates_expires_at_on_overflow() {
-        let mut store = Store::with_clock(ManualClock::new(u64::MAX - 10));
+    fn scan_skips_it() {
+        let (mut store, _clock) = store_with_expired_key();
+        store.set("a", "live").unwrap();
+        store.set("z", "live").unwrap();
 
-        let meta = store
-            .set_with("k", "v", WriteOptions::new().ttl(100))
-            .unwrap();
-
-        assert_eq!(meta.expires_at, Some(u64::MAX));
-        assert!(store.get("k").unwrap().is_some());
-
-        store.clock().set(u64::MAX - 1);
-
-        assert!(store.get("k").unwrap().is_some());
-
-        store.clock().set(u64::MAX);
-
-        assert_eq!(store.get("k").unwrap(), None);
+        assert_eq!(keys_of(&store), vec!["a".to_owned(), "z".to_owned()]);
+        assert!(store.scan("k", None).is_empty());
     }
 
     #[test]
-    fn saturates_expires_at_for_max_ttl() {
-        let mut store = Store::with_clock(ManualClock::new(1_000));
-
-        let meta = store
-            .set_with("k", "v", WriteOptions::new().ttl(u64::MAX))
-            .unwrap();
-
-        assert_eq!(meta.expires_at, Some(u64::MAX));
-        assert_eq!(store.clock().now_ms(), 1_000);
-        assert!(store.get("k").unwrap().is_some());
-    }
-}
-
-mod expired_key_visibility {
-    use super::*;
-
-    #[test]
-    fn returns_none_from_get() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("k", "v", WriteOptions::new().ttl(10))
-            .unwrap();
-
-        store.clock().advance(10);
-
-        assert_eq!(store.get("k").unwrap(), None);
-    }
-
-    #[test]
-    fn excludes_expired_entries_from_scan_prefix() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("user:a", "a", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.set("user:b", "b").unwrap();
-        store
-            .set_with("user:c", "c", WriteOptions::new().ttl(50))
-            .unwrap();
-
-        store.clock().advance(10);
+    fn scan_limit_counts_only_live_entries() {
+        let (mut store, _clock) = store_with_expired_key();
+        store.set("a", "live").unwrap();
+        store.set("z", "live").unwrap();
 
         let keys: Vec<String> = store
-            .scan_prefix("user:", None)
+            .scan("", Some(2))
             .into_iter()
             .map(|entry| entry.key)
             .collect();
-        assert_eq!(keys, vec!["user:b", "user:c"]);
 
-        let all_keys: Vec<String> = store
-            .scan_prefix("", None)
-            .into_iter()
-            .map(|entry| entry.key)
-            .collect();
-        assert_eq!(all_keys, vec!["user:b", "user:c"]);
+        assert_eq!(keys, vec!["a".to_owned(), "z".to_owned()]);
     }
 
     #[test]
-    fn applies_scan_limit_after_skipping_expired_entries() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("a", "1", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.set("b", "2").unwrap();
-        store.set("c", "3").unwrap();
-
-        store.clock().advance(10);
-
-        let keys: Vec<String> = store
-            .scan_prefix("", Some(1))
-            .into_iter()
-            .map(|entry| entry.key)
-            .collect();
-        assert_eq!(keys, vec!["b"]);
-    }
-
-    #[test]
-    fn excludes_expired_entries_from_len_and_is_empty() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("a", "1", WriteOptions::new().ttl(10))
-            .unwrap();
-        store
-            .set_with("b", "2", WriteOptions::new().ttl(20))
-            .unwrap();
-
-        assert_eq!(store.len(), 2);
-        assert!(!store.is_empty());
-
-        store.clock().set(10);
-
-        assert_eq!(store.len(), 1);
-        assert!(!store.is_empty());
-
-        store.clock().set(20);
+    fn len_and_is_empty_ignore_it() {
+        let (mut store, _clock) = store_with_expired_key();
 
         assert_eq!(store.len(), 0);
         assert!(store.is_empty());
-    }
 
-    #[test]
-    fn returns_false_when_deleting_expired_key() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("k", "v", WriteOptions::new().ttl(10))
-            .unwrap();
+        store.set("other", "v").unwrap();
 
-        store.clock().advance(10);
-
-        assert!(!store.delete("k").unwrap());
-        assert_eq!(store.get("k").unwrap(), None);
-        assert!(store.is_empty());
-    }
-
-    #[test]
-    fn hides_expired_entries_inside_transaction() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("k", "v", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.begin();
-        store
-            .set_with("t", "v", WriteOptions::new().ttl(20))
-            .unwrap();
-
-        store.clock().set(10);
-
-        assert_eq!(store.get("k").unwrap(), None);
-        assert!(store.get("t").unwrap().is_some());
         assert_eq!(store.len(), 1);
+        assert!(!store.is_empty());
+    }
 
-        store.clock().set(20);
+    #[test]
+    fn delete_returns_false() {
+        let (mut store, _clock) = store_with_expired_key();
 
-        assert_eq!(store.get("t").unwrap(), None);
-        assert!(store.scan_prefix("", None).is_empty());
-        assert!(store.is_empty());
+        assert_eq!(store.delete("k"), Ok(false));
+    }
+
+    #[test]
+    fn delete_if_version_reports_mismatch_without_actual() {
+        let (mut store, _clock) = store_with_expired_key();
+
+        let err = store.delete_if_version("k", 1).unwrap_err();
+
+        assert_eq!(
+            err,
+            KvError::VersionMismatch {
+                key: "k".to_owned(),
+                expected: 1,
+                actual: None,
+            }
+        );
+    }
+
+    #[test]
+    fn if_absent_write_succeeds() {
+        let (mut store, _clock) = store_with_expired_key();
+
+        let meta = store
+            .set_with("k", "new", WriteOptions::default().if_absent())
+            .unwrap();
+
+        assert_eq!(meta.version, 1);
+        assert_eq!(value_of(&store, "k"), Some(b"new".to_vec()));
+    }
+
+    #[test]
+    fn if_present_write_fails_with_key_not_found() {
+        let (mut store, _clock) = store_with_expired_key();
+
+        let err = store
+            .set_with("k", "new", WriteOptions::default().if_present())
+            .unwrap_err();
+
+        assert_eq!(
+            err,
+            KvError::KeyNotFound {
+                key: "k".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn if_version_write_fails_without_actual() {
+        let (mut store, _clock) = store_with_expired_key();
+
+        let err = store
+            .set_with("k", "new", WriteOptions::default().if_version(1))
+            .unwrap_err();
+
+        assert_eq!(
+            err,
+            KvError::VersionMismatch {
+                key: "k".to_owned(),
+                expected: 1,
+                actual: None,
+            }
+        );
     }
 }
 
-mod recreation_after_expiry {
+mod recreate_after_expiry {
     use super::*;
 
     #[test]
-    fn resets_version_to_one() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("k", "v1", WriteOptions::new().ttl(10))
-            .unwrap();
-        store
-            .set_with("k", "v2", WriteOptions::new().ttl(10))
-            .unwrap();
-        assert_eq!(store.get("k").unwrap().unwrap().version, 2);
+    fn version_resets_to_one() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v1", ttl(10)).unwrap();
+        store.set_with("k", "v2", ttl(10)).unwrap();
+        store.set_with("k", "v3", ttl(10)).unwrap();
+        clock.advance(10);
 
-        store.clock().advance(10);
-        let meta = store.set("k", "v3").unwrap();
-
-        assert_eq!(
-            meta,
-            EntryMeta {
-                version: 1,
-                expires_at: None
-            }
-        );
-        let entry = store.get("k").unwrap().unwrap();
-        assert_eq!(entry.value, b"v3");
-        assert_eq!(entry.version, 1);
-    }
-
-    #[test]
-    fn increments_version_while_still_live() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("k", "v1", WriteOptions::new().ttl(10))
-            .unwrap();
-
-        store.clock().advance(9);
-        let meta = store.set("k", "v2").unwrap();
-
-        assert_eq!(meta.version, 2);
-    }
-
-    #[test]
-    fn resets_version_to_one_inside_transaction() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "v1").unwrap();
-        store.set("k", "v2").unwrap();
-        store.begin();
-        store
-            .set_with("k", "v3", WriteOptions::new().ttl(10))
-            .unwrap();
-        assert_eq!(store.get("k").unwrap().unwrap().version, 3);
-
-        store.clock().advance(10);
-        let meta = store.set("k", "v4").unwrap();
+        let meta = store.set("k", "fresh").unwrap();
 
         assert_eq!(meta.version, 1);
+        assert_eq!(store.get("k").unwrap().unwrap().version, 1);
+    }
+
+    #[test]
+    fn version_resets_to_one_after_clock_set() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v1", ttl(10)).unwrap();
+        store.set("k", "v2").unwrap();
+        store.set_with("k", "v3", ttl(10)).unwrap();
+        clock.set(START_MS + 10);
+
+        let meta = store.set("k", "fresh").unwrap();
+
+        assert_eq!(meta.version, 1);
+    }
+
+    #[test]
+    fn recreated_entry_uses_new_ttl() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v1", ttl(10)).unwrap();
+        clock.advance(10);
+
+        let meta = store.set_with("k", "v2", ttl(10)).unwrap();
+
+        assert_eq!(meta.expires_at, Some(START_MS + 20));
+        assert_eq!(value_of(&store, "k"), Some(b"v2".to_vec()));
     }
 }
 
@@ -355,78 +364,64 @@ mod purge_outside_transaction {
 
     #[test]
     fn removes_expired_entries_and_returns_count() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("a", "1", WriteOptions::new().ttl(10))
-            .unwrap();
-        store
-            .set_with("b", "2", WriteOptions::new().ttl(20))
-            .unwrap();
-        store
-            .set_with("c", "3", WriteOptions::new().ttl(30))
-            .unwrap();
-        store.set("d", "4").unwrap();
+        let (mut store, clock) = new_store();
+        store.set_with("a", "v", ttl(10)).unwrap();
+        store.set_with("b", "v", ttl(20)).unwrap();
+        store.set_with("c", "v", ttl(30)).unwrap();
+        store.set("d", "v").unwrap();
+        clock.advance(20);
 
-        store.clock().set(20);
+        let removed = store.purge_expired();
 
-        assert_eq!(store.purge_expired(), 2);
-        assert_eq!(store.len(), 2);
+        assert_eq!(removed, 2);
+        assert_eq!(keys_of(&store), vec!["c".to_owned(), "d".to_owned()]);
+    }
 
-        store.clock().set(0);
+    #[test]
+    fn keeps_live_entries_intact() {
+        let (mut store, clock) = new_store();
+        store.set_with("a", "v", ttl(10)).unwrap();
+        store.set_with("b", "bv", ttl(100)).unwrap();
+        clock.advance(10);
 
-        let keys: Vec<String> = store
-            .scan_prefix("", None)
-            .into_iter()
-            .map(|entry| entry.key)
-            .collect();
-        assert_eq!(keys, vec!["c", "d"]);
+        store.purge_expired();
+
+        let entry = store.get("b").unwrap().unwrap();
+        assert_eq!(entry.value, b"bv".to_vec());
+        assert_eq!(entry.version, 1);
+        assert_eq!(entry.expires_at, Some(START_MS + 100));
     }
 
     #[test]
     fn returns_zero_when_nothing_expired() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("a", "1", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.set("b", "2").unwrap();
+        let (mut store, _clock) = new_store();
+        store.set_with("a", "v", ttl(10)).unwrap();
+        store.set("b", "v").unwrap();
 
         assert_eq!(store.purge_expired(), 0);
         assert_eq!(store.len(), 2);
     }
 
     #[test]
-    fn returns_zero_on_second_purge() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("a", "1", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.clock().advance(10);
+    fn purged_entry_stays_gone_when_clock_moves_back() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v", ttl(10)).unwrap();
+        clock.advance(10);
+        store.purge_expired();
+
+        clock.set(START_MS);
+
+        assert_eq!(store.get("k").unwrap(), None);
+    }
+
+    #[test]
+    fn second_purge_removes_nothing() {
+        let (mut store, clock) = new_store();
+        store.set_with("k", "v", ttl(10)).unwrap();
+        clock.advance(10);
 
         assert_eq!(store.purge_expired(), 1);
         assert_eq!(store.purge_expired(), 0);
-    }
-
-    #[test]
-    fn returns_zero_on_empty_store() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-
-        assert_eq!(store.purge_expired(), 0);
-    }
-
-    #[test]
-    fn keeps_live_entries_untouched() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("a", "1", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.set("b", "2").unwrap();
-        store.set("b", "3").unwrap();
-        let before = store.get("b").unwrap();
-
-        store.clock().advance(10);
-        store.purge_expired();
-
-        assert_eq!(store.get("b").unwrap(), before);
     }
 }
 
@@ -434,102 +429,74 @@ mod purge_inside_transaction {
     use super::*;
 
     #[test]
-    fn removes_only_innermost_expired_entries_and_returns_count() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("store", "s", WriteOptions::new().ttl(10))
-            .unwrap();
+    fn removes_only_innermost_expired_entries() {
+        let (mut store, clock) = new_store();
+        store.set_with("outer", "v", ttl(10)).unwrap();
         store.begin();
-        store
-            .set_with("outer", "o", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.begin();
-        store
-            .set_with("inner1", "i", WriteOptions::new().ttl(10))
-            .unwrap();
-        store
-            .set_with("inner2", "i", WriteOptions::new().ttl(10))
-            .unwrap();
-        store.set("inner3", "i").unwrap();
+        store.set_with("inner1", "v", ttl(10)).unwrap();
+        store.set_with("inner2", "v", ttl(10)).unwrap();
+        store.set("inner3", "v").unwrap();
+        clock.advance(10);
 
-        store.clock().set(10);
+        let removed = store.purge_expired();
 
-        assert_eq!(store.purge_expired(), 2);
-        assert_eq!(store.len(), 1);
-        assert_eq!(store.depth(), 2);
-
-        store.clock().set(0);
-
-        let keys: Vec<String> = store
-            .scan_prefix("", None)
-            .into_iter()
-            .map(|entry| entry.key)
-            .collect();
-        assert_eq!(keys, vec!["inner3", "outer", "store"]);
+        assert_eq!(removed, 2);
+        assert_eq!(keys_of(&store), vec!["inner3".to_owned()]);
     }
 
     #[test]
-    fn leaves_store_entries_in_place_after_rollback() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store
-            .set_with("k", "v", WriteOptions::new().ttl(10))
-            .unwrap();
+    fn leaves_outer_expired_entries_in_place() {
+        let (mut store, clock) = new_store();
+        store.set_with("outer", "v", ttl(10)).unwrap();
+        clock.advance(10);
         store.begin();
-
-        store.clock().set(10);
 
         assert_eq!(store.purge_expired(), 0);
 
         store.rollback().unwrap();
+
         assert_eq!(store.purge_expired(), 1);
     }
 
     #[test]
-    fn keeps_shadowed_store_entry_hidden_after_purge_and_commit() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "permanent").unwrap();
+    fn leaves_parent_transaction_expired_entries_in_place() {
+        let (mut store, clock) = new_store();
         store.begin();
-        store
-            .set_with("k", "short", WriteOptions::new().ttl(10))
-            .unwrap();
+        store.set_with("parent", "v", ttl(10)).unwrap();
+        store.begin();
+        store.set_with("child", "v", ttl(10)).unwrap();
+        clock.advance(10);
 
-        store.clock().advance(10);
-
-        assert_eq!(store.get("k").unwrap(), None);
         assert_eq!(store.purge_expired(), 1);
+
+        store.commit().unwrap();
+
+        assert_eq!(store.purge_expired(), 1);
+    }
+
+    #[test]
+    fn does_not_expose_shadowed_outer_value() {
+        let (mut store, clock) = new_store();
+        store.set("k", "v1").unwrap();
+        store.begin();
+        store.set_with("k", "v2", ttl(10)).unwrap();
+        clock.advance(10);
+
+        assert_eq!(store.purge_expired(), 1);
+
         assert_eq!(store.get("k").unwrap(), None);
-        assert!(store.scan_prefix("", None).is_empty());
+        assert!(store.scan("k", None).is_empty());
         assert_eq!(store.len(), 0);
-
-        store.commit().unwrap();
-
-        assert_eq!(store.get("k").unwrap(), None);
-        assert!(store.is_empty());
-
-        store.clock().set(0);
-
-        assert_eq!(store.get("k").unwrap(), None);
     }
 
     #[test]
-    fn keeps_shadowed_outer_transaction_entry_hidden_through_commits() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn shadowed_outer_value_stays_hidden_after_commit() {
+        let (mut store, clock) = new_store();
+        store.set("k", "v1").unwrap();
         store.begin();
-        store.set("k", "permanent").unwrap();
-        store.begin();
-        store
-            .set_with("k", "short", WriteOptions::new().ttl(10))
-            .unwrap();
-
-        store.clock().advance(10);
-
-        assert_eq!(store.purge_expired(), 1);
-        assert_eq!(store.get("k").unwrap(), None);
-
-        store.commit().unwrap();
-
-        assert_eq!(store.depth(), 1);
-        assert_eq!(store.get("k").unwrap(), None);
+        store.set_with("k", "v2", ttl(10)).unwrap();
+        clock.advance(10);
+        store.purge_expired();
 
         store.commit().unwrap();
 
@@ -539,58 +506,29 @@ mod purge_inside_transaction {
     }
 
     #[test]
-    fn restores_shadowed_entry_when_purging_transaction_rolls_back() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("k", "permanent").unwrap();
+    fn shadowed_outer_value_returns_after_rollback() {
+        let (mut store, clock) = new_store();
+        store.set("k", "v1").unwrap();
         store.begin();
-        store
-            .set_with("k", "short", WriteOptions::new().ttl(10))
-            .unwrap();
-
-        store.clock().advance(10);
+        store.set_with("k", "v2", ttl(10)).unwrap();
+        clock.advance(10);
         store.purge_expired();
+
         store.rollback().unwrap();
 
-        let entry = store
-            .get("k")
-            .unwrap()
-            .expect("store entry must reappear after rollback");
-        assert_eq!(entry.value, b"permanent");
-        assert_eq!(entry.version, 1);
+        assert_eq!(value_of(&store, "k"), Some(b"v1".to_vec()));
     }
 
     #[test]
-    fn drops_unshadowed_expired_write_so_commit_adds_nothing() {
-        let mut store = Store::with_clock(ManualClock::new(0));
+    fn expired_write_shadows_outer_value_before_purge() {
+        let (mut store, clock) = new_store();
+        store.set("k", "v1").unwrap();
         store.begin();
-        store
-            .set_with("k", "short", WriteOptions::new().ttl(10))
-            .unwrap();
+        store.set_with("k", "v2", ttl(10)).unwrap();
 
-        store.clock().advance(10);
-
-        assert_eq!(store.purge_expired(), 1);
-
-        store.commit().unwrap();
-        store.clock().set(0);
+        clock.advance(10);
 
         assert_eq!(store.get("k").unwrap(), None);
-        assert!(store.is_empty());
-    }
-
-    #[test]
-    fn ignores_delete_markers_in_count() {
-        let mut store = Store::with_clock(ManualClock::new(0));
-        store.set("a", "1").unwrap();
-        store.begin();
-        store.delete("a").unwrap();
-        store
-            .set_with("b", "2", WriteOptions::new().ttl(10))
-            .unwrap();
-
-        store.clock().advance(10);
-
-        assert_eq!(store.purge_expired(), 1);
-        assert_eq!(store.get("a").unwrap(), None);
+        assert_eq!(store.len(), 0);
     }
 }

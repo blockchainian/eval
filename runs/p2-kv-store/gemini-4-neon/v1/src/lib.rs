@@ -3,7 +3,7 @@ pub mod error;
 pub mod store;
 pub mod types;
 
-pub use clock::{Clock, ManualClock, SystemClock};
-pub use error::StoreError;
-pub use store::KvStore;
-pub use types::{Entry, EntryMeta, SetOptions};
+pub use crate::clock::{Clock, ManualClock, SystemClock};
+pub use crate::error::StoreError;
+pub use crate::store::KvStore;
+pub use crate::types::{Entry, EntryMeta, SetOptions};

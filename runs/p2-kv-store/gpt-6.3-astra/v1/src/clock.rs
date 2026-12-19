@@ -32,11 +32,11 @@ impl ManualClock {
     }
 
     pub fn advance(&self, delta_ms: u64) {
-        self.now_ms
+        let _ = self
+            .now_ms
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |now| {
                 Some(now.saturating_add(delta_ms))
-            })
-            .expect("clock update always supplies a timestamp");
+            });
     }
 
     pub fn set(&self, now_ms: u64) {

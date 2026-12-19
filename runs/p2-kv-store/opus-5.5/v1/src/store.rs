@@ -1,31 +1,25 @@
-//! The key-value store: a base map plus a stack of transaction layers.
-
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ops::Bound;
 
 use crate::clock::Clock;
 use crate::error::StoreError;
 use crate::types::{Entry, EntryMeta, SetOptions};
 
+/// A stored value together with its metadata.
 #[derive(Debug, Clone)]
-struct Stored {
+struct Record {
     value: Vec<u8>,
     meta: EntryMeta,
 }
 
-impl Stored {
-    fn is_live(&self, now_ms: u64) -> bool {
-        self.meta.expires_at_ms.is_none_or(|ts| now_ms < ts)
-    }
-}
+/// Uncommitted writes of one transaction; `None` is a tombstone for a delete.
+type Layer = BTreeMap<String, Option<Record>>;
 
-/// Uncommitted changes of one transaction; `None` is a tombstone.
-type Layer = BTreeMap<String, Option<Stored>>;
-
-/// In-memory key-value store with TTLs, per-key versions and nested transactions.
+/// In-memory key-value store whose reads resolve each key from the innermost
+/// transaction layer outward to the committed base map.
 pub struct KvStore<C: Clock> {
     clock: C,
-    base: BTreeMap<String, Stored>,
+    base: BTreeMap<String, Record>,
     layers: Vec<Layer>,
 }
 
@@ -44,8 +38,9 @@ impl<C: Clock> KvStore<C> {
 
     pub fn get(&self, key: &str) -> Result<Option<Entry>, StoreError> {
         validate_key(key)?;
-        let now = self.clock.now_ms();
-        Ok(self.resolve_live(key, now).map(|s| to_entry(key, s)))
+
+        let entry = self.find_live(key).map(|record| to_entry(key, record));
+        Ok(entry)
     }
 
     pub fn set(
@@ -56,45 +51,30 @@ impl<C: Clock> KvStore<C> {
     ) -> Result<EntryMeta, StoreError> {
         let key = key.into();
         validate_key(&key)?;
-        let now = self.clock.now_ms();
-        let current = self.resolve_live(&key, now).map(|s| s.meta.version);
 
-        if options.only_if_absent && current.is_some() {
-            return Err(StoreError::KeyAlreadyExists { key });
-        }
-        if options.only_if_present && current.is_none() {
-            return Err(StoreError::KeyNotFound { key });
-        }
-        if let Some(expected) = options.expected_version {
-            if current != Some(expected) {
-                return Err(StoreError::VersionMismatch {
-                    key,
-                    expected,
-                    actual: current,
-                });
-            }
-        }
+        let current_version = self.find_live(&key).map(|record| record.meta.version);
+        check_set_conditions(&key, current_version, &options)?;
 
+        let now_ms = self.clock.now_ms();
         let meta = EntryMeta {
-            version: current.map_or(1, |v| v + 1),
-            expires_at_ms: options.ttl_ms.map(|ttl| now.saturating_add(ttl)),
+            version: current_version.map_or(1, |version| version + 1),
+            expires_at_ms: options.ttl_ms.map(|ttl| now_ms.saturating_add(ttl)),
         };
-        self.write(
-            key,
-            Some(Stored {
-                value,
-                meta: meta.clone(),
-            }),
-        );
+        let record = Record {
+            value,
+            meta: meta.clone(),
+        };
+        self.write(key, Some(record));
         Ok(meta)
     }
 
     pub fn delete(&mut self, key: &str) -> Result<bool, StoreError> {
         validate_key(key)?;
-        let now = self.clock.now_ms();
-        if self.resolve_live(key, now).is_none() {
+
+        if self.find_live(key).is_none() {
             return Ok(false);
         }
+
         self.write(key.to_string(), None);
         Ok(true)
     }
@@ -105,8 +85,8 @@ impl<C: Clock> KvStore<C> {
         expected_version: u64,
     ) -> Result<bool, StoreError> {
         validate_key(key)?;
-        let now = self.clock.now_ms();
-        let actual = self.resolve_live(key, now).map(|s| s.meta.version);
+
+        let actual = self.find_live(key).map(|record| record.meta.version);
         if actual != Some(expected_version) {
             return Err(StoreError::VersionMismatch {
                 key: key.to_string(),
@@ -114,70 +94,74 @@ impl<C: Clock> KvStore<C> {
                 actual,
             });
         }
+
         self.write(key.to_string(), None);
         Ok(true)
     }
 
-    /// Live entries whose key starts with `prefix`, in key order.
     pub fn scan_prefix(&self, prefix: &str, limit: Option<usize>) -> Vec<Entry> {
-        let now = self.clock.now_ms();
-        self.live_entries(prefix, now)
+        self.view_live(prefix)
+            .into_iter()
             .take(limit.unwrap_or(usize::MAX))
-            .map(|(key, s)| to_entry(key, s))
+            .map(|(key, record)| to_entry(key, record))
             .collect()
     }
 
     pub fn len(&self) -> usize {
-        self.live_entries("", self.clock.now_ms()).count()
+        self.view_live("").len()
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Drops expired entries from the innermost layer (or the base store when no
-    /// transaction is active) and returns how many were dropped.
+    /// Drops expired records from the innermost layer, or from the base map
+    /// when no transaction is active, and returns how many were dropped.
     pub fn purge_expired(&mut self) -> usize {
-        let now = self.clock.now_ms();
-        match self.layers.last_mut() {
-            None => {
-                let before = self.base.len();
-                self.base.retain(|_, s| s.is_live(now));
-                before - self.base.len()
-            }
-            Some(layer) => {
-                // A tombstone keeps an expired write from re-exposing an older
-                // value in an outer layer, so the visible state is unchanged.
-                let mut purged = 0;
-                for slot in layer.values_mut() {
-                    if slot.as_ref().is_some_and(|s| !s.is_live(now)) {
-                        *slot = None;
-                        purged += 1;
-                    }
-                }
-                purged
+        let now_ms = self.clock.now_ms();
+
+        let Some(layer) = self.layers.last_mut() else {
+            let before = self.base.len();
+            self.base.retain(|_, record| !record.meta.is_expired(now_ms));
+            return before - self.base.len();
+        };
+
+        // An expired write becomes a tombstone rather than being removed, so
+        // that an older value in an outer layer does not become visible again.
+        let mut purged = 0;
+        for slot in layer.values_mut() {
+            if slot
+                .as_ref()
+                .is_some_and(|record| record.meta.is_expired(now_ms))
+            {
+                *slot = None;
+                purged += 1;
             }
         }
+        purged
     }
 
     pub fn begin(&mut self) {
         self.layers.push(Layer::new());
     }
 
+    /// Merges the innermost transaction into its parent layer, or into the
+    /// base map when it is the outermost transaction.
     pub fn commit(&mut self) -> Result<(), StoreError> {
         let layer = self.layers.pop().ok_or(StoreError::NoActiveTransaction)?;
-        match self.layers.last_mut() {
-            Some(parent) => parent.extend(layer),
-            None => {
-                for (key, slot) in layer {
-                    match slot {
-                        Some(stored) => {
-                            self.base.insert(key, stored);
-                        }
-                        None => {
-                            self.base.remove(&key);
-                        }
-                    }
+
+        if let Some(parent) = self.layers.last_mut() {
+            parent.extend(layer);
+            return Ok(());
+        }
+
+        for (key, slot) in layer {
+            match slot {
+                Some(record) => {
+                    self.base.insert(key, record);
+                }
+                None => {
+                    self.base.remove(&key);
                 }
             }
         }
@@ -195,69 +179,107 @@ impl<C: Clock> KvStore<C> {
         self.layers.len()
     }
 
-    /// Records a write or tombstone in the innermost layer, or applies it to the base.
-    fn write(&mut self, key: String, slot: Option<Stored>) {
-        match (self.layers.last_mut(), slot) {
-            (Some(layer), slot) => {
-                layer.insert(key, slot);
-            }
-            (None, Some(stored)) => {
-                self.base.insert(key, stored);
-            }
-            (None, None) => {
-                self.base.remove(&key);
-            }
-        }
-    }
-
-    /// The innermost record of `key`, if it is a live entry.
-    fn resolve_live(&self, key: &str, now: u64) -> Option<&Stored> {
-        let slot = self
+    /// Resolves `key` from the innermost layer outward and returns the record
+    /// only if it exists and has not expired.
+    fn find_live(&self, key: &str) -> Option<&Record> {
+        let record = self
             .layers
             .iter()
             .rev()
             .find_map(|layer| layer.get(key))
-            .map(Option::as_ref)
-            .unwrap_or_else(|| self.base.get(key));
-        slot.filter(|s| s.is_live(now))
+            .map_or_else(|| self.base.get(key), Option::as_ref)?;
+
+        let now_ms = self.clock.now_ms();
+        (!record.meta.is_expired(now_ms)).then_some(record)
     }
 
-    /// Visible live entries with keys starting with `prefix`, in key order.
-    fn live_entries<'a>(
-        &'a self,
-        prefix: &'a str,
-        now: u64,
-    ) -> impl Iterator<Item = (&'a str, &'a Stored)> + 'a {
-        let mut keys: BTreeSet<&'a str> = with_prefix(&self.base, prefix).collect();
+    /// Returns the live records whose key starts with `prefix`, in key order,
+    /// with inner layers shadowing outer ones.
+    fn view_live(&self, prefix: &str) -> BTreeMap<&str, &Record> {
+        let mut view: BTreeMap<&str, Option<&Record>> = self
+            .base
+            .range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
+            .take_while(|(key, _)| key.starts_with(prefix))
+            .map(|(key, record)| (key.as_str(), Some(record)))
+            .collect();
+
         for layer in &self.layers {
-            keys.extend(with_prefix(layer, prefix));
+            let matching = layer
+                .range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
+                .take_while(|(key, _)| key.starts_with(prefix));
+            for (key, slot) in matching {
+                view.insert(key.as_str(), slot.as_ref());
+            }
         }
-        keys.into_iter()
-            .filter_map(move |key| self.resolve_live(key, now).map(|s| (key, s)))
-    }
-}
 
-fn with_prefix<'a, V>(
-    map: &'a BTreeMap<String, V>,
-    prefix: &'a str,
-) -> impl Iterator<Item = &'a str> {
-    map.range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
-        .map(|(key, _)| key.as_str())
-        .take_while(move |key| key.starts_with(prefix))
+        let now_ms = self.clock.now_ms();
+        view.into_iter()
+            .filter_map(|(key, slot)| slot.map(|record| (key, record)))
+            .filter(|(_, record)| !record.meta.is_expired(now_ms))
+            .collect()
+    }
+
+    /// Records a write or tombstone in the innermost layer, or applies it to
+    /// the base map when no transaction is active.
+    fn write(&mut self, key: String, slot: Option<Record>) {
+        if let Some(layer) = self.layers.last_mut() {
+            layer.insert(key, slot);
+            return;
+        }
+
+        match slot {
+            Some(record) => {
+                self.base.insert(key, record);
+            }
+            None => {
+                self.base.remove(&key);
+            }
+        }
+    }
 }
 
 fn validate_key(key: &str) -> Result<(), StoreError> {
     if key.is_empty() {
-        Err(StoreError::EmptyKey)
-    } else {
-        Ok(())
+        return Err(StoreError::EmptyKey);
     }
+    Ok(())
 }
 
-fn to_entry(key: &str, stored: &Stored) -> Entry {
+/// Checks `SetOptions` against the version of the live key, if any, in the
+/// order the specification defines.
+fn check_set_conditions(
+    key: &str,
+    current_version: Option<u64>,
+    options: &SetOptions,
+) -> Result<(), StoreError> {
+    if options.only_if_absent && current_version.is_some() {
+        return Err(StoreError::KeyAlreadyExists {
+            key: key.to_string(),
+        });
+    }
+
+    if options.only_if_present && current_version.is_none() {
+        return Err(StoreError::KeyNotFound {
+            key: key.to_string(),
+        });
+    }
+
+    if let Some(expected) = options.expected_version {
+        if current_version != Some(expected) {
+            return Err(StoreError::VersionMismatch {
+                key: key.to_string(),
+                expected,
+                actual: current_version,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn to_entry(key: &str, record: &Record) -> Entry {
     Entry {
         key: key.to_string(),
-        value: stored.value.clone(),
-        meta: stored.meta.clone(),
+        value: record.value.clone(),
+        meta: record.meta.clone(),
     }
 }

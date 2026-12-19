@@ -5,75 +5,47 @@ export function compareIds(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Validates the fields of a single task that do not depend on other tasks. */
-export function validateTaskConfig(task: TaskDefinition): void {
+/** Validates the parts of a task that do not depend on other tasks: its id and retry policy. */
+export function validateTask(task: TaskDefinition): void {
   if (typeof task.id !== 'string' || task.id.trim() === '') {
     throw new InvalidConfigError('id', 'Task id must be a non-empty string');
   }
-  const retry = task.retry;
-  if (retry === undefined) return;
-  if (!Number.isInteger(retry.maxRetries) || retry.maxRetries < 0) {
+
+  if (task.retry === undefined) {
+    return;
+  }
+
+  const { maxRetries, delayMs } = task.retry;
+  if (!Number.isInteger(maxRetries) || maxRetries < 0) {
     throw new InvalidConfigError('retry', `Task "${task.id}": retry.maxRetries must be an integer >= 0`);
   }
-  if (retry.delayMs !== undefined && !(Number.isFinite(retry.delayMs) && retry.delayMs >= 0)) {
+  if (delayMs !== undefined && (!Number.isFinite(delayMs) || delayMs < 0)) {
     throw new InvalidConfigError('retry', `Task "${task.id}": retry.delayMs must be a finite number >= 0`);
   }
 }
 
 export function validateGraph(tasks: readonly TaskDefinition[]): void {
-  const byId = new Map<string, TaskDefinition>();
+  const ids = new Set<string>();
   for (const task of tasks) {
-    validateTaskConfig(task);
-    if (byId.has(task.id)) throw new DuplicateTaskError(task.id);
-    byId.set(task.id, task);
+    validateTask(task);
+    if (ids.has(task.id)) {
+      throw new DuplicateTaskError(task.id);
+    }
+    ids.add(task.id);
   }
 
   for (const task of tasks) {
     for (const depId of task.deps ?? []) {
-      if (!byId.has(depId)) throw new UnknownDependencyError(task.id, depId);
+      if (!ids.has(depId)) {
+        throw new UnknownDependencyError(task.id, depId);
+      }
     }
   }
 
   const cycle = findCycle(tasks);
-  if (cycle) throw new CycleDetectedError(cycle);
-}
-
-/** Iterative DFS along task -> dependency edges; returns the first cycle found, closed on its start node. */
-function findCycle(tasks: readonly TaskDefinition[]): string[] | undefined {
-  const depsOf = new Map(tasks.map((t) => [t.id, t.deps ?? []] as const));
-  const state = new Map<string, 'visiting' | 'done'>();
-
-  for (const root of tasks) {
-    if (state.has(root.id)) continue;
-    const path: string[] = [root.id];
-    const cursors: number[] = [0];
-    state.set(root.id, 'visiting');
-
-    while (path.length > 0) {
-      const top = path.length - 1;
-      const node = path[top]!;
-      const deps = depsOf.get(node)!;
-      const index = cursors[top]!;
-      if (index >= deps.length) {
-        state.set(node, 'done');
-        path.pop();
-        cursors.pop();
-        continue;
-      }
-      cursors[top] = index + 1;
-      const dep = deps[index]!;
-      const depState = state.get(dep);
-      if (depState === 'visiting') {
-        return [...path.slice(path.indexOf(dep)), dep];
-      }
-      if (depState === undefined) {
-        state.set(dep, 'visiting');
-        path.push(dep);
-        cursors.push(0);
-      }
-    }
+  if (cycle !== undefined) {
+    throw new CycleDetectedError(cycle);
   }
-  return undefined;
 }
 
 export function topologicalSort(tasks: readonly TaskDefinition[]): string[] {
@@ -82,53 +54,99 @@ export function topologicalSort(tasks: readonly TaskDefinition[]): string[] {
   const inDegree = new Map<string, number>();
   const dependents = new Map<string, string[]>();
   for (const task of tasks) {
-    const deps = new Set(task.deps ?? []);
-    inDegree.set(task.id, deps.size);
-    for (const dep of deps) {
-      const list = dependents.get(dep);
-      if (list) list.push(task.id);
-      else dependents.set(dep, [task.id]);
+    inDegree.set(task.id, 0);
+    dependents.set(task.id, []);
+  }
+  for (const task of tasks) {
+    for (const depId of new Set(task.deps ?? [])) {
+      inDegree.set(task.id, (inDegree.get(task.id) ?? 0) + 1);
+      dependents.get(depId)?.push(task.id);
     }
   }
 
-  const ready = new SortedIdQueue();
-  for (const [id, degree] of inDegree) if (degree === 0) ready.push(id);
+  const ready = tasks.map((task) => task.id).filter((id) => inDegree.get(id) === 0);
+  ready.sort(compareIds);
 
   const order: string[] = [];
-  while (ready.size > 0) {
-    const id = ready.shift();
+  while (ready.length > 0) {
+    const id = ready.shift() as string;
     order.push(id);
-    for (const dependent of dependents.get(id) ?? []) {
-      const remaining = inDegree.get(dependent)! - 1;
-      inDegree.set(dependent, remaining);
-      if (remaining === 0) ready.push(dependent);
+
+    for (const dependentId of dependents.get(id) ?? []) {
+      const remaining = (inDegree.get(dependentId) ?? 0) - 1;
+      inDegree.set(dependentId, remaining);
+      if (remaining === 0) {
+        insertSorted(ready, dependentId);
+      }
     }
   }
+
   return order;
 }
 
-/** Ascending queue of task IDs; `shift` always yields the lexicographically smallest ID. */
-export class SortedIdQueue {
-  readonly #ids: string[] = [];
-
-  get size(): number {
-    return this.#ids.length;
-  }
-
-  push(id: string): void {
-    let low = 0;
-    let high = this.#ids.length;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      if (compareIds(this.#ids[mid]!, id) < 0) low = mid + 1;
-      else high = mid;
+/** Inserts `id` into an array already sorted by `compareIds`, keeping it sorted. */
+export function insertSorted(sorted: string[], id: string): void {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (compareIds(sorted[mid] as string, id) < 0) {
+      low = mid + 1;
+    } else {
+      high = mid;
     }
-    this.#ids.splice(low, 0, id);
+  }
+  sorted.splice(low, 0, id);
+}
+
+/**
+ * Finds the first cycle reachable by a depth-first walk over tasks in registration order,
+ * following each task's deps in listed order. Returns it closed, e.g. ['a', 'b', 'a'].
+ */
+function findCycle(tasks: readonly TaskDefinition[]): string[] | undefined {
+  const depsById = new Map<string, readonly string[]>();
+  for (const task of tasks) {
+    depsById.set(task.id, task.deps ?? []);
   }
 
-  shift(): string {
-    const id = this.#ids.shift();
-    if (id === undefined) throw new Error('SortedIdQueue is empty');
-    return id;
+  const visited = new Set<string>();
+  const onPath = new Set<string>();
+
+  for (const root of tasks) {
+    if (visited.has(root.id)) {
+      continue;
+    }
+
+    const path: string[] = [root.id];
+    const nextDepIndex: number[] = [0];
+    onPath.add(root.id);
+
+    while (path.length > 0) {
+      const top = path.length - 1;
+      const id = path[top] as string;
+      const deps = depsById.get(id) ?? [];
+      const index = nextDepIndex[top] as number;
+
+      if (index >= deps.length) {
+        path.pop();
+        nextDepIndex.pop();
+        onPath.delete(id);
+        visited.add(id);
+        continue;
+      }
+
+      nextDepIndex[top] = index + 1;
+      const depId = deps[index] as string;
+      if (onPath.has(depId)) {
+        return [...path.slice(path.indexOf(depId)), depId];
+      }
+      if (!visited.has(depId)) {
+        path.push(depId);
+        nextDepIndex.push(0);
+        onPath.add(depId);
+      }
+    }
   }
+
+  return undefined;
 }

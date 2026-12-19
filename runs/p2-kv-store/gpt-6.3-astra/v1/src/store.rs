@@ -9,8 +9,8 @@ struct Record {
 }
 
 impl Record {
-    fn expired(&self, now: u64) -> bool {
-        self.meta.expires_at_ms.is_some_and(|end| now >= end)
+    fn is_live(&self, now: u64) -> bool {
+        self.meta.expires_at_ms.is_none_or(|expiry| now < expiry)
     }
 
     fn to_entry(&self, key: &str) -> Entry {
@@ -22,7 +22,7 @@ impl Record {
     }
 }
 
-// None masks an older record until this transaction commits or rolls back.
+// A missing map key inherits the outer value. An explicit None hides it.
 type Layer = BTreeMap<String, Option<Record>>;
 
 pub struct KvStore<C: Clock> {
@@ -49,21 +49,21 @@ impl<C: Clock> KvStore<C> {
             return Err(StoreError::EmptyKey);
         }
 
-        // Resolve the layer first. An expired overwrite still shadows its parent.
-        let record = self
+        // Resolve the shadowing write before checking its expiration.
+        Ok(self
             .transactions
             .iter()
             .rev()
+            .chain([&self.base])
             .find_map(|layer| layer.get(key))
-            .or_else(|| self.base.get(key))
-            .and_then(Option::as_ref);
-
-        Ok(record.filter(|record| !record.expired(now)))
+            .and_then(Option::as_ref)
+            .filter(|record| record.is_live(now)))
     }
 
     pub fn get(&self, key: &str) -> Result<Option<Entry>, StoreError> {
-        let record = self.lookup(key, self.clock.now_ms())?;
-        Ok(record.map(|record| record.to_entry(key)))
+        Ok(self
+            .lookup(key, self.clock.now_ms())?
+            .map(|record| record.to_entry(key)))
     }
 
     pub fn set(
@@ -74,41 +74,28 @@ impl<C: Clock> KvStore<C> {
     ) -> Result<EntryMeta, StoreError> {
         let key = key.into();
         let now = self.clock.now_ms();
-        let previous = self.lookup(&key, now)?.map(|record| record.meta.version);
+        let current = self.lookup(&key, now)?.map(|record| record.meta.version);
 
-        if options.only_if_absent && previous.is_some() {
+        if options.only_if_absent && current.is_some() {
             return Err(StoreError::KeyAlreadyExists { key });
         }
-        if options.only_if_present && previous.is_none() {
+        if options.only_if_present && current.is_none() {
             return Err(StoreError::KeyNotFound { key });
         }
         if let Some(expected) = options.expected_version {
-            check_version(&key, expected, previous)?;
+            check_version(&key, expected, current)?;
         }
 
         let meta = EntryMeta {
-            version: previous.unwrap_or(0) + 1,
+            version: current.unwrap_or(0) + 1,
             expires_at_ms: options.ttl_ms.map(|ttl| now.saturating_add(ttl)),
         };
-        self.apply(
-            key,
-            Some(Record {
-                value,
-                meta: meta.clone(),
-            }),
-        );
-
+        let record = Record {
+            value,
+            meta: meta.clone(),
+        };
+        self.write(key, Some(record));
         Ok(meta)
-    }
-
-    fn apply(&mut self, key: String, change: Option<Record>) {
-        if let Some(layer) = self.transactions.last_mut() {
-            layer.insert(key, change);
-        } else if change.is_some() {
-            self.base.insert(key, change);
-        } else {
-            self.base.remove(&key);
-        }
     }
 
     pub fn delete(&mut self, key: &str) -> Result<bool, StoreError> {
@@ -124,55 +111,50 @@ impl<C: Clock> KvStore<C> {
     }
 
     fn remove(&mut self, key: &str, expected: Option<u64>) -> Result<bool, StoreError> {
-        let current = self
-            .lookup(key, self.clock.now_ms())?
-            .map(|record| record.meta.version);
-
+        let current = self.lookup(key, self.clock.now_ms())?;
         if let Some(version) = expected {
-            check_version(key, version, current)?;
+            check_version(key, version, current.map(|record| record.meta.version))?;
         }
+
         if current.is_none() {
             return Ok(false);
         }
-
-        self.apply(key.to_owned(), None);
+        self.write(key.to_owned(), None);
         Ok(true)
     }
 
-    fn live_records<'a>(
-        &'a self,
-        prefix: &'a str,
-    ) -> impl Iterator<Item = (&'a String, &'a Record)> {
+    fn write(&mut self, key: String, record: Option<Record>) {
+        if let Some(layer) = self.transactions.last_mut() {
+            layer.insert(key, record);
+        } else if record.is_some() {
+            self.base.insert(key, record);
+        } else {
+            self.base.remove(&key);
+        }
+    }
+
+    fn live_records<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a Record)> {
         let now = self.clock.now_ms();
-        let matching = move |layer: &'a Layer| {
+        let matches = move |layer: &'a Layer| {
             layer
                 .range::<str, _>((Included(prefix), Unbounded))
                 .take_while(move |(key, _)| key.starts_with(prefix))
+                .map(|(key, record)| (key.as_str(), record.as_ref()))
         };
 
-        // Keep only the newest change per key. Stream the base range so a
-        // limited scan can stop without copying the rest of the store.
-        let mut changes = BTreeMap::new();
-        for layer in &self.transactions {
-            changes.extend(matching(layer));
-        }
-
-        let mut base = matching(&self.base).peekable();
-        let mut overlay = changes.into_iter().peekable();
-
-        std::iter::from_fn(move || match (base.peek(), overlay.peek()) {
-            (Some((a, _)), Some((b, _))) if a == b => {
-                base.next();
-                overlay.next()
+        let base = matches(&self.base);
+        let visible: Box<dyn Iterator<Item = _> + 'a> = if self.transactions.is_empty() {
+            Box::new(base)
+        } else {
+            // Merge references only. Later layers replace earlier values, including deletes.
+            let mut merged: BTreeMap<_, _> = base.collect();
+            for layer in &self.transactions {
+                merged.extend(matches(layer));
             }
-            (Some((a, _)), Some((b, _))) if a < b => base.next(),
-            (_, Some(_)) => overlay.next(),
-            (_, None) => base.next(),
-        })
-        .filter_map(move |(key, change)| {
-            let record = change.as_ref()?;
-            (!record.expired(now)).then_some((key, record))
-        })
+            Box::new(merged.into_iter())
+        };
+
+        visible.filter_map(move |(key, record)| record.filter(|r| r.is_live(now)).map(|r| (key, r)))
     }
 
     pub fn scan_prefix(&self, prefix: &str, limit: Option<usize>) -> Vec<Entry> {
@@ -191,17 +173,14 @@ impl<C: Clock> KvStore<C> {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.live_records("").next().is_none()
+        self.len() == 0
     }
 
-    /// Removes expired records only from the current layer. Removing an
-    /// overwrite here can expose a live record in the parent layer.
     pub fn purge_expired(&mut self) -> usize {
         let now = self.clock.now_ms();
         let layer = self.transactions.last_mut().unwrap_or(&mut self.base);
         let before = layer.len();
-
-        layer.retain(|_, change| !change.as_ref().is_some_and(|record| record.expired(now)));
+        layer.retain(|_, record| record.as_ref().is_none_or(|r| r.is_live(now)));
         before - layer.len()
     }
 
@@ -210,13 +189,13 @@ impl<C: Clock> KvStore<C> {
     }
 
     pub fn commit(&mut self) -> Result<(), StoreError> {
-        let layer = self
+        let changes = self
             .transactions
             .pop()
             .ok_or(StoreError::NoActiveTransaction)?;
 
-        for (key, change) in layer {
-            self.apply(key, change);
+        for (key, record) in changes {
+            self.write(key, record);
         }
         Ok(())
     }
@@ -241,6 +220,5 @@ fn check_version(key: &str, expected: u64, actual: Option<u64>) -> Result<(), St
             actual,
         });
     }
-
     Ok(())
 }

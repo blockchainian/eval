@@ -1,5 +1,5 @@
 class FilterError(Exception):
-    """Base class for filter errors."""
+    """Base exception for filter errors."""
 
 
 class _SourceError(FilterError):
@@ -7,9 +7,9 @@ class _SourceError(FilterError):
     position: int
 
     def __init__(self, message: str, position: int) -> None:
-        super().__init__(f"{message} at position {position}")
         self.message = message
         self.position = position
+        super().__init__(f"{message} at position {position}")
 
 
 class LexError(_SourceError):
@@ -24,5 +24,5 @@ class EvalError(FilterError):
     message: str
 
     def __init__(self, message: str) -> None:
-        super().__init__(message)
         self.message = message
+        super().__init__(message)

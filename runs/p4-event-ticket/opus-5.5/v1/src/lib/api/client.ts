@@ -22,7 +22,7 @@ export class ApiRequestError extends Error {
   }
 }
 
-async function request(path: string, init?: RequestInit): Promise<Response> {
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const url = `${getMockApiBaseUrl()}${path}`;
   const response = await fetch(url, {
     ...init,
@@ -48,11 +48,6 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
     throw new ApiRequestError(response.status, message);
   }
 
-  return response;
-}
-
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await request(path, init);
   return (await response.json()) as T;
 }
 
@@ -73,16 +68,6 @@ export const fetchEventTicket = cache(
     );
   },
 );
-
-export async function fetchEventCalendar(
-  slug: string = DEFAULT_EVENT_SLUG,
-): Promise<string> {
-  const response = await request(
-    `/api/events/${encodeURIComponent(slug)}/calendar.ics`,
-    { headers: { Accept: 'text/calendar' } },
-  );
-  return response.text();
-}
 
 export async function toggleCommunitySubscription(
   slug: string = DEFAULT_EVENT_SLUG,
@@ -163,4 +148,13 @@ export async function reportEvent(
     method: 'POST',
     body: JSON.stringify({ reason }),
   });
+}
+
+export async function fetchEventCalendar(
+  slug: string = DEFAULT_EVENT_SLUG,
+): Promise<Response> {
+  return fetch(
+    `${getMockApiBaseUrl()}/api/events/${encodeURIComponent(slug)}/calendar.ics`,
+    { cache: 'no-store', headers: { Accept: 'text/calendar' } },
+  );
 }

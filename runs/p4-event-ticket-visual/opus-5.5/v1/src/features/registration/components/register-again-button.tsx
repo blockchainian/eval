@@ -2,26 +2,28 @@
 
 import { useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
-import { restoreRegistrationAction } from '@/features/registration/actions/registration-actions';
+import { changeRegistrationAction } from '@/features/registration/actions';
 
-interface RegisterAgainButtonProps {
-  eventSlug: string;
-}
-
-export function RegisterAgainButton({ eventSlug }: RegisterAgainButtonProps) {
-  const [isPending, startTransition] = useTransition();
+export function RegisterAgainButton() {
   const [error, setError] = useState<string | null>(null);
-
-  function registerAgain() {
-    startTransition(async () => {
-      const result = await restoreRegistrationAction(eventSlug);
-      setError(result.status === 'error' ? result.message : null);
-    });
-  }
+  const [isPending, startTransition] = useTransition();
 
   return (
-    <div className="mt-4 flex flex-col items-start gap-2">
-      <Button onClick={registerAgain} disabled={isPending} className="h-11 px-4 text-[13.5px] md:h-9">
+    <div className="flex flex-col items-start gap-2">
+      <Button
+        size="lg"
+        disabled={isPending}
+        onClick={() => {
+          setError(null);
+          startTransition(async () => {
+            const result = await changeRegistrationAction('restore');
+            if (result.status === 'error') {
+              setError(result.message);
+            }
+          });
+        }}
+        className="md:h-10"
+      >
         {isPending ? 'Registering…' : 'Register Again'}
       </Button>
       {error ? (

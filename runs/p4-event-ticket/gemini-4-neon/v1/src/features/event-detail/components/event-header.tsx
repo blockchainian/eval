@@ -1,5 +1,5 @@
-import Image from 'next/image';
 import { ArrowUpRight, ChevronRight, MapPin } from 'lucide-react';
+import Image from 'next/image';
 import type { EventDetail } from '@/types/event';
 
 interface EventHeaderProps {
@@ -16,31 +16,33 @@ export function EventHeader({
   venue,
 }: EventHeaderProps) {
   return (
-    <section aria-labelledby="event-title" className="space-y-4">
-      <a
-        href={featuredIn.href}
-        className="inline-flex min-h-9 items-center gap-2 rounded-full border border-[rgba(19,21,23,0.08)] bg-white/85 px-2.5 py-1 text-xs transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-[#131517]/25 focus-visible:outline-none md:min-h-7"
-      >
-        <Image
-          src={featuredIn.iconUrl}
-          alt={featuredIn.region}
-          width={18}
-          height={18}
-          className="size-[18px] rounded-[5px] object-cover"
-        />
-        <span className="text-[#5c6168]">
-          {featuredIn.label}{' '}
-          <strong className="font-semibold text-[#131517]">
+    <div className="space-y-4">
+      <div>
+        <a
+          href={featuredIn.href}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1.5 text-xs transition-colors hover:bg-[var(--surface-control)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20 md:min-h-0 md:px-2.5 md:py-1"
+        >
+          <Image
+            src={featuredIn.iconUrl}
+            alt=""
+            width={16}
+            height={16}
+            className="size-4 shrink-0 rounded-full object-cover"
+          />
+          <span className="text-[var(--text-secondary)]">
+            {featuredIn.label}
+          </span>
+          <span className="font-semibold text-[var(--text-primary)]">
             {featuredIn.region}
-          </strong>
-        </span>
-        <ChevronRight className="size-3.5 text-[#878c94]" strokeWidth={2} />
-      </a>
+          </span>
+          <ChevronRight
+            className="size-3.5 text-[var(--text-tertiary)]"
+            aria-hidden="true"
+          />
+        </a>
+      </div>
 
-      <h1
-        id="event-title"
-        className="text-[1.75rem] leading-[1.12] font-bold tracking-[-0.025em] text-[#131517] sm:text-[2rem] lg:text-[2.25rem]"
-      >
+      <h1 className="text-[1.875rem] leading-[1.12] font-bold tracking-[-0.03em] text-[var(--text-primary)] sm:text-[2.25rem] lg:text-[2.5rem]">
         {title}
       </h1>
 
@@ -48,21 +50,21 @@ export function EventHeader({
         <div className="flex items-center gap-3.5">
           <div
             aria-hidden="true"
-            className="flex size-10 shrink-0 flex-col overflow-hidden rounded-[10px] border border-[rgba(19,21,23,0.09)] bg-white text-center"
+            className="flex size-10 shrink-0 flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
           >
-            <span className="bg-[#f3f5f7] py-[2px] text-[9.5px] leading-tight font-semibold tracking-[0.06em] text-[#5c6168] uppercase">
+            <span className="bg-[var(--surface-control)] py-0.5 text-center text-[10px] leading-tight font-semibold tracking-wide text-[var(--text-secondary)] uppercase">
               {schedule.monthShort}
             </span>
-            <span className="flex flex-1 items-center justify-center text-[15px] leading-none font-semibold text-[#131517] tabular-nums">
+            <span className="flex flex-1 items-center justify-center text-sm leading-none font-semibold text-[var(--text-primary)] tabular-nums">
               {schedule.dayOfMonth}
             </span>
           </div>
 
           <div className="min-w-0">
-            <p className="text-[15px] leading-snug font-semibold text-[#131517]">
+            <p className="text-[15px] leading-snug font-semibold text-[var(--text-primary)] tabular-nums">
               {schedule.displayDate}
             </p>
-            <p className="mt-0.5 text-[13.5px] leading-snug text-[#5c6168] tabular-nums">
+            <p className="text-sm text-[var(--text-secondary)] tabular-nums">
               {schedule.displayTimeRange}
             </p>
           </div>
@@ -71,9 +73,9 @@ export function EventHeader({
         <div className="flex items-center gap-3.5">
           <div
             aria-hidden="true"
-            className="flex size-10 shrink-0 items-center justify-center rounded-[10px] border border-[rgba(19,21,23,0.09)] bg-white text-[#5c6168]"
+            className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]"
           >
-            <MapPin className="size-[18px]" strokeWidth={1.85} />
+            <MapPin className="size-[18px]" />
           </div>
 
           <div className="min-w-0">
@@ -81,20 +83,18 @@ export function EventHeader({
               href={venue.mapUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="group inline-flex items-center gap-1 text-[15px] leading-snug font-semibold text-[#131517] transition-colors hover:text-[#3d4248] focus-visible:rounded focus-visible:ring-2 focus-visible:ring-[#131517]/25 focus-visible:outline-none"
+              className="group inline-flex min-h-11 items-center gap-1 rounded-md text-[15px] leading-snug font-semibold text-[var(--text-primary)] transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20 md:min-h-0"
             >
               <span>{venue.name}</span>
               <ArrowUpRight
-                className="size-4 text-[#878c94] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#131517]"
-                strokeWidth={1.9}
+                className="size-4 shrink-0 text-[var(--text-secondary)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                aria-hidden="true"
               />
             </a>
-            <p className="mt-0.5 text-[13.5px] leading-snug text-[#5c6168]">
-              {venue.city}
-            </p>
+            <p className="text-sm text-[var(--text-secondary)]">{venue.city}</p>
           </div>
         </div>
       </div>
-    </section>
+    </div>
   );
 }

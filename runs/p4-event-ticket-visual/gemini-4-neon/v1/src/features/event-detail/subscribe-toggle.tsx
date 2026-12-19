@@ -1,38 +1,36 @@
 'use client';
 
-import { UserCheck, UserPlus } from 'lucide-react';
 import { useOptimistic, useState, useTransition } from 'react';
+import { UserCheck, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toggleSubscriptionAction } from '@/features/event-detail/actions';
-import { cn } from '@/utils/cn';
 
 interface SubscribeToggleProps {
-  eventSlug: string;
+  slug: string;
   communityName: string;
   initialSubscribed: boolean;
 }
 
 export function SubscribeToggle({
-  eventSlug,
+  slug,
   communityName,
   initialSubscribed,
 }: SubscribeToggleProps) {
   const [isPending, startTransition] = useTransition();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [optimisticSubscribed, setOptimisticSubscribed] = useOptimistic(
-    initialSubscribed,
-    (_current: boolean, next: boolean) => next,
-  );
+  const [optimisticSubscribed, setOptimisticSubscribed] =
+    useOptimistic(initialSubscribed);
 
   function handleToggle() {
-    const nextSubscribed = !optimisticSubscribed;
+    const nextValue = !optimisticSubscribed;
     setErrorMessage(null);
 
     startTransition(async () => {
-      setOptimisticSubscribed(nextSubscribed);
+      setOptimisticSubscribed(nextValue);
+
       const result = await toggleSubscriptionAction({
-        slug: eventSlug,
-        subscribed: nextSubscribed,
+        slug,
+        subscribed: nextValue,
       });
 
       if (!result.ok) {
@@ -53,19 +51,10 @@ export function SubscribeToggle({
             ? `Subscribed to ${communityName}`
             : `Subscribe to ${communityName}`
         }
-        title={
-          optimisticSubscribed
-            ? `Subscribed to ${communityName}`
-            : `Subscribe to ${communityName}`
-        }
+        title={optimisticSubscribed ? 'Subscribed' : 'Subscribe'}
         disabled={isPending}
         onClick={handleToggle}
-        className={cn(
-          'size-11 rounded-full border border-black/[0.05] md:size-9',
-          optimisticSubscribed
-            ? 'bg-[var(--surface-control)] text-[var(--text-primary)] hover:bg-[var(--surface-control-hover)]'
-            : 'bg-white text-[var(--text-secondary)] hover:bg-[var(--surface-control)] hover:text-[var(--text-primary)]',
-        )}
+        className="size-11 rounded-full bg-[var(--surface-control)] text-[var(--text-secondary)] hover:bg-[#dfe0e6] hover:text-[var(--text-primary)] md:size-9"
       >
         {optimisticSubscribed ? (
           <UserCheck className="size-4" aria-hidden="true" />
@@ -75,9 +64,9 @@ export function SubscribeToggle({
       </Button>
 
       {errorMessage ? (
-        <span role="alert" className="mt-1 text-xs text-red-700">
+        <p role="alert" className="mt-1 text-xs text-red-700">
           {errorMessage}
-        </span>
+        </p>
       ) : null}
     </div>
   );

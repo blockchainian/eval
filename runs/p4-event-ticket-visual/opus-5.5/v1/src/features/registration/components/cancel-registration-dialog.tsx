@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogClose,
@@ -10,29 +10,16 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { cancelRegistrationAction } from '@/features/registration/actions/registration-actions';
-import { cn } from '@/utils/cn';
+import { changeRegistrationAction } from '@/features/registration/actions';
 
-interface CancelRegistrationDialogProps {
-  eventSlug: string;
-  eventTitle: string;
-}
-
-export function CancelRegistrationDialog({ eventSlug, eventTitle }: CancelRegistrationDialogProps) {
+export function CancelRegistrationDialog({ eventTitle }: { eventTitle: string }) {
   const [open, setOpen] = useState(false);
-  const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-
-  function handleOpenChange(next: boolean) {
-    setOpen(next);
-    if (next) {
-      setError(null);
-    }
-  }
+  const [isPending, startTransition] = useTransition();
 
   function confirmCancel() {
     startTransition(async () => {
-      const result = await cancelRegistrationAction(eventSlug);
+      const result = await changeRegistrationAction('cancel');
       if (result.status === 'error') {
         setError(result.message);
         return;
@@ -43,27 +30,36 @@ export function CancelRegistrationDialog({ eventSlug, eventTitle }: CancelRegist
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger className="rounded-sm text-ink-secondary underline decoration-ink/25 underline-offset-[5px] outline-none hover:text-ink hover:decoration-ink focus-visible:ring-2 focus-visible:ring-neutral-900/20 max-md:-my-3 max-md:py-3">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        setError(null);
+      }}
+    >
+      <DialogTrigger className="inline-flex min-h-11 items-center rounded-sm text-ink-secondary underline decoration-ink/20 underline-offset-[5px] outline-none hover:text-ink hover:decoration-ink/50 focus-visible:ring-2 focus-visible:ring-ink/25 md:min-h-0">
         canceling your registration
       </DialogTrigger>
-      <DialogContent>
-        <DialogTitle className="text-lg">Cancel Registration?</DialogTitle>
-        <DialogDescription className="mt-1">
-          You will lose your spot at {eventTitle} and your ticket will no longer be valid. The host will be notified.
-        </DialogDescription>
-        {error ? (
-          <p role="alert" className="mt-3 text-sm text-red-700">
-            {error}
-          </p>
-        ) : null}
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <DialogClose className={cn(buttonVariants({ variant: 'ghost' }), 'h-11 md:h-9')}>
-            Keep Registration
-          </DialogClose>
-          <Button variant="destructive" disabled={isPending} onClick={confirmCancel} className="h-11 md:h-9">
-            {isPending ? 'Canceling…' : 'Cancel Registration'}
-          </Button>
+      <DialogContent className="w-[min(calc(100vw-2rem),24rem)]">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <DialogTitle>Cancel your registration?</DialogTitle>
+            <DialogDescription className="text-ink-secondary">
+              The host of {eventTitle} will be notified that you can no longer attend. You can
+              register again later.
+            </DialogDescription>
+          </div>
+          {error ? (
+            <p role="alert" className="text-sm text-red-700">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap justify-end gap-2">
+            <DialogClose render={<Button variant="secondary" />}>Keep Registration</DialogClose>
+            <Button variant="destructive" disabled={isPending} onClick={confirmCancel}>
+              {isPending ? 'Canceling…' : 'Cancel Registration'}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

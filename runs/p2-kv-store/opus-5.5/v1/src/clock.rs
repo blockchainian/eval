@@ -1,15 +1,13 @@
-//! Time sources for TTL evaluation.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// A source of the current time, injected into the store so TTLs are testable.
+/// Source of the current time used for TTL expiration.
 pub trait Clock: Send + Sync {
     /// Returns the current timestamp in milliseconds.
     fn now_ms(&self) -> u64;
 }
 
-/// Wall-clock time as milliseconds since the Unix epoch.
+/// Wall clock returning Unix epoch time in milliseconds.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemClock;
 
@@ -17,12 +15,12 @@ impl Clock for SystemClock {
     fn now_ms(&self) -> u64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+            .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
             .unwrap_or(0)
     }
 }
 
-/// A clock that only moves when told to.
+/// Clock controlled explicitly by the caller, for deterministic tests.
 #[derive(Debug)]
 pub struct ManualClock {
     now_ms: AtomicU64,
@@ -37,7 +35,6 @@ impl ManualClock {
 
     /// Moves the clock forward, saturating at `u64::MAX`.
     pub fn advance(&self, delta_ms: u64) {
-        // `fetch_update` only fails when the closure returns `None`, which it never does.
         let _ = self
             .now_ms
             .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |now| {
