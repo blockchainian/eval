@@ -1,4 +1,4 @@
-# Specification: Event Detail & Ticket Pass (`p4-event-ticket-visual`)
+# Specification: Event Detail & Ticket Pass (`p4-event-ticket-hl`)
 
 Implement the UI shown in the two reference screenshots using the provided Next.js App Router boilerplate, pre-extracted assets in `public/images/`, and local mock API via `src/lib/api/client.ts`.
 

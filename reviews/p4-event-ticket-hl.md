@@ -1,6 +1,6 @@
-# Blind Code Review Prompt — `p4-event-ticket-visual`
+# Blind Code Review Prompt — `p4-event-ticket-hl`
 
-You are performing a strict, independent, **blind** code review of a single anonymized candidate implementation for `p4-event-ticket-visual`.
+You are performing a strict, independent, **blind** code review of a single anonymized candidate implementation for `p4-event-ticket-hl`.
 
 ## Scope & Rules
 
