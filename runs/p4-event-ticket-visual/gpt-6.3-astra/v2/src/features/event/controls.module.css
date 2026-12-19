@@ -1,0 +1,87 @@
+.subscribe {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  background: rgb(19 21 23 / 4%);
+  color: #5c6168;
+}
+
+.reminder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 81px;
+  border-top: 1px solid rgb(19 21 23 / 6%);
+  text-align: left;
+  font-size: 14px;
+  line-height: 21px;
+  color: #686d72;
+}
+
+.reminder strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 16px;
+  line-height: 24px;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+}
+
+.link,
+.cancel,
+.dismiss {
+  color: #626870;
+  font-size: 14px;
+}
+
+.link {
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.cancel {
+  text-decoration: underline;
+  text-decoration-color: #c6c9cc;
+  text-underline-offset: 3px;
+}
+
+.dismiss {
+  padding-inline: 8px;
+  min-height: 44px;
+}
+
+.input {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #81868c;
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 16px;
+}
+
+.error {
+  display: block;
+  font-size: 14px;
+  color: #ac1024;
+}
+
+:is(.subscribe, .reminder, .link, .cancel, .dismiss):hover {
+  color: #101518;
+}
+
+@media (width < 768px) {
+  .subscribe,
+  .link,
+  .cancel {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .cancel {
+    display: inline-block;
+    margin-block: 8px;
+  }
+}
