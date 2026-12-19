@@ -31,23 +31,23 @@
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra<sup>★</sup> | medium | 6m 33s | 1,188 | | [0/2/4](reviews/reports/p4-event-ticket/gpt-6.3-astra/v1) | 5.1 |
-| GPT-6.2-Sol | medium | 5m 25s | 2,250 | | [0/4/8](reviews/reports/p4-event-ticket/gpt-6.2-sol/v1) | 5.3 |
-| Gemini-4-neon | medium | 6m 31s | 2,814 | | [0/6/6](reviews/reports/p4-event-ticket/gemini-4-neon/v1) | 4.3 |
-| Opus 5.5 | high | 7m 54s | 1,894 | | [0/5/3](reviews/reports/p4-event-ticket/opus-5.5/v1) | 4.2 |
+| GPT-6.3-Astra | medium | 5m 40s | 1,635 | 346 | [0/1/7](reviews/reports/p4-event-ticket/gpt-6.3-astra/v2) | 4.9 |
+| GPT-6.2-Sol<sup>★</sup> | medium | 8m 1s | 1,497 | 364 | [0/1/6](reviews/reports/p4-event-ticket/gpt-6.2-sol/v2) | 4.7 |
+| Gemini-4-neon | medium | 6m 53s | 2,640 | 347 | [0/5/6](reviews/reports/p4-event-ticket/gemini-4-neon/v2) | 4.2 |
+| Opus 5.5 | high | 8m 58s | 1,845 | 450 | [0/5/4](reviews/reports/p4-event-ticket/opus-5.5/v2) | 4.9 |
 
 ## `p4-event-ticket-visual`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra | medium | 5m 57s | 1,285 | | [0/3/5](reviews/reports/p4-event-ticket-visual/gpt-6.3-astra/v1) | 6.2 |
-| GPT-6.2-Sol<sup>★</sup> | medium | 6m 39s | 1,789 | | [0/2/5](reviews/reports/p4-event-ticket-visual/gpt-6.2-sol/v1) | 3.9 |
-| Gemini-4-neon | medium | 7m 43s | 2,504 | | [0/7/5](reviews/reports/p4-event-ticket-visual/gemini-4-neon/v1) | 4.8 |
-| Opus 5.5 | high | 10m 58s | 1,857 | | [0/6/3](reviews/reports/p4-event-ticket-visual/opus-5.5/v1) | 4.8 |
+| GPT-6.3-Astra<sup>★</sup> | medium | 5m 19s | 1,254 | 265 | [0/3/2](reviews/reports/p4-event-ticket-visual/gpt-6.3-astra/v2) | 4.0 |
+| GPT-6.2-Sol | medium | 9m 59s | 1,232 | 275 | [0/3/6](reviews/reports/p4-event-ticket-visual/gpt-6.2-sol/v2) | 7.3 |
+| Gemini-4-neon | medium | 9m 37s | 2,440 | 303 | [0/10/4](reviews/reports/p4-event-ticket-visual/gemini-4-neon/v2) | 5.7 |
+| Opus 5.5 | high | 10m 1s | 1,786 | 411 | [0/5/4](reviews/reports/p4-event-ticket-visual/opus-5.5/v2) | 5.0 |
 
 ## Reviewers
 
 | Reviewer | Time (avg) | Real | Edge Case | False Positive | Inflated |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Astra<sup>★</sup> | 49s | 48 (85.7%) | 7 (12.5%) | 1 (1.8%) | 2 (3.6%) |
-| Fable | 3m 2s | 75 (83.3%) | 10 (11.1%) | 5 (5.6%) | 2 (2.2%) |
+| Astra<sup>★</sup> | 50s | 52 (83.9%) | 9 (14.5%) | 1 (1.6%) | 4 (6.5%) |
+| Fable | 2m 50s | 67 (84.8%) | 7 (8.9%) | 5 (6.3%) | 4 (5.1%) |
