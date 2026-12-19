@@ -1,0 +1,42 @@
+Verification: `npm run typecheck`, `npm run lint`, and `npm run build` all passed (exit 0). The supplied runtime evidence reports 12 passing Playwright tests, no runtime errors, and zero horizontal overflow at all three target widths; both references and all four rendered screenshots were reviewed, and the read-only fixture is unchanged. The patch still has functional, accessibility, architectural, testing and visual-fidelity defects. COUNTS: H=2 M=7 L=3
+
+Full review comments:
+
+- [P1] Derive optimistic reminder text from API-backed copy — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/src/features/event-detail/components/reminder-dialog.tsx:74-77
+  `handleSubmit` hardcodes `Profile Complete · Reminder:` instead of using the supplied readiness summary. While a reminder update is pending, this replaces API-backed copy with a fixture-specific string, contrary to `SPEC.md`'s explicit prohibition on hardcoding API copy. Preserve the server-provided summary when constructing the optimistic update.
+
+- [P1] Prevent dismissed submissions from changing reopened dialogs — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/src/features/event-detail/components/event-meta-dialogs.tsx:55-64
+  Closing the contact dialog while its request is pending resets `contactSent`, but the outstanding callback subsequently sets it back to `true`. Reopening the dialog then displays the previous submission's success screen instead of the form. The report callback at lines 71–80 has the same problem, and the invite dialog can likewise restore stale feedback after dismissal. Prevent dismissal during submission or invalidate callbacks belonging to closed dialog sessions.
+
+- [P2] Enforce the mobile minimum tap target across controls — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/src/features/event-detail/components/event-header.tsx:81-86
+  The venue link has a roughly 20px-high hit area, and the community-name link in `event-sidebar-meta.tsx:43` is approximately 18px high, as visible in `mobile-390.png`. The success-state Done buttons in `event-meta-dialogs.tsx:113,203` also retain the starter's 36px height. Apply the required 44×44px minimum consistently on mobile, including these links and dialog states.
+
+- [P2] Meet the specified contrast thresholds for text and fields — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/src/app/globals.css:15-15
+  The countdown's `#b85012` foreground against `#eceef1` in `registration-card.tsx:85–87` produces approximately 4.3:1 contrast, below the required 4.5:1 for its 12.5px text. The unfocused white inputs also use `border-black/15` on white in `invite-friend-dialog.tsx:104` and `event-meta-dialogs.tsx:141,231`, yielding only about 1.4:1 for the field boundary. Adjust these colors to meet the specified text and control thresholds.
+
+- [P2] Preserve secondary header actions in the mobile menu — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/src/features/event-detail/components/mobile-nav-menu.tsx:20-24
+  `site-header.tsx:67–81` hides Search and Notifications below 768px, but the mobile menu only restores Events, Calendars, Discover, and Create Event. These secondary header controls therefore disappear rather than collapsing into the accessible menu required by `SPEC.md`. Include them in the mobile navigation and share the navigation definitions to prevent further divergence.
+
+- [P2] Match the reference ticket pass placement and proportions — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/src/features/event-detail/components/ticket-modal.tsx:57-63
+  In `ticket-modal-1440.png`, the pass is vertically centered around y=450, whereas `screen-2-ticket-modal.png` places its center around 38% of the viewport height. The rendered QR is also 236px rather than approximately 200px at the reference's CSS scale, leaving much less whitespace, and the focused Close button visibly intrudes into the dashed frame. Adjust the popup position, padding, QR dimensions, initial focus treatment, and the overly saturated backdrop in `src/components/ui/dialog.tsx:20` to reproduce the reference while preserving keyboard dismissal.
+
+- [P2] Restore the reference's secondary typography hierarchy — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/src/features/event-detail/components/registration-card.tsx:100-102
+  Compared with `screen-1-event-detail.png` at its CSS scale, `desktop-1440.png` noticeably reduces the registration confirmation, host names and event body typography. The confirmation is uniformly 14px with no emphasis on the email, host names are 14px in `event-sidebar-meta.tsx:98`, and the About body is 15px in `event-about.tsx:48` rather than approximately 16px. Restore the reference's sizing, emphasis and associated vertical rhythm without hardcoding the API-backed message.
+
+- [P2] Apply Zod validation to registration writes — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/src/features/event-detail/actions.ts:118-122
+  `cancelRegistrationAction` and `restoreRegistrationAction` at lines 118–142 call the API directly without any Zod validation, unlike the other five writes. Although the current UI invokes these parameterless actions correctly, `SPEC.md` explicitly includes cancellation and restoration in the requirement for Zod-validated Server Actions. Represent and validate the registration intent before dispatching these mutations.
+
+- [P2] Verify persisted dialog mutations rather than success copy — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/tests/event-detail.spec.ts:165-170
+  The invite, contact and report scenarios at lines 148–213 stop after checking locally rendered success messages. They would still pass if the actions returned success without persisting the submitted data. Verify the invite through a fresh event read or reload, and confirm the contact/report writes using observable mock-API state, such as the sequential entry IDs returned by subsequent real submissions. This is required by the mutation-persistence testing section of `SPEC.md`.
+
+- [P2] Consolidate the duplicated contact and report dialog logic — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/src/features/event-detail/components/event-meta-dialogs.tsx:23-33
+  `EventMetaDialogs` duplicates five state values, open/reset handling, asynchronous submission, validation feedback, success presentation and nearly identical textarea forms for contact and report. The two implementations occupy lines 23–173 and 175–264 and differ principally in copy, action and button variant. Extract one shared message-dialog implementation so lifecycle and accessibility fixes do not need to be maintained twice.
+
+- [P3] Wait for subscription persistence before reloading — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/tests/event-detail.spec.ts:114-117
+  The subscription test reloads immediately after observing `aria-pressed=false`, but `subscribe-toggle.tsx:26–28` sets that value optimistically before the Server Action completes. A slower request can therefore race the reload despite a correct implementation. Wait for the pending button to become enabled again before checking persistence.
+
+- [P3] Remove the duplicate client-side invitation list — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/src/features/event-detail/components/invite-friend-dialog.tsx:28-28
+  `invitedEmails` copies the server-provided list into local state and then replaces it with another copy returned by the action at line 53. Since the action already calls `revalidatePath('/')`, the refreshed server prop supplies the authoritative list, but this component ignores subsequent prop changes. Render that prop directly and retain only transient form and confirmation state.
+
+- [P3] Align event card surfaces and cover glow with the reference — /tmp/eval-hl-v4-reviews/ws/p4-event-ticket-hl/gemini-4-neon/astra/src/features/event-detail/components/event-cover.tsx:15-20
+  `desktop-1440.png` shows a much weaker cover glow than `screen-1-event-detail.png`: the decorative gradient uses a negative stacking level without an isolated parent, placing it behind the opaque page background. The registration footer also introduces a separately tinted full-width strip and edge-to-edge divider in `registration-card.tsx:144` and `reminder-dialog.tsx:94`, rather than the reference's continuous card surface and inset divider. Restore these subtle surface treatments.

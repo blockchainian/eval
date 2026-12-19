@@ -1,0 +1,251 @@
+@import 'tailwindcss';
+
+:root {
+  --surface-canvas: #f3f5f7;
+  --surface-card: #f8f8fa;
+  --surface-elevated: #ffffff;
+  --surface-control: #eeedf1;
+  --text-primary: #131517;
+  --text-secondary: #5c6168;
+  --text-tertiary: #878c94;
+  --border-subtle: rgba(19, 21, 23, 0.08);
+  --accent-event: #d9132d;
+  --accent-countdown: #c85d17;
+}
+
+body {
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family:
+    var(--font-inter),
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.012em;
+}
+
+button,
+a {
+  cursor: pointer;
+}
+button:hover,
+a:hover {
+  color: #090b0e;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #3966af;
+  outline-offset: 2px;
+}
+header a,
+nav a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+header svg,
+nav svg {
+  width: 16px;
+  height: 16px;
+}
+.muted,
+.badge,
+.reminder,
+.subscribe {
+  color: var(--text-secondary);
+}
+
+.event-layout {
+  margin: 16px auto 48px;
+  width: min(928px, 100% - 40px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px 32px;
+  align-items: start;
+}
+@media (min-width: 768px) {
+  .event-layout {
+    grid-template-columns: minmax(0, 330fr) minmax(0, 566fr);
+    grid-template-rows: max-content 1fr;
+  }
+}
+.badge {
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  text-align: center;
+}
+article > :is(div, a) {
+  font-weight: 500;
+}
+article > :is(div, a) p {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}
+aside h2,
+#about h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 8px;
+}
+#about h2 {
+  margin-bottom: 16px;
+}
+#about p {
+  margin-bottom: 20px;
+  letter-spacing: -0.023em;
+}
+.registration > p:first-of-type {
+  letter-spacing: -0.023em;
+}
+.registration > div.text-sm {
+  letter-spacing: -0.012em;
+}
+aside h2:nth-of-type(2) {
+  margin-top: 27px;
+}
+#about strong {
+  font-weight: 650;
+}
+
+.registration {
+  margin-top: 26px;
+  padding: 19px 19px 17px;
+  background: var(--surface-card);
+  border-radius: 12px;
+  box-shadow: 0 1px 4px #10121420;
+}
+.registration h2 {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.subscribe,
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 4%);
+  color: #54595e;
+}
+.subscribe,
+.icon {
+  width: 30px;
+  padding: 0;
+}
+.subscribe {
+  border-radius: 50%;
+}
+.action:hover,
+.subscribe:hover {
+  background: #0002;
+  color: #131517;
+}
+.invite {
+  margin-left: auto;
+}
+.cancel {
+  text-decoration: underline #0002;
+  text-underline-offset: 3px;
+}
+.reminder {
+  display: flex;
+  width: calc(100% + 4px);
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  margin: 16px -2px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 14px;
+  line-height: 21px;
+}
+.reminder strong {
+  display: block;
+  font-size: 16px;
+  line-height: 26px;
+  font-weight: 650;
+}
+
+[data-slot='dialog-backdrop'] {
+  background: rgb(178 180 180 / 57%);
+  backdrop-filter: none;
+}
+.ticket {
+  top: max(16px, 15vh);
+  translate: -50% 0;
+  width: min(340px, 100% - 32px);
+  max-height: 82dvh;
+  overflow: auto;
+  background: #ffffffdf;
+  backdrop-filter: blur(16px);
+  padding: 28px 28px 16px;
+  box-shadow:
+    0 6px 12px #0002,
+    0 40px 80px #0002;
+}
+.ticket dt {
+  font-size: 13px;
+  line-height: 20px;
+}
+.ticket dd {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 767px) {
+  a,
+  button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  header > div {
+    gap: 8px;
+  }
+  header a {
+    justify-content: center;
+  }
+  #about a {
+    display: inline-flex;
+    align-items: center;
+  }
+  .invite {
+    margin-left: 0;
+  }
+  .cancel {
+    margin-top: 4px;
+  }
+  header {
+    padding-inline: 10px;
+  }
+  header > div > a:first-of-type {
+    display: none;
+  }
+  aside button {
+    text-align: left;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
