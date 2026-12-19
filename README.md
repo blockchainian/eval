@@ -4,8 +4,8 @@
 
 | Version | Model | Effort | Time | Source | Tests | Fable (H/M/L) | Astra (H/M/L) | Sol (H/M/L) |
 | --- | --- | --- | ---: | ---: | ---: | --- | --- | --- |
-| v2 | GPT-6.3-Astra | medium | **3m 22s** | **457** | 514 | [0/1/2](reviews/reports/p1-dag-scheduler-hl/gpt-6.3-astra/v2/fable.md) | [1/0/0](reviews/reports/p1-dag-scheduler-hl/gpt-6.3-astra/v2/astra.md) | [**5**/0/**1**](reviews/reports/p1-dag-scheduler-hl/gpt-6.3-astra/v2/sol.md) |
-| v3 | **GPT-6.2-Sol** | **medium** | 5m 45s | 537 | 625 | [0/0/**2**](reviews/reports/p1-dag-scheduler-hl/gpt-6.2-sol/v3/fable.md) | [**0**/0/2](reviews/reports/p1-dag-scheduler-hl/gpt-6.2-sol/v3/astra.md) | [7/0/0](reviews/reports/p1-dag-scheduler-hl/gpt-6.2-sol/v3/sol.md) |
+| v2 | GPT-6.3-Astra | medium | **3m 22s** | **457** | 514 | [0/1/3](reviews/reports/p1-dag-scheduler-hl/gpt-6.3-astra/v2/fable.md) | [0/1/0](reviews/reports/p1-dag-scheduler-hl/gpt-6.3-astra/v2/astra.md) | [**0**/2/2](reviews/reports/p1-dag-scheduler-hl/gpt-6.3-astra/v2/sol.md) |
+| v3 | **GPT-6.2-Sol** | **medium** | 5m 45s | 537 | 625 | [0/0/**2**](reviews/reports/p1-dag-scheduler-hl/gpt-6.2-sol/v3/fable.md) | [0/**0**/2](reviews/reports/p1-dag-scheduler-hl/gpt-6.2-sol/v3/astra.md) | [7/0/0](reviews/reports/p1-dag-scheduler-hl/gpt-6.2-sol/v3/sol.md) |
 | v2 | Opus 5.5 | high | 6m 37s | 700 | 2,381 | [1/2/2](reviews/reports/p1-dag-scheduler-hl/opus-5.5/v2/fable.md) | [2/2/1](reviews/reports/p1-dag-scheduler-hl/opus-5.5/v2/astra.md) | [8/2/2](reviews/reports/p1-dag-scheduler-hl/opus-5.5/v2/sol.md) |
 | v3 | Gemini-4-neon | medium | 6m 26s | 1,200 | 2,498 | [0/1/3](reviews/reports/p1-dag-scheduler-hl/gemini-4-neon/v3/fable.md) | [1/2/1](reviews/reports/p1-dag-scheduler-hl/gemini-4-neon/v3/astra.md) | [11/1/0](reviews/reports/p1-dag-scheduler-hl/gemini-4-neon/v3/sol.md) |
 
