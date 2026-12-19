@@ -1,5 +1,14 @@
 # Benchmark Results
 
+## `p1-dag-scheduler`
+
+| Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| GPT-6.3-Astra<sup>★</sup> | medium | 2m 53s | 418 | 398 | [0/0/4](reviews/reports/p1-dag-scheduler/gpt-6.3-astra/v2) | 9.6 |
+| GPT-6.2-Sol | medium | 4m 16s | 428 | 382 | [0/0/4](reviews/reports/p1-dag-scheduler/gpt-6.2-sol/v2) | 9.3 |
+| Gemini-4-neon | medium | 3m 49s | 607 | 753 | [0/0/5](reviews/reports/p1-dag-scheduler/gemini-4-neon/v2) | 8.2 |
+| Opus 5.5 | high | 6m 16s | 473 | 1,217 | [0/1/6](reviews/reports/p1-dag-scheduler/opus-5.5/v2) | 14.8 |
+
 ## `p1-dag-scheduler-hl`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
@@ -9,6 +18,15 @@
 | Gemini-4-neon | medium | 7m 2s | 918 | 2,047 | [0/1/6](reviews/reports/p1-dag-scheduler-hl/gemini-4-neon/v2) | 7.6 |
 | Opus 5.5 | high | 6m 19s | 475 | 1,419 | [0/1/5](reviews/reports/p1-dag-scheduler-hl/opus-5.5/v2) | 12.6 |
 
+## `p2-kv-store`
+
+| Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| GPT-6.3-Astra<sup>★</sup> | medium | 2m 4s | 318 | 362 | | |
+| GPT-6.2-Sol | medium | 2m 23s | 324 | 550 | [0/2/0](reviews/reports/p2-kv-store/gpt-6.2-sol/v2) | 6.2 |
+| Gemini-4-neon | medium | 3m 2s | 396 | 807 | [0/1/4](reviews/reports/p2-kv-store/gemini-4-neon/v2) | 12.6 |
+| Opus 5.5 | high | 4m 9s | 353 | 1,068 | [0/1/2](reviews/reports/p2-kv-store/opus-5.5/v2) | 8.5 |
+
 ## `p2-kv-store-hl`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
@@ -17,6 +35,15 @@
 | GPT-6.2-Sol<sup>★</sup> | medium | 3m 18s | 393 | 560 | [0/0/2](reviews/reports/p2-kv-store-hl/gpt-6.2-sol/v2) | 5.1 |
 | Gemini-4-neon | medium | 3m 22s | 437 | 681 | [0/1/3](reviews/reports/p2-kv-store-hl/gemini-4-neon/v2) | 9.2 |
 | Opus 5.5 | high | 3m 35s | 318 | 871 | [0/1/2](reviews/reports/p2-kv-store-hl/opus-5.5/v2) | 9.4 |
+
+## `p3-filter-dsl`
+
+| Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| GPT-6.3-Astra<sup>★</sup> | medium | 1m 50s | 339 | 219 | | |
+| GPT-6.2-Sol | medium | 3m 7s | 349 | 320 | [0/0/2](reviews/reports/p3-filter-dsl/gpt-6.2-sol/v2) | 5.7 |
+| Gemini-4-neon | medium | 3m 2s | 486 | 548 | [0/0/3](reviews/reports/p3-filter-dsl/gemini-4-neon/v2) | 6.2 |
+| Opus 5.5 | high | 2m 38s | 399 | 601 | [0/0/1](reviews/reports/p3-filter-dsl/opus-5.5/v2) | 2.5 |
 
 ## `p3-filter-dsl-hl`
 
@@ -49,5 +76,5 @@
 
 | Reviewer | Time (avg) | Real | Edge Case | False Positive | Inflated |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Astra | 59s | 54 (78.3%) | 14 (20.3%) | 1 (1.4%) | 22 (31.9%) |
-| Fable<sup>★</sup> | 3m 14s | 58 (85.3%) | 10 (14.7%) | 0 (0.0%) | 2 (2.9%) |
+| Astra | 50s | 69 (71.9%) | 26 (27.1%) | 1 (1.0%) | 33 (34.4%) |
+| Fable<sup>★</sup> | 2m 44s | 72 (80.9%) | 16 (18.0%) | 1 (1.1%) | 3 (3.4%) |

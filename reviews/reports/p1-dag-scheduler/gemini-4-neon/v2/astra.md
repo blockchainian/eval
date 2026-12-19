@@ -1,0 +1,18 @@
+`npm run typecheck` passed (exit 0), and `npm test` passed all 16 tests across 6 suites (exit 0). The implementation nevertheless mishandles mixed synchronous settlement ordering and valid class-based task definitions. COUNTS: H=2 M=1 L=2
+
+Full review comments:
+
+- [P1] Preserve settlement order for synchronous successes and failures — /tmp/eval-nonhl-v2/rev/p1-dag-scheduler/gemini-4-neon/astra/src/scheduler.ts:299-301
+  With two independent tasks, if `a` synchronously returns a value and `b` synchronously throws, `await task.run(ctx)` defers recording `a`'s success while `b`'s exception reaches the catch block immediately. Consequently, `summary.order` is `['b', 'a']` even though `a` finished before `b` was invoked. Handle synchronous returns and exceptions consistently so completion events and the summary reflect chronological settlement.
+
+- [P1] Preserve valid task methods and retry policies during normalization — /tmp/eval-nonhl-v2/rev/p1-dag-scheduler/gemini-4-neon/astra/src/scheduler.ts:91-96
+  Normalizing a class-based `TaskDefinition` by copying `task.run` changes its receiver: the invocation at line 300 uses the normalized object rather than the registered instance, so a method reading instance configuration can return an incorrect value or throw. Similarly, spreading a valid class-based retry policy drops prototype getters such as `maxRetries`, causing subsequent graph validation to reject it. Preserve the original method receiver and snapshot the declared retry fields explicitly.
+
+- [P2] Avoid sorting and rebuilding the dependency graph on every run — /tmp/eval-nonhl-v2/rev/p1-dag-scheduler/gemini-4-neon/astra/src/scheduler.ts:117-119
+  `run()` performs a complete topological sort solely to obtain an iteration order for cancellation, then independently rebuilds the in-degree map, reverse edges and ready heap at lines 150–174 and repeats the dependency-release logic at lines 253–264. This duplicates the core algorithm in `src/graph.ts:188–225` and incurs an unnecessary heap traversal even for successful runs. Validate once, share the graph initialization logic, and iterate registered tasks for cancellation, whose ordering the specification does not constrain.
+
+- [P3] Prevent listener exceptions from stranding a scheduler run — /tmp/eval-nonhl-v2/rev/p1-dag-scheduler/gemini-4-neon/astra/src/scheduler.ts:381-384
+  If a synchronous `task:start` listener throws, `executeTask` rejects before entering its try block, and the discarded promise at line 356 leaves `activeCount` incremented indefinitely. A throwing completion listener can instead be mistaken for a task failure and cause duplicate settlement. Although the specification does not prescribe listener-error handling, define an explicit error policy that prevents observer exceptions from corrupting scheduler bookkeeping or leaving `run()` pending.
+
+- [P3] Verify terminal events for failed and skipped tasks — /tmp/eval-nonhl-v2/rev/p1-dag-scheduler/gemini-4-neon/astra/tests/scheduler.test.ts:709-719
+  The event-stream test checks successful completion and only the type and task ID of the retry event. The failure-mode tests at lines 453–582 verify summary statuses without observing events, so missing or duplicate `task:complete` events for failed, skipped or fail-fast-cancelled tasks would pass. Extend these scenarios to assert exactly one completion per task with the expected status and attempts, and verify the retry event's attempt and error payload.

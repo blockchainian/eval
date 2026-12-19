@@ -1,0 +1,1 @@
+The implementation matches SPEC.md across lexing, parsing, evaluation, immutable ASTs, public exports, and error handling. `PYTHONPATH=src python3 -m unittest discover -s tests -v` passed all 44 tests with zero failures or errors. COUNTS: H=0 M=0 L=0
