@@ -1,0 +1,18 @@
+The captured typecheck, lint and build checks passed, and the implementation preserves the read-only fixtures and assets. However, mobile accessibility, control contrast and pending dialog submissions need correction. The screenshot directory was empty, so visual findings are based on static inspection rather than rendered screenshots.
+
+Full review comments:
+
+- [P2] Meet mobile touch-target size and spacing requirements — /tmp/review-v1/ws/p4-event-ticket/opus-5.5/src/features/navigation/components/mobile-nav-menu.tsx:39-39
+  Below 768px, the navigation menu uses `gap-1`, leaving only 4px between adjacent links instead of the required 8px. The same mobile requirement is missed by the success-state Done button (`text-entry-dialog.tsx:84`), which inherits the starter button's 36px height, and the inline About link (`about-section.tsx:16`), which has no expanded tap target. Ensure these controls have at least 44×44px hit areas and 8px separation as required by SPEC.md:17.
+
+- [P2] Increase dialog field and control contrast to WCAG AA — /tmp/review-v1/ws/p4-event-ticket/opus-5.5/src/features/event/components/text-entry-dialog.tsx:29-30
+  On the white dialog background, `placeholder:text-ink-secondary/80` produces approximately 3.94:1 contrast, below the required 4.5:1 for normal text. The field's `border-line` is only about 1.18:1, and the unchecked reminder radio's `border-ink/30` (`reminder-channel-dialog.tsx:114`) is about 1.97:1, below the 3:1 control threshold. Use stronger colors for placeholder text, control boundaries and focus indicators while retaining the subtle structural card borders.
+
+- [P2] Preserve the task-first mobile reading and focus order — /tmp/review-v1/ws/p4-event-ticket/opus-5.5/src/app/page.tsx:39-44
+  The mobile layout changes visual order exclusively through CSS `order-*`, leaving Presented By, Hosted By and utility links before the event title and registration in DOM order. Keyboard users therefore jump from the header to Subscribe near the bottom of the page, then back up to the featured badge and registration after Report Event. Arrange the DOM in the specified mobile task-first sequence and position the sections into desktop columns with CSS so keyboard and screen-reader navigation follow the mobile layout.
+
+- [P2] Prevent pending submissions from replacing newer dialog drafts — /tmp/review-v1/ws/p4-event-ticket/opus-5.5/src/features/event/components/text-entry-dialog.tsx:61-70
+  While an invite, host message or report is pending, only the submit button is disabled. The user can edit the field or dismiss and reopen the dialog, but the previous request still unconditionally sets `succeeded` or `error` when it resolves. On a slow connection this can discard a newly entered draft and display success for a different value than the one currently shown. Prevent edits and reopening during submission, or associate each result with its original submission and dialog session.
+
+- [P3] Use a circular subscription control in the presenter row — /tmp/review-v1/ws/p4-event-ticket/opus-5.5/src/features/event/components/subscribe-toggle.tsx:37-45
+  The toggle has a fixed height but content-dependent width and horizontal padding, making it a wide pill rather than the circular control required by SPEC.md:29. It also consumes space in the 260px tablet rail, where the adjacent community name is configured to truncate. Use equal width and height with a state-specific icon and accessible Subscribe/Subscribed label, preserving `aria-pressed` and the mobile tap target.

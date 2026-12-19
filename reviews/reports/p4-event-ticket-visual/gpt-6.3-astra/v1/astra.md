@@ -1,0 +1,9 @@
+The implementation passes the recorded typecheck, lint and build gates, but mobile reading and keyboard navigation do not follow the required task-first order. Validation feedback also misdirects users. The rendered screenshot directory was empty despite verify.json listing captures, so visual fidelity could only be assessed through the references and static code inspection.
+
+Full review comments:
+
+- [P2] Preserve task-first reading and focus order on mobile — /tmp/review-v1/ws/p4-event-ticket-visual/gpt-6.3-astra/src/app/page.tsx:25-28
+  Below 768px, `event.css:243-244` visually moves the community section below the article, but the DOM still places it before the event details. Keyboard users therefore jump from the navigation to the bottom of the page, traversing subscription, host and feedback controls before reaching registration, and screen readers encounter the same reversed order. Place the community section after the article in the DOM and use grid placement to preserve the desktop layout.
+
+- [P3] Distinguish invalid form input from failed mutations — /tmp/review-v1/ws/p4-event-ticket-visual/gpt-6.3-astra/src/features/event/actions.ts:27-30
+  The action returns the same `false` for validation failures and API failures, so `controls.tsx:37` tells users to retry even when their input must change. For example, an address such as `alex@example` passes the native email input but fails `z.email()`, and whitespace-only host messages pass `required` but fail the trimmed schema. Return a validation-specific result and show an actionable field error instead of suggesting an identical retry.

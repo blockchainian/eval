@@ -1,0 +1,21 @@
+The recorded typecheck, lint, and build gates passed, and the protected fixture and assets are unchanged. However, the implementation has responsive, accessibility, and mutation-feedback defects. The screenshots directory was empty, so visual findings are based on static inspection and font measurements rather than rendered screenshots.
+
+Full review comments:
+
+- [P2] Collapse navigation before the header overflows on narrow tablets — /tmp/review-v1/ws/p4-event-ticket/gpt-6.2-sol/src/features/event/header.module.css:172-182
+  At 768px, the desktop navigation, clock, Create Event button, icons, avatar, gaps, and padding require approximately 811px using the supplied Inter font and fixture text. The non-shrinking controls and nowrap labels therefore extend beyond the viewport. The 834px verification viewport does not expose this problem. Collapse secondary navigation earlier or reduce the header's minimum content width across the full tablet range required by `SPEC.md:15`.
+
+- [P2] Increase contrast of dialog input boundaries — /tmp/review-v1/ws/p4-event-ticket/gpt-6.2-sol/src/features/event/registration.module.css:222-226
+  The invitation input uses `#b5b7bb` against white, giving approximately 2.01:1 contrast. The contact and report textareas similarly use `border-neutral-400` on white (`community-message-dialog.tsx:89`), approximately 2.6:1. These borders are the only visible boundaries of the empty fields and fall below the explicit 3:1 interactive-control requirement in `SPEC.md:11`. Use a darker border for these controls.
+
+- [P2] Handle rejected Server Action requests in registration flows — /tmp/review-v1/ws/p4-event-ticket/gpt-6.2-sol/src/features/event/registration-actions.tsx:22-28
+  If the browser loses connectivity while submitting an invitation, the Server Action request rejects before `mutateEvent` can return its structured error. The async transition then propagates the exception to React's error boundary instead of displaying the form's retryable error. Cancellation and restoration have the same omission at `registration-actions.tsx:75,114`, as does reminder saving at `reminder-settings.tsx:39`. Catch transport failures consistently with the subscription and community-message flows.
+
+- [P2] Disable Keep Registration while cancellation is pending — /tmp/review-v1/ws/p4-event-ticket/gpt-6.2-sol/src/features/event/registration-actions.tsx:95-99
+  After the user confirms cancellation, only the destructive button is disabled. On a slow request, the user can still select Keep Registration, which dismisses the dialog without stopping the cancellation; the subsequent revalidation changes the registration to canceled despite that choice. Disable the Keep Registration action while the cancellation is in flight so it cannot promise an outcome it no longer controls.
+
+- [P3] Guarantee a 44px mobile target for About Event links — /tmp/review-v1/ws/p4-event-ticket/gpt-6.2-sol/src/features/event/event-details.module.css:160-162
+  The About Event anchor remains a non-replaced inline element. With the supplied 15px Inter font, its approximately 18px content box plus 24px vertical padding produces a roughly 42px target, not the 44px minimum required by `SPEC.md:17`. The paragraph's larger line-height does not enlarge the inline anchor's padded content box. Give the link an explicit minimum target height using a layout that also handles wrapping.
+
+- [P3] Keep subscription errors from covering community copy — /tmp/review-v1/ws/p4-event-ticket/gpt-6.2-sol/src/features/event/community-subscription.tsx:46-50
+  When a subscription update fails, the absolutely positioned 208px-wide alert starts four pixels below the toggle, while the community description starts eight pixels below the same row (`community.tsx:15-28`). The opaque alert consequently obscures the description and remains there until another subscription attempt. Render the error in normal flow below the controls or provide a dismissible placement that does not cover the content.

@@ -1,0 +1,27 @@
+The supplied verification confirms successful typechecking, linting, building, and no horizontal overflow at the three tested widths. However, the implementation misses explicit visual fidelity, mobile interaction, accessibility, and API-copy requirements, most notably in the ticket modal.
+
+Full review comments:
+
+- [P2] Match the ticket modal's placement and backdrop to the reference — /tmp/review-v1/ws/p4-event-ticket-visual/gemini-4-neon/src/features/event-detail/ticket-pass-dialog.tsx:69-69
+  In `ticket-modal-1440.png`, the pass is vertically centered at 50% of the viewport, whereas `screen-2-ticket-modal.png` places its center around 38% down the viewport. The inherited dark, blurred backdrop also leaves the cover saturated red instead of producing the lighter, desaturated background in the reference. Apply ticket-specific positioning and backdrop styling so opening the QR pass reproduces the intended composition.
+
+- [P2] Restore the ticket pass's QR spacing and visual hierarchy — /tmp/review-v1/ws/p4-event-ticket-visual/gemini-4-neon/src/features/event-detail/ticket-pass-dialog.tsx:74-81
+  The rendered pass has a 220px QR image with only 20px vertical padding, compared with approximately 200px and 36px respectively in the reference at its CSS scale. The smaller outer padding and attendee typography further compress the pass, and the initially focused `Close ticket pass` button visibly overlaps the dashed frame in `ticket-modal-1440.png`. Restore the reference proportions and choose an initial focus target that does not introduce this extra overlay while preserving an accessible dismissal mechanism.
+
+- [P2] Enforce mobile tap-target sizes and minimum control spacing — /tmp/review-v1/ws/p4-event-ticket-visual/gemini-4-neon/src/features/event-detail/cancel-registration-dialog.tsx:49-49
+  At 390px, the cancellation trigger inherits a roughly 21px line height without a minimum hit area. The venue link (`event-header.tsx:86`) and community link (`event-sidebar.tsx:35`) are also shorter than 44px, and the contact/report controls have only a 4px gap (`event-sidebar.tsx:159`). These violate the explicit mobile 44×44px target and 8px spacing requirements. Enlarge the mobile hit areas and increase the adjacent-control gap without changing desktop sizing.
+
+- [P2] Render the API-provided reminder summary — /tmp/review-v1/ws/p4-event-ticket-visual/gemini-4-neon/src/features/event-detail/reminder-dialog.tsx:71-71
+  The reminder trigger reconstructs `Profile Complete · Reminder: …` locally even though `registration.readiness.summary` supplies that copy and the mock API updates it after each mutation. This violates the requirement not to hardcode API-provided copy and ignores any server-side wording changes. Pass the summary through `RegistrationCard` and use it as the authoritative display value, retaining optimistic feedback during an update.
+
+- [P2] Increase interactive field and focus indicator contrast — /tmp/review-v1/ws/p4-event-ticket-visual/gemini-4-neon/src/features/event-detail/invite-friend-dialog.tsx:101-101
+  The invitation input uses a `neutral-200` border on white, approximately 1.26:1, and the contact and report textareas use the same treatment. Several new controls also remove the default focus outline in favor of a 20%-opacity neutral ring (`reminder-dialog.tsx:99,137` and `cancel-registration-dialog.tsx:49`), which is only about 1.5:1 against their light backgrounds. Use borders and focus indicators meeting the specified 3:1 interactive-control contrast threshold.
+
+- [P2] Restore the desktop content width and registration hierarchy — /tmp/review-v1/ws/p4-event-ticket-visual/gemini-4-neon/src/app/page.tsx:26-27
+  The 940px container includes 48px of horizontal padding, leaving a 522px detail column after the 330px cover and 40px gap. The reference uses approximately 566px for that column with the same 330px cover and a 32px gap. `desktop-1440.png` consequently shows a narrower registration card and different About Event wrapping, compounded by the smaller 14px confirmation copy and 36px action buttons in `registration-card.tsx:58-69`. Align the desktop grid and card typography/control sizing with the reference while preserving the verified responsive layout.
+
+- [P2] Implement keyboard navigation for the reminder radio group — /tmp/review-v1/ws/p4-event-ticket-visual/gemini-4-neon/src/features/event-detail/reminder-dialog.tsx:129-135
+  The reminder options advertise `radiogroup` and `radio` semantics but are independently tabbable buttons with only click handlers. Arrow keys do not move between options, and entering the group does not focus the selected channel as keyboard users expect from radio controls. Use a native or accessible radio-group primitive, or implement the corresponding focus and keyboard behavior.
+
+- [P3] Share the contact and report dialog implementation — /tmp/review-v1/ws/p4-event-ticket-visual/gemini-4-neon/src/features/event-detail/report-event-dialog.tsx:24-33
+  `ReportEventDialog` duplicates nearly the entire 132-line `ContactHostDialog`, including form state, transition handling, validation feedback, dismissal resets, and textarea markup. Only the action, field name, copy, and submit variant materially differ. Extract the common single-textarea dialog behavior so fixes to submission and accessibility do not need to be maintained twice.
