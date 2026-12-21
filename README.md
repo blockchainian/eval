@@ -31,7 +31,7 @@
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra | medium | 2m 14s | 264 | 361 | [1/0/1](reviews/reports/p2-kv-store-hl/gpt-6.3-astra/v2/summary.md) | 7.6 |
+| GPT-6.3-Astra | medium | 2m 12s | 305 | 339 | [0/0/4](reviews/reports/p2-kv-store-hl/gpt-6.3-astra/v2/summary.md) | 13.1 |
 | GPT-6.2-Sol<sup>★</sup> | medium | 3m 18s | 393 | 560 | [0/0/2](reviews/reports/p2-kv-store-hl/gpt-6.2-sol/v2/summary.md) | 5.1 |
 | Gemini-4-neon | medium | 3m 22s | 437 | 681 | [0/1/3](reviews/reports/p2-kv-store-hl/gemini-4-neon/v2/summary.md) | 9.2 |
 | Opus 5.5 | high | 3m 35s | 318 | 871 | [0/1/2](reviews/reports/p2-kv-store-hl/opus-5.5/v2/summary.md) | 9.4 |
@@ -60,7 +60,7 @@
 | --- | --- | ---: | ---: | ---: | --- | ---: | --- |
 | GPT-6.3-Astra<sup>★</sup> | medium | 4m 32s | 1,092 | 245 | [0/0/3](reviews/reports/p4-event-ticket/gpt-6.3-astra/v3/summary.md) | 2.7 | [0/13/3](reviews/reports/p4-event-ticket/gpt-6.3-astra/v3/visual-summary.md) |
 | GPT-6.2-Sol | medium | 7m 23s | 1,587 | 307 | [0/1/5](reviews/reports/p4-event-ticket/gpt-6.2-sol/v3/summary.md) | 3.8 | [0/13/3](reviews/reports/p4-event-ticket/gpt-6.2-sol/v3/visual-summary.md) |
-| Gemini-4-neon | medium | 6m 28s | 2,251 | 331 | [0/3/13](reviews/reports/p4-event-ticket/gemini-4-neon/v3/summary.md) | 7.1 | [0/15/1](reviews/reports/p4-event-ticket/gemini-4-neon/v3/visual-summary.md) |
+| Gemini-4-neon | medium | 7m 39s | 2,243 | 311 | [0/3/7](reviews/reports/p4-event-ticket/gemini-4-neon/v3/summary.md) | 4.5 | [0/15/1](reviews/reports/p4-event-ticket/gemini-4-neon/v3/visual-summary.md) |
 | Opus 5.5 | high | 8m 3s | 1,774 | 383 | [0/2/7](reviews/reports/p4-event-ticket/opus-5.5/v3/summary.md) | 5.1 | [0/14/2](reviews/reports/p4-event-ticket/opus-5.5/v3/visual-summary.md) |
 
 ## `p4-event-ticket-hl`
