@@ -1,29 +1,26 @@
 export const colors = {
   background: '#141115',
-  profileBackground: '#111111',
-  surface: '#1F1B22',
+  artistBackground: '#111111',
+  headerSurface: '#211E21',
+  surface: '#1F1C1F',
   surfaceElevated: '#2A252E',
   surfacePressed: '#342E39',
-  headerSurface: '#211E21',
-  inputSurface: '#373438',
-  chipSurface: '#403D40',
-  dateSurface: '#1F1C1F',
-  searchBar: '#FFFFFF',
-  searchBarText: '#000000',
+  input: '#373438',
+  searchField: '#FFFFFF',
+  searchFieldText: '#121212',
   textPrimary: '#FFFFFF',
   textSecondary: '#B3B3B3',
   textMuted: '#8A868E',
   textOnAccent: '#000000',
   accent: '#1ED760',
-  accentActive: '#1ED860',
   accentPressed: '#17B951',
+  nowPlaying: '#1ED860',
   border: '#343038',
-  borderStrong: '#6A6570',
-  outline: '#8A8A8A',
+  borderStrong: '#7C7C7C',
   verifiedBlue: '#1978F4',
   tabBarBackground: '#121014',
   scrim: 'rgba(0, 0, 0, 0.55)',
-  transparent: 'rgba(0, 0, 0, 0)',
+  transparent: 'transparent',
 } as const;
 
 export const spacing = {
@@ -40,45 +37,30 @@ export const spacing = {
 export const radius = {
   xs: 4,
   sm: 6,
-  md: 10,
+  md: 8,
   lg: 14,
   pill: 999,
 } as const;
 
-export const sizes = {
-  touchTarget: 44,
-  artwork: 48,
-  avatarSmall: 32,
-  chipHeight: 32,
-  pillHeight: 32,
-  searchInputHeight: 36,
-  searchBarHeight: 48,
-  playButton: 48,
-  icon: 24,
+export const layout = {
+  screenPadding: 16,
+  minTouchTarget: 44,
+  tabBarHeight: 49,
+  rowArtworkSize: 48,
 } as const;
 
 export const typography = {
   heroTitle: {
-    fontSize: 40,
-    fontWeight: '800' as const,
-    letterSpacing: -0.8,
-  },
-  artistHero: {
-    fontSize: 54,
-    fontWeight: '800' as const,
-    letterSpacing: -3,
+    fontSize: 45,
+    fontWeight: '900' as const,
+    letterSpacing: -1.4,
   },
   screenTitle: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '700' as const,
     letterSpacing: -0.4,
   },
   sectionTitle: {
-    fontSize: 21,
-    fontWeight: '700' as const,
-    letterSpacing: -0.4,
-  },
-  browseTitle: {
     fontSize: 20,
     fontWeight: '700' as const,
     letterSpacing: -0.4,
@@ -93,23 +75,24 @@ export const typography = {
     fontWeight: '400' as const,
   },
   body: {
-    fontSize: 15,
-    fontWeight: '500' as const,
-  },
-  bodyRegular: {
     fontSize: 14,
     fontWeight: '400' as const,
   },
-  button: {
+  bodyStrong: {
+    fontSize: 15,
+    fontWeight: '700' as const,
+  },
+  cardTitle: {
     fontSize: 14,
     fontWeight: '700' as const,
+    letterSpacing: -0.1,
   },
   caption: {
     fontSize: 13,
     fontWeight: '500' as const,
   },
   label: {
-    fontSize: 12,
-    fontWeight: '600' as const,
+    fontSize: 11,
+    fontWeight: '700' as const,
   },
 } as const;

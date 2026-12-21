@@ -1,54 +1,119 @@
-import { fireEvent, screen } from '@testing-library/react-native';
-import { fetchArtistProfile, fetchDiscover } from '@/lib/api/client';
-import { renderApp } from './support/app';
-import { useTestServer } from './support/server';
+import { spawn, type ChildProcess } from 'node:child_process';
+import net from 'node:net';
+import path from 'node:path';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import SearchDiscoverScreen from '@/app/(tabs)/search/index';
 
-describe('Music discovery', () => {
-  useTestServer();
+const INITIAL_METRICS = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 47, left: 0, right: 0, bottom: 34 },
+};
 
-  describe('Live content and navigation', () => {
-    it('opens a discovery card, visits the top artist and returns to the search', async () => {
-      const [home, artist] = await Promise.all([
-        fetchDiscover(),
-        fetchArtistProfile('laufey'),
-      ]);
-      const app = await renderApp();
-      expect(await screen.findByTestId('search-bar')).toHaveTextContent(home.searchPlaceholder);
-      expect(screen.getByRole('header', { name: 'Search' })).toBeTruthy();
-      expect(screen.getByText('Start browsing')).toBeTruthy();
-      expect(screen.getByText('Discover something new')).toBeTruthy();
-      expect(screen.getByText('Browse all')).toBeTruthy();
-      for (const tile of [...home.startBrowsing, ...home.browseAll]) {
-        expect(screen.getByTestId(`browse-tile-${tile.id}`)).toHaveTextContent(tile.title);
+function findAvailablePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.unref();
+    probe.on('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      if (!address || typeof address === 'string') {
+        probe.close();
+        reject(new Error('Failed to allocate ephemeral port.'));
+        return;
       }
 
-      const card = home.discoverSomethingNew[0];
-      const link = screen.getByTestId(`discover-card-${card.id}`);
-      expect(link).toHaveTextContent(card.title);
-      await fireEvent.press(link);
-      const row = await screen.findByTestId('top-artist-row');
-      expect(screen.getByTestId('search-input')).toHaveDisplayValue(card.query);
-      expect(row).toHaveTextContent(artist.name, { exact: false });
-      expect(screen.getByText('This Is Laufey')).toBeTruthy();
-      expect(screen.getByText('From The Start')).toBeTruthy();
-
-      await fireEvent.press(row);
-      expect(await screen.findByText(artist.monthlyListenersLabel)).toBeTruthy();
-      expect(app.getPathname()).toBe('/search/artist/laufey');
-      expect(screen.getByText(artist.name)).toBeTruthy();
-      expect(screen.getByText('Popular')).toBeTruthy();
-      for (const track of artist.popularTracks) {
-        const item = screen.getByTestId(`track-${track.id}`);
-        expect(item).toHaveTextContent(track.title, { exact: false });
-        expect(item).toHaveTextContent(track.playCountDisplay, { exact: false });
-      }
-
-      await fireEvent.press(screen.getByTestId('back-button'));
-      expect(await screen.findByTestId('top-artist-row')).toBeTruthy();
-      expect(app.getPathname()).toBe('/search/results');
-      await fireEvent.press(screen.getByTestId('search-cancel'));
-      expect(await screen.findByTestId('search-bar')).toBeTruthy();
-      expect(app.getPathname()).toBe('/search');
+      const { port } = address;
+      probe.close((closeError) => {
+        if (closeError) {
+          reject(closeError);
+          return;
+        }
+        resolve(port);
+      });
     });
+  });
+}
+
+async function waitForHealth(baseUrl: string, timeoutMs = 5000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`${baseUrl}/api/health`);
+      if (response.ok) {
+        return;
+      }
+    } catch {
+      // Server is still starting.
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+
+  throw new Error(`Mock API server did not become healthy at ${baseUrl}`);
+}
+
+describe('Music Discovery starter smoke test', () => {
+  let apiProcess: ChildProcess | null = null;
+  const previousApiUrl = process.env.EXPO_PUBLIC_API_URL;
+
+  beforeAll(async () => {
+    const port = await findAvailablePort();
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const serverScript = path.resolve(__dirname, '../mock-api/server.ts');
+
+    apiProcess = spawn(process.execPath, [serverScript], {
+      env: {
+        ...process.env,
+        MOCK_API_HOST: '127.0.0.1',
+        MOCK_API_PORT: String(port),
+      },
+      stdio: 'ignore',
+    });
+
+    await waitForHealth(baseUrl);
+    process.env.EXPO_PUBLIC_API_URL = baseUrl;
+  });
+
+  afterAll(async () => {
+    if (previousApiUrl === undefined) {
+      delete process.env.EXPO_PUBLIC_API_URL;
+    } else {
+      process.env.EXPO_PUBLIC_API_URL = previousApiUrl;
+    }
+
+    if (apiProcess && apiProcess.exitCode === null) {
+      const processToStop = apiProcess;
+      await new Promise<void>((resolve) => {
+        processToStop.once('exit', () => resolve());
+        processToStop.kill('SIGTERM');
+      });
+    }
+  });
+
+  it('fetches and renders live discover data from the local mock API', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+          gcTime: 0,
+        },
+      },
+    });
+
+    await render(
+      <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+        <QueryClientProvider client={queryClient}>
+          <SearchDiscoverScreen />
+        </QueryClientProvider>
+      </SafeAreaProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('What do you want to listen to?')).toBeTruthy();
+    });
+
+    queryClient.clear();
   });
 });

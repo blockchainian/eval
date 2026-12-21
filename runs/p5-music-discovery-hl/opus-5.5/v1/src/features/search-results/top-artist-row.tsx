@@ -1,53 +1,47 @@
-import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import { FollowButton } from '@/components/ui/follow-button';
-import { Tappable } from '@/components/ui/tappable';
+import { StyleSheet, Text, View } from 'react-native';
+import { FollowButton } from '@/components/music/follow-button';
+import { VerifiedBadge } from '@/components/music/verified-badge';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { colors, sizes, spacing, typography } from '@/theme';
+import { colors, layout, spacing, typography } from '@/theme';
 import type { TopArtistSummary } from '@/types/music';
 
 export interface TopArtistRowProps {
   artist: TopArtistSummary;
-  onOpen: () => void;
+  onPress: () => void;
   onToggleFollow: () => void;
 }
 
-export function TopArtistRow({ artist, onOpen, onToggleFollow }: TopArtistRowProps) {
+export function TopArtistRow({ artist, onPress, onToggleFollow }: TopArtistRowProps) {
   return (
     <View style={styles.row}>
-      <Tappable
+      <HapticPressable
         testID="top-artist-row"
         accessibilityRole="button"
-        accessibilityLabel={`${artist.name}, ${artist.subtitle}${artist.verified ? ', verified' : ''}`}
-        hitSlop={0}
-        onPress={onOpen}
+        accessibilityLabel={`${artist.name}, ${artist.subtitle}`}
+        accessibilityHint="Opens artist profile"
+        onPress={onPress}
         style={styles.main}
       >
         <Image
           source={IMAGE_ASSETS[artist.imageKey]}
           style={styles.avatar}
           contentFit="cover"
-          accessible={false}
+          accessibilityIgnoresInvertColors
         />
         <View style={styles.text}>
           <View style={styles.nameRow}>
             <Text style={styles.name} numberOfLines={1}>
               {artist.name}
             </Text>
-            {artist.verified ? (
-              <SymbolView
-                name="checkmark.seal.fill"
-                tintColor={colors.verifiedBlue}
-                size={16}
-              />
-            ) : null}
+            {artist.verified ? <VerifiedBadge /> : null}
           </View>
           <Text style={styles.subtitle}>{artist.subtitle}</Text>
         </View>
-      </Tappable>
+      </HapticPressable>
       <FollowButton
-        testID="follow-button"
+        testID="top-artist-follow"
         artistName={artist.name}
         isFollowing={artist.isFollowing}
         onPress={onToggleFollow}
@@ -60,6 +54,8 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
+    paddingHorizontal: layout.screenPadding,
+    paddingVertical: spacing.sm,
     gap: spacing.md,
   },
   main: {
@@ -67,12 +63,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    minHeight: sizes.touchTarget,
   },
   avatar: {
-    width: sizes.artwork,
-    height: sizes.artwork,
-    borderRadius: sizes.artwork / 2,
+    width: layout.rowArtworkSize,
+    height: layout.rowArtworkSize,
+    borderRadius: layout.rowArtworkSize / 2,
   },
   text: {
     flex: 1,
@@ -89,7 +84,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   subtitle: {
-    ...typography.bodyRegular,
+    ...typography.body,
     color: colors.textSecondary,
   },
 });

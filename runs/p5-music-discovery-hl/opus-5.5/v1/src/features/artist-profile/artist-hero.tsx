@@ -1,39 +1,33 @@
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
+import { StyleSheet, Text, View } from 'react-native';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { colors, spacing, typography } from '@/theme';
+import { colors, layout, spacing, typography } from '@/theme';
 import type { AssetKey } from '@/types/music';
+
+const HERO_ASPECT_RATIO = 1179 / 954;
 
 export interface ArtistHeroProps {
   name: string;
   imageKey: AssetKey;
 }
 
-const HERO_ASPECT_RATIO = 954 / 1179;
-
 export function ArtistHero({ name, imageKey }: ArtistHeroProps) {
-  const { width } = useWindowDimensions();
-
   return (
-    <View style={{ height: Math.round(width * HERO_ASPECT_RATIO) }}>
+    <View style={styles.hero}>
       <Image
         source={IMAGE_ASSETS[imageKey]}
         style={StyleSheet.absoluteFill}
         contentFit="cover"
-        accessible={false}
+        accessibilityIgnoresInvertColors
       />
       <LinearGradient
-        colors={[colors.transparent, 'rgba(0, 0, 0, 0.35)']}
-        locations={[0.55, 1]}
+        colors={['rgba(0, 0, 0, 0.25)', colors.transparent, colors.transparent, 'rgba(0, 0, 0, 0.45)']}
+        locations={[0, 0.22, 0.55, 1]}
         style={StyleSheet.absoluteFill}
+        pointerEvents="none"
       />
-      <Text
-        style={styles.name}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        accessibilityRole="header"
-      >
+      <Text accessibilityRole="header" style={styles.name} numberOfLines={1} adjustsFontSizeToFit>
         {name}
       </Text>
     </View>
@@ -41,12 +35,16 @@ export function ArtistHero({ name, imageKey }: ArtistHeroProps) {
 }
 
 const styles = StyleSheet.create({
+  hero: {
+    width: '100%',
+    aspectRatio: HERO_ASPECT_RATIO,
+    justifyContent: 'flex-end',
+    backgroundColor: colors.surface,
+  },
   name: {
-    ...typography.artistHero,
+    ...typography.heroTitle,
     color: colors.textPrimary,
-    position: 'absolute',
-    left: spacing.lg,
-    right: spacing.lg,
-    bottom: spacing.xs,
+    paddingHorizontal: layout.screenPadding,
+    paddingBottom: spacing.sm + 2,
   },
 });

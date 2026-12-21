@@ -1,39 +1,45 @@
 import { ActionSheetIOS, Alert, Platform } from 'react-native';
 
-export interface MenuAction {
+export interface ActionMenuOption {
   label: string;
   onSelect: () => void;
   destructive?: boolean;
 }
 
-/**
- * Opens the platform's native action sheet with a trailing Cancel option.
- */
-export function showActionMenu(title: string, actions: MenuAction[]): void {
-  if (Platform.OS === 'ios') {
-    const destructiveIndex = actions.findIndex((action) => action.destructive);
+export interface ActionMenuConfig {
+  title?: string;
+  options: ActionMenuOption[];
+}
 
+export const ACTION_MENU_CANCEL_LABEL = 'Cancel';
+
+/**
+ * Opens a native action sheet (iOS) or alert (other platforms) listing the options plus Cancel.
+ */
+export function showActionMenu({ title, options }: ActionMenuConfig): void {
+  if (Platform.OS === 'ios') {
+    const destructiveIndex = options.findIndex((option) => option.destructive);
     ActionSheetIOS.showActionSheetWithOptions(
       {
         title,
-        options: [...actions.map((action) => action.label), 'Cancel'],
-        cancelButtonIndex: actions.length,
+        options: [...options.map((option) => option.label), ACTION_MENU_CANCEL_LABEL],
+        cancelButtonIndex: options.length,
         destructiveButtonIndex: destructiveIndex >= 0 ? destructiveIndex : undefined,
         userInterfaceStyle: 'dark',
       },
-      (index) => {
-        actions[index]?.onSelect();
+      (selectedIndex) => {
+        options[selectedIndex]?.onSelect();
       },
     );
     return;
   }
 
-  Alert.alert(title, undefined, [
-    ...actions.map((action) => ({
-      text: action.label,
-      onPress: action.onSelect,
-      style: action.destructive ? ('destructive' as const) : ('default' as const),
+  Alert.alert(title ?? '', undefined, [
+    ...options.map((option) => ({
+      text: option.label,
+      onPress: option.onSelect,
+      style: option.destructive ? ('destructive' as const) : ('default' as const),
     })),
-    { text: 'Cancel', style: 'cancel' as const },
+    { text: ACTION_MENU_CANCEL_LABEL, style: 'cancel' as const },
   ]);
 }

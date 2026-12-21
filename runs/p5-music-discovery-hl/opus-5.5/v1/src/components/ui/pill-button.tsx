@@ -1,6 +1,6 @@
 import { StyleSheet, Text } from 'react-native';
-import { Tappable } from '@/components/ui/tappable';
-import { colors, radius, sizes, spacing, typography } from '@/theme';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
+import { colors, radius, typography } from '@/theme';
 
 export interface PillButtonProps {
   label: string;
@@ -16,38 +16,40 @@ export function PillButton({
   testID,
 }: PillButtonProps) {
   return (
-    <Tappable
+    <HapticPressable
       testID={testID}
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ selected }}
-      hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
+      hitSlop={6}
       onPress={onPress}
       style={[styles.base, selected ? styles.selected : styles.default]}
     >
       <Text style={[styles.label, selected && styles.selectedLabel]}>
         {label}
       </Text>
-    </Tappable>
+    </HapticPressable>
   );
 }
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: sizes.chipHeight,
-    paddingHorizontal: spacing.lg,
+    minHeight: 32,
+    paddingHorizontal: 15,
     borderRadius: radius.pill,
     borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
+    alignSelf: 'flex-start',
   },
   default: {
-    backgroundColor: colors.chipSurface,
+    backgroundColor: colors.input,
   },
   selected: {
     backgroundColor: colors.accent,
   },
   label: {
-    ...typography.bodyRegular,
+    ...typography.body,
     fontSize: 14,
     color: colors.textPrimary,
   },

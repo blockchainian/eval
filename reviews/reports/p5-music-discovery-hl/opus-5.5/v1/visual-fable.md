@@ -1,87 +1,75 @@
-# cand-4 视觉还原度评审（vis-r2）
-
 ## Coverage
-
-- 评审范围：`reference/` 3 张、`rendered/` 3 张、`compare/` 14 张全部看过；`src/` 只用来定位样式行。
-- 方法：用 Pillow/numpy 在 1179×2556 原图上量包围盒、颜色和笔画宽度，数值都换算成 pt（像素 ÷ 3）。量测脚本在 `.scratch/m1.py`–`m12.py`。
-- 16 个组件全部对比过，每个组件最多一条。全局字体问题只在「Screen 1 layout & canvas」报一次，其他组件不再重复由字体引起的字宽差异。
-- 已排除：状态栏、灵动岛黑色胶囊、底部 Home 指示条、小于 2pt 的差异、字体栅格化差异。
-- 没发现凭空多出来的界面元素（无悬浮播放条、横幅、抽屉）。
-- 整体结论：三屏的结构、网格、配色、图片都对得上，主要区块位置偏差都在 3pt 以内；问题集中在字体、图标字形、配图裁切和个别字号。
+- 对比了 `reference/` 与 `rendered/` 的三张全屏图，以及 `compare/` 下全部 14 张对比图：3 张 overview，加 `s1-header-search`、`s1-start-browsing`、`s1-discover`、`s1-browse-all-tabs`、`s2-header-chips`、`s2-artist-event`、`s2-featuring`、`s2-results-list`、`s3-hero-header`、`s3-actions-tabs`、`s3-popular-tracks`。
+- 用 Pillow 在 1179×2556 原图上量了每个组件的包围盒、间距、圆角内缩、文字宽度和取样颜色，全部换算成 iOS pt；Screen 3 头图另做了图块匹配，六处偏移都是 0 pt。脚本和裁图在 `.scratch/`。
+- 画布色 `#141115` / `#111111`、16 pt 左右边距、Screen 2 顶部 `#211E21` 面板到 y=155 pt、各行 64 pt 行距、48 pt 封面、播放按钮 48 pt 都对得上；三屏都没有多出来的 mini-player、横幅或抽屉。
+- Top bar & avatar 的差异都在 2 pt 以内，不列。
+- 候选的正文字体比参考稿宽 3–19%，这一点只写在量到具体后果的组件里。
 
 ## Findings
 
 ### High
-
-无。
+None.
 
 ### Medium
+1. **[Start browsing grid] 卡片插图被放大裁掉，卡片尺寸和间距也偏** (`compare/s1-start-browsing.png`, `src/features/search-home/browse-tile.tsx:28`)
+   - **Evidence**: 倾斜方块的轮廓一致，左边沿各高度只差 1.3–2 pt，但方块里的图被放大：参考稿 Podcasts 能看到完整的 “GOOD HANG” 字样和整张封面，候选只剩 “GOO / HAN”；Music 封面底部的标志同样被裁掉，放大倍数目测约 1.4 倍，未做像素测量。卡片 172.7×64.0 pt，参考 174.3×66.3 pt；列间距 16.0 对 14.7 pt，行间距 16.0 对 14.3 pt；圆角约 3–4 pt 对约 6 pt，顶行内缩 1.7 对 4.3 pt；标签宽 3–6%，Music 43.3 对 40.7 pt，Podcasts 68.7 对 64.7 pt；标签距卡片顶 13.0 对 14.3 pt。四个底色一致。
+   - **Impact**: 四张卡的插图一眼看上去更大、更糊、内容不全，卡片略矮、角更方。
 
-1. **[Screen 1 layout & canvas] 全局用了系统字体，字形和字宽跟参考不一致** (`compare/overview-screen-1.png`, `src/theme/tokens.ts:60`)
-   - **Evidence**: `typography` 没有设 `fontFamily`，三屏文字全是系统字体，参考是另一套圆润的几何字体。同字号下候选文字普遍更宽更重：S1 标题 “Search” 70.7→74.3pt；S2 副标题 “Song • Laufey” 79.3→89.0pt（+12%）；S3 播放量 “937,554,546” 72.3→84.3pt（+17%），“Video • 126,318,780” 129.3→155.0pt（+20%）；Featuring 卡片标题 “This Is Laufey” 76.7→90.3pt（+18%），第三张卡片的截断从 “presents Best Po…” 变成 “presents Best…”；底栏 “Your Library” 59→64pt。次级文字颜色也偏暗：参考约 (194–197)，候选 (179,179,179)（`src/theme/tokens.ts:14`）。画布底色 (20,17,21) 和各区块位置都对得上。
-   - **Impact**: 三屏一眼看上去字更挤更粗，还改变了一处标题截断。
+2. **[Browse all] “2025” 插图太小太靠下，几乎看不出来** (`compare/s1-browse-all-tabs.png`, `src/features/search-home/browse-tile.tsx:42`)
+   - **Evidence**: 参考稿插图从卡片顶往下约 20 pt 就出现，在 +30 pt 和 +45 pt 处左边沿分别在 x≈156 和 149 pt，亮黄和亮绿的 “2025” 字样清楚可读。候选在 +30 和 +45 pt 处没有任何插图像素，到 +60 pt 才出现，左边沿 x≈156 pt，露出的只是一小块带圆环的深色图形，其余被标签栏渐变盖住。标签距卡片顶 13.0 对 14.7 pt；“2025 in Podcasts” 两行行距 19.7 对 22.3 pt；“2025 in Music” 宽 104.7 对 98.7 pt。顶部渐变色一致，`#8F7204` 对 `#8C7204`，`#61800A` 对 `#61810B`。
+   - **Impact**: 两张卡右侧本该醒目的斜置 “2025” 图案基本消失，卡片看起来像只有渐变和文字。
 
-2. **[Start browsing grid] 磁贴配图放大并且裁切过多** (`compare/s1-start-browsing.png`, `src/features/search-home/browse-tile.tsx:67`)
-   - **Evidence**: 磁贴本身的位置、尺寸、颜色都一致（行 1 y 231–295pt，行 2 y 311–375pt）。配图内容比参考大：Music 封面用多尺度相关匹配估出约 1.35 倍；Podcasts 封面在参考里能看到完整的 “GOOD HANG” 和左上角 logo，候选只剩 “GOO / HAN”。配图左边缘在顶部往左多出约 5pt（153.7→148.3pt），下方拐角往右约 6pt（148.7→154.7pt）。标签高 2pt（y 244.0→242.0pt），宽 +6%（Music 40.7→43.3pt）。
-   - **Impact**: 四张磁贴的配图一眼就能看出比参考大、内容被切掉。
+3. **[Bottom tab bar] 三个图标换了形状，文字偏高偏宽** (`compare/s1-browse-all-tabs.png`, `src/app/(tabs)/_layout.tsx:36`)
+   - **Evidence**: 三屏都一样。Home 是带烟囱和门的房子，参考是纯轮廓房子；Search 是实心粗柄放大镜，参考是双环放大镜；Your Library 是一排书的图形，参考是两条竖线加一块斜板。Create 加号 19.3 对 22.0 pt。文字 y=802.3–810.3 pt，参考 806.0–814.0 pt，高了 3.7 pt；图标到文字的间隙 7.0 对 9.7 pt。文字宽 5–9%：Home 29.7 对 28.3，Search 35.7 对 32.7，Your Library 64.0 对 59.0，Create 34.3 对 32.3 pt。未选中色 `#B3B3B3` 对约 `#C3C0C3`。上方渐变更重：Screen 2 第 4 行标题最亮处 `#C7C6C7` 对 `#F3F0F3`，Screen 3 第 4 行播放数 `#7E7D7E` 对 `#9B9B9B`。四个标签的水平位置和选中态一致，没有多出 mini-player。
+   - **Impact**: 不用并排也能看出 Your Library 和 Home 图标不是同一套，文字贴图标更近，标签栏上方的内容被压得更暗。
 
-3. **[Discover something new] 卡片标签字号偏大约 18%，圆角偏小，底部压暗更重** (`compare/s1-discover.png`, `src/features/search-home/discover-card.tsx:65`)
-   - **Evidence**: 标签宽度 “Music for you” 77.3→91.0pt（+18%），“#avoidant” 61.0→69.3pt（+14%），“#sad girl” 52.0→59.7pt（+15%）；字高 11.7→14.0pt（+20%）。卡片圆角参考约 8pt，候选约 4pt（`:55`）。卡片高 193.0→190.4pt（底边 628.0→625.7pt）。底部渐变更暗：卡片下半段平均亮度低 20–35%（卡 1 约 31–46→21–36，卡 3 约 55–103→41–79；`:34`）。
-   - **Impact**: 标签明显更大，几乎占满卡片宽度；卡片角更方、下半截更黑。
+4. **[Sticky search header & filter chips] 搜索框偏窄，Cancel 明显偏大** (`compare/s2-header-chips.png`, `src/features/search-results/search-results-header.tsx:140`)
+   - **Evidence**: 搜索框约 299×32 pt，参考约 307×32 pt，右边沿 x≈315 对 323 pt；圆角约 6 对约 8 pt，顶行内缩 4.0 对 5.7 pt。Cancel 文字 47.7×12.0 pt，参考 38.0×9.3 pt，大了 25%，起点 x=328.0 对 338.0 pt。清除按钮 × 13.7 对 12.3 pt，纯白 `#FFFFFF` 且更粗，参考是灰色 `#C2BFC2`，位置左移 9.4 pt，x=290.3 对 299.7 pt。筛选胶囊底色 `#373438`，参考 `#403E41`；胶囊文字宽 6–11%，Songs 38.7 对 35.3，Playlists 50.7 对 45.7 pt，第 5 个胶囊起点 x=356.7 对 349.7 pt。`laufey` 文字 44.3 对 42.7 pt。顶部面板颜色和高度一致。
+   - **Impact**: Cancel 和 × 比参考稿抢眼，搜索框右端短一截，胶囊和搜索框同色，少了一层明暗区分。
 
-4. **[Browse all] 大磁贴配图明显放大，双行标签行距偏紧** (`compare/s1-browse-all-tabs.png`, `src/features/search-home/browse-tile.tsx:77`)
-   - **Evidence**: “2025 in Music” 配图里的黑色卡片左边缘比参考往左多出 12–23pt（同一高度上 144.0→124.3pt、138.3→121.0pt），图案被放大并裁掉右侧。“2025 in Podcasts” 两行行距 22.3→19.3pt（−13%）。标签高 3.6pt（y 696.3→692.7pt），宽 +6%（98.7→104.7pt）。标题 “Browse all” 高 1.7pt，磁贴顶边 683.0→681.7pt。
-   - **Impact**: 配图占掉磁贴右半边更多面积，跟参考的构图不一样。
-
-5. **[Bottom tab bar] Home 和 Your Library 图标字形不对，渐变遮罩起点低约 30pt** (`compare/s3-popular-tracks.png`, `src/app/(tabs)/_layout.tsx:54`)
-   - **Evidence**: 三屏共用。Home 参考是无烟囱的线框小屋，候选是带烟囱和实心门的 SF Symbol `house`；Your Library 参考是“两根竖条加一块斜板”，候选是书架图标 `books.vertical`（`:64`）。选中的 Search 图标笔画更粗（中位笔画 2.3→3.3pt）。图标整体低 2–2.7pt（顶边 775.7→778.3pt），标签高 1.3–1.7pt，图标和标签间距 9.7→6.6pt；Create 加号 22→20pt。渐变遮罩：S1 上参考的磁贴从约 703pt 就开始变暗，候选到约 733pt 才开始（`TAB_BAR_FADE_HEIGHT = 36`，`:11`）。
-   - **Impact**: 四个图标里两个一眼就能看出不是同一套，底栏上方内容也比参考亮。
-
-6. **[Sticky search header & filter chips] Cancel 字号偏大 18%，筛选胶囊逐个变宽累计右移 14pt** (`compare/s2-header-chips.png`, `src/features/search-results/search-field-header.tsx:136`)
-   - **Evidence**: “Cancel” 38.0×9.3→44.7×11.0pt（宽高都 +18%），左边缘 338.0→330.7pt。输入框右边缘 322.3→317.3pt（窄 5pt），高 32→34pt（`:114`）；清除按钮 X 左移 10pt（299.7→289.3pt）；查询文字高 14.3→15.7pt（+10%，`:122`）。胶囊整体低 2pt（y 115–147→117–149pt），每个宽 4–6pt（Songs 67.6→72.7pt，Playlists 78.7→85.0pt；`src/components/ui/pill-button.tsx:51`），间距 9.4→8.0pt，第 5 个胶囊起点 346.3→360.3pt（+14pt），参考露出 “Profil”，候选只露出 “Pr”。头部底边 155→157pt。
-   - **Impact**: Cancel 明显更大，胶囊一排的节奏和右侧露出的内容跟参考不一样。
-
-7. **[Full-bleed artist hero] 歌手名大约 10%，返回箭头大 18% 且更粗** (`compare/s3-hero-header.png`, `src/features/artist-profile/artist-hero.tsx:45`)
-   - **Evidence**: “Laufey” 包围盒 142.3×43.7→156.3×48.0pt（宽 +9.8%，高 +9.9%），中位笔画 8.3→9.3pt，底边 307.0→310.3pt（低 3.3pt）；候选字号 54、字距 −3（`src/theme/tokens.ts:67`）。返回箭头 8.3×15.3→10.3×18.0pt（高 +18%），笔画 2→3pt（`src/screens/artist-profile-screen.tsx:102`）。头图高度（318.7 vs 318.0pt）、裁切和明暗都一致。
-   - **Impact**: 头图上最显眼的歌手名比参考更大更重，刚好卡在 10% 这条线上。
+5. **[Upcoming event row] 副标题被截断，日期和加号偏大** (`compare/s2-artist-event.png`, `src/components/music/event-row.tsx:81`)
+   - **Evidence**: 参考稿完整显示 “Event • Madison Square Garden, New York”，x=77.3–323.3 pt；候选字更宽，排到 x=339.3 pt 后截成 “… New Y…”。“Dec” 宽 19.7 对 16.3 pt，大了 20%；“12” 宽 18.3 对 16.0 pt。右侧加号圆圈 20.0 对 16.7 pt，大了 20%，颜色 `#B3B3B3` 对 `#C2BFC2`。日期方块 48×48 pt、位置和圆角一致，底色 `#1F1C1F` 对 `#211E21`。
+   - **Impact**: 场馆后面的城市名读不全，这一行右侧的加号也比参考稿重。
 
 ### Low
+1. **[Screen 1 layout & canvas] Discover 标题下方间距偏小，后面两段整体上移** (`compare/overview-screen-1.png`, `src/features/search-home/search-home-screen.tsx:161`)
+   - **Evidence**: “Discover something new” 标题到卡片的间距 17.0 pt，参考 21.0 pt。Discover 卡片顶 y=431.0 对 435.7 pt，“Browse all” 标题顶 641.7 对 648.0 pt，Browse all 卡片顶 677.0 对 681.7 pt，累计上移 4.7–6.3 pt。搜索栏到 “Start browsing” 的间距、画布色、左右边距和顶部安全区都一致。
+   - **Impact**: 并排看时屏幕下半部分略微上提，Browse all 卡片多露出约 5 pt。
 
-1. **[Top bar & avatar] 相机图标字形不同** (`compare/s1-header-search.png`, `src/features/search-home/search-home-header.tsx:35`)
-   - **Evidence**: 候选用的 SF Symbol 右上角多一个闪光灯小点，机身更扁：24.0×20.0→23.3×18.3pt，笔画 2.0→1.3pt。头像（32pt，x 16–48，y 75–107）和标题位置一致。
-   - **Impact**: 并排看能看出图标不是同一个。
+2. **[Search entry bar] 放大镜偏小，占位文字右移** (`compare/s1-header-search.png`, `src/features/search-home/search-home-header.tsx:56`)
+   - **Evidence**: 放大镜 17.7×17.7 pt，参考 21.0×21.0 pt，小 16% 且线更细。占位文字起点 x=66.7 对 64.7 pt，宽 222.7 对 217.3 pt。白底栏 361×48 pt、圆角和位置一致。
+   - **Impact**: 搜索图标比参考稿轻，文字离图标远一点。
 
-2. **[Search entry bar] 占位文字偏粗** (`compare/s1-header-search.png`, `src/features/search-home/search-bar-link.tsx:48`)
-   - **Evidence**: 占位文字中位笔画 1.33→1.67pt（+25%），深色像素多 30%，宽 217.3→222.7pt。搜索条本身（x 16–377，y 127–175，圆角）完全一致。
-   - **Impact**: 参考是常规字重，候选像中等字重，层次略重。
+3. **[Discover something new] 底部遮罩偏暗，标签偏宽** (`compare/s1-discover.png`, `src/features/search-home/discover-card.tsx:55`)
+   - **Evidence**: 第 1 张卡最底 10 pt 的平均亮度 24–28，参考 49–54；第 3 张 10–14 对 22–29。“Music for you” 宽 82.0 对 77.3 pt，“#sad girl” 53.3 对 52.0 pt。卡片 109.7×189.7 pt 对 110.7×191.3 pt，间距 16 pt，圆角内缩曲线接近，4 pt 处 0.7 对 1.3 pt。标签到卡底的距离一致，14.3 对 14.0 pt。
+   - **Impact**: 卡片下半截比参考稿更黑，图片底部细节被压掉一些。
 
-3. **[Top artist result row] 认证徽章偏大，Follow 按钮矮 2pt** (`compare/s2-artist-event.png`, `src/features/search-results/top-artist-row.tsx:42`)
-   - **Evidence**: 徽章 10.7→13.7pt（+28%），蓝色更饱和 (31,120,231)→(25,120,244)。Follow 外框高 34→32pt，文字 38.7×9.0→42.7×10.3pt（`src/components/ui/follow-button.tsx:50`）。整行低 2pt（头像顶 171→173pt）。
-   - **Impact**: 徽章相对名字显得偏大。
+4. **[Top artist result row] 认证徽章偏大，Follow 胶囊略扁** (`compare/s2-artist-event.png`, `src/components/music/verified-badge.tsx:4`)
+   - **Evidence**: 徽章 13.7×13.7 pt，参考 10.3×10.3 pt，大了 33%。Follow 胶囊 74.7×32.0 pt，参考 72.3×34.0 pt；描边约 1.0 pt `#7C7C7C` 对约 1.3 pt `#868487`；文字宽 42.7 对 38.7 pt。“Artist” 颜色 `#B3B3B3` 对 `#C1BEC1`。头像 48 pt 圆形和名字位置一致。
+   - **Impact**: 名字旁的蓝色徽章更显眼，Follow 按钮略矮略宽。
 
-4. **[Upcoming event row] 日期块文字和加号图标略大** (`compare/s2-artist-event.png`, `src/components/music/event-row.tsx:62`)
-   - **Evidence**: “Dec” 宽 16.3→19.7pt（+20%），“12” 宽 16.0→18.3pt。加号图标 16.7→18.3pt（+10%），笔画 1.7→1.3pt，颜色 (194,191,194)→(179,179,179)（`src/components/ui/save-button.tsx:18`）。整行低 2pt（日期块 y 235–283→237–285pt）。
-   - **Impact**: 日期块里的字更挤，加号更细更暗。
+5. **[Featuring Laufey carousel] 说明文字偏宽，封面间距略大** (`compare/s2-featuring.png`, `src/features/search-results/featuring-section.tsx:56`)
+   - **Evidence**: 封面间距 17.3 pt，参考 15.7 pt；封面 112.3 对 113.3 pt。“This Is Laufey” 宽 86.7 对 79.3 pt，“Laufey Radio” 80.3 对 76.0 pt，第三个标题因此早一个字符截断，“Best P…” 对 “Best Po…”。标题位置、封面图和两行限制一致。
+   - **Impact**: 并排看时第二、三张封面右移约 2–4 pt，文字略显松。
 
-5. **[Featuring Laufey carousel] 区块标题上移，跟上一行间距缩小约 4pt** (`compare/s2-featuring.png`, `src/features/search-results/featuring-shelf.tsx:73`)
-   - **Evidence**: 标题 “Featuring Laufey” y 307.3→305.0pt（高 2.3pt），而上方活动行低 2pt，间距合计少约 4pt。封面位置和尺寸一致（114.3 vs 112.7pt，间距 129.3pt 相同）。第三张卡片标题的截断差异来自全局字体，已在 Medium 1 报。
-   - **Impact**: 标题跟上一行贴得稍紧。
+6. **[Mixed results list] 副标题偏宽，图标偏大，封面带圆角** (`compare/s2-results-list.png`, `src/features/search-results/search-result-row.tsx:66`)
+   - **Evidence**: “Song • Laufey” 宽 89.0 pt，参考 79.3 pt，宽 12%，圆点两侧空得更开；颜色 `#B3B3B3` 对 `#C4C1C4`。加号圆圈 20.0 对 16.7 pt。三点图标 x=314.7–331.3 对 319.3–335.3 pt，左移 4.6 pt，点径 3.3 对 2.7 pt。封面顶行内缩 2.3 pt，参考 0 pt 为直角。各行整体高 1.3–1.7 pt。行距 64 pt、封面 48 pt、标题层级一致。
+   - **Impact**: 右侧操作图标更大更靠左，副标题字距更松，封面角略圆。
 
-6. **[Mixed results list] 行整体上移 2–3pt，行尾图标位置和样式有偏差** (`compare/s2-results-list.png`, `src/features/search-results/result-row.tsx:41`)
-   - **Evidence**: 缩略图顶边 515→513pt、708→705pt；缩略图 49.3→48.0pt，候选有约 2pt 圆角，参考是直角（`:67`）。“…” 左移 4.6pt（319.3→314.7pt），点更大（2.7→3.3pt）。加号 16.7→18.3pt，笔画更细，颜色 194→179。副标题颜色 (196)→(179)。
-   - **Impact**: 并排看行尾两个图标的间距和粗细不一样。
+7. **[Full-bleed artist hero] 标题字形偏矮，返回箭头偏大，上下遮罩偏暗** (`compare/s3-hero-header.png`, `src/features/artist-profile/artist-hero.tsx:25`)
+   - **Evidence**: “Laufey” 宽度相同，142.3 对 142.0 pt，但字形高 39.7 对 43.7 pt，矮 9%，底边高 2.3 pt。返回箭头 10.3×19.0 pt，参考 8.3×15.3 pt，左移 3 pt。顶部多了一层暗化，y=5 pt 行平均亮度 78 对 102；底部更黑，y=240–260 pt 为 23–26 对 32–33，最后几行 5 对 9。头图高 318.0 对 318.3 pt，图片裁切位置完全一致。
+   - **Impact**: 艺人名显得更扁更重，状态栏下方和头图底部都比参考稿暗一档。
 
-7. **[Listener count & action row] 听众数下移、操作行上移，间距缩小 5pt** (`compare/s3-actions-tabs.png`, `src/features/artist-profile/artist-actions.tsx:100`)
-   - **Evidence**: 听众数 y 330.3→333.0pt（低 2.7pt）；操作行高 2.3pt（小封面 356.0→353.7pt，播放键 352.0→349.7pt）。随机播放图标 23.0×20.0→21.7×17.0pt（高 −15%），颜色 196→179（`:65`）。小封面描边 (167)→(138)（`:122`）。Follow 文字 38.7→42.7pt。播放键 48pt、颜色 (30,216,96) 一致。
-   - **Impact**: 文字和按钮行贴得更近，随机图标更扁更暗。
+8. **[Listener count & action row] 听众数文字偏宽，随机播放图标偏小** (`compare/s3-actions-tabs.png`, `src/features/artist-profile/artist-actions.tsx:69`)
+   - **Evidence**: “36.2M monthly listeners” 宽 154.7 pt，参考 140.0 pt，宽 10.5%，颜色 `#B3B3B3` 对 `#C2C2C2`。随机播放图标 20.0×15.7 pt，参考 22.7×20.0 pt，且是实心箭头的另一款图形。三点图标 x=175.3–193.7 对 171.3–189.3 pt，颜色 `#B3B3B3` 对 `#FFFFFF`。Follow 胶囊 74.7 对 72.3 pt 宽，文字 42.7 对 38.7 pt。播放三角 16.7×18.7 对 14.7×16.7 pt。预览缩略图描边亮度 155 对 168。缩略图外框 32×40 pt、播放按钮 48 pt 和绿色一致。
+   - **Impact**: 这一行的灰色图标比参考稿小而暗，三点从白色变成灰色。
 
-8. **[Artist content tabs] 选中下划线更粗更高，标签逐个右移** (`compare/s3-actions-tabs.png`, `src/features/artist-profile/artist-tabs.tsx:91`)
-   - **Evidence**: 下划线粗 2→3pt，y 438.0–440.0→434.7–437.7pt（高 3.3pt），宽 44.0→46.3pt。标签起点 Clips 82.7→85.0pt，Events 143.0→147.7pt，Merch 216.0→222.7pt（+6.7pt）；标签顶边 415→413pt；未选中颜色 190→179。
-   - **Impact**: 下划线更重，靠右的标签位置偏了几 pt。
+9. **[Artist content tabs] 下划线偏粗且带圆头** (`compare/s3-actions-tabs.png`, `src/features/artist-profile/artist-tabs.tsx:71`)
+   - **Evidence**: 下划线厚 3.0 pt、两端圆头，参考厚 2.0 pt、直角；顶边 y=436.7 对 438.0 pt；宽 46.3 对 44.0 pt。“Music” 宽 44.0 对 41.0 pt，后面三个标签起点各晚 2.3–2.7 pt。未选中色 `#B3B3B3` 对 `#BDBDBD`。标签间距约 26.5 pt 和绿色一致。
+   - **Impact**: 选中指示条比参考稿厚一半，并排看更重。
 
-9. **[Popular tracks list] 序号偏大 22%，“…” 偏亮，副标题上移** (`compare/s3-popular-tracks.png`, `src/features/artist-profile/popular-track-row.tsx:95`)
-   - **Evidence**: 序号数字高 9.3→11.3–11.7pt（+22%），x 右移约 1.7pt。副标题高 2.6pt（532.3→529.7pt），标题和副标题间距约 13→9pt。“…” 颜色 (135)→(179)，宽 18.0→16.7pt，右移 2.7pt（`:73`）。封面和行位置一致（y 500–548pt，行距 64pt）。
-   - **Impact**: 序号和行尾图标比参考抢眼。
+10. **[Popular tracks list] 播放数字距偏宽，三点偏亮，整体下移 2 pt** (`compare/s3-popular-tracks.png`, `src/features/artist-profile/popular-track-row.tsx:116`)
+    - **Evidence**: “937,554,546” 宽 84.3 pt，参考 72.3 pt，宽 17%；第 3 行 “Video • 126,318,780” 宽 154.3 对 129.3 pt，宽 19%；颜色 `#B3B3B3` 对 `#BEBEBE`。右侧三点 `#B3B3B3`，参考 `#878787`，点径 3.3 对 2.7 pt，右移约 2 pt。封面 y=502–550 对 500–548 pt，标题顶 510.7 对 507.7 pt。行距 64 pt、序号、封面 48 pt 和圆角、标题宽度一致。
+    - **Impact**: 播放数看起来被拉开，行尾三点比参考稿亮很多。
 
-COUNTS: H=0 M=7 L=9
-
+COUNTS: H=0 M=5 L=10

@@ -1,40 +1,11 @@
-import { StyleSheet, type ColorValue } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Tabs } from 'expo-router';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import { colors } from '@/theme';
+import { SymbolView } from 'expo-symbols';
+import { TabBarBackground } from '@/components/ui/tab-bar-background';
+import { colors, layout } from '@/theme';
 
 export const unstable_settings = {
   anchor: 'search',
 };
-
-const TAB_BAR_FADE_HEIGHT = 36;
-
-function TabBarBackground() {
-  return (
-    <LinearGradient
-      colors={['rgba(20, 17, 21, 0)', 'rgba(20, 17, 21, 0.8)', colors.background]}
-      locations={[0, 0.3, 0.55]}
-      style={styles.background}
-      pointerEvents="none"
-    />
-  );
-}
-
-function renderIcon(name: SymbolViewProps['name']) {
-  function TabIcon({ color, focused }: { color: ColorValue; focused: boolean }) {
-    return (
-      <SymbolView
-        name={name}
-        tintColor={color}
-        size={26}
-        weight={focused ? 'bold' : 'regular'}
-      />
-    );
-  }
-
-  return TabIcon;
-}
 
 export default function TabsLayout() {
   return (
@@ -44,50 +15,53 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.textPrimary,
         tabBarInactiveTintColor: colors.textSecondary,
-        tabBarBackground: TabBarBackground,
-        tabBarLabelStyle: styles.label,
-        tabBarStyle: styles.bar,
+        tabBarBackground: () => <TabBarBackground />,
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '500' },
+        tabBarStyle: {
+          position: 'absolute',
+          backgroundColor: colors.transparent,
+          borderTopWidth: 0,
+          elevation: 0,
+          height: undefined,
+          minHeight: layout.tabBarHeight,
+        },
+        sceneStyle: { backgroundColor: colors.background },
       }}
     >
       <Tabs.Screen
         name="home"
-        options={{ title: 'Home', tabBarIcon: renderIcon('house') }}
+        options={{
+          title: 'Home',
+          tabBarIcon: ({ color, focused }) => (
+            <SymbolView name={focused ? 'house.fill' : 'house'} tintColor={color} size={25} />
+          ),
+        }}
       />
       <Tabs.Screen
         name="search"
-        options={{ title: 'Search', tabBarIcon: renderIcon('magnifyingglass') }}
+        options={{
+          title: 'Search',
+          tabBarIcon: ({ color }) => (
+            <SymbolView name="magnifyingglass" weight="bold" tintColor={color} size={25} />
+          ),
+        }}
       />
       <Tabs.Screen
         name="library"
         options={{
           title: 'Your Library',
-          tabBarIcon: renderIcon('books.vertical'),
+          tabBarIcon: ({ color }) => (
+            <SymbolView name="books.vertical" tintColor={color} size={25} />
+          ),
         }}
       />
       <Tabs.Screen
         name="create"
-        options={{ title: 'Create', tabBarIcon: renderIcon('plus') }}
+        options={{
+          title: 'Create',
+          tabBarIcon: ({ color }) => <SymbolView name="plus" tintColor={color} size={25} />,
+        }}
       />
     </Tabs>
   );
 }
-
-const styles = StyleSheet.create({
-  bar: {
-    position: 'absolute',
-    backgroundColor: 'transparent',
-    borderTopWidth: 0,
-    elevation: 0,
-  },
-  background: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    top: -TAB_BAR_FADE_HEIGHT,
-  },
-  label: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-});

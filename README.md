@@ -81,7 +81,7 @@
 | GPT-6.3-Astra<sup>★</sup> | medium | 6m 47s | 1,528 | 227 | [0/5/6](reviews/reports/p5-music-discovery-hl/gpt-6.3-astra/v1/summary.md) | 7.2 | [0/3/10](reviews/reports/p5-music-discovery-hl/gpt-6.3-astra/v1/visual-summary.md) |
 | GPT-6.2-Sol | medium | 20m 8s | 1,251 | 204 | [0/5/6](reviews/reports/p5-music-discovery-hl/gpt-6.2-sol/v1/summary.md) | 8.8 | [0/3/10](reviews/reports/p5-music-discovery-hl/gpt-6.2-sol/v1/visual-summary.md) |
 | Gemini-4-neon<sup>1</sup> | medium | 28m 20s | 3,113 | 557 | [1/6/5](reviews/reports/p5-music-discovery-hl/gemini-4-neon/v1/summary.md) | 3.9 | [0/5/10](reviews/reports/p5-music-discovery-hl/gemini-4-neon/v1/visual-summary.md) |
-| Opus 5.5 | high | 20m 5s | 2,986 | 407 | [0/3/8](reviews/reports/p5-music-discovery-hl/opus-5.5/v1/summary.md) | 3.7 | [0/6/10](reviews/reports/p5-music-discovery-hl/opus-5.5/v1/visual-summary.md) |
+| Opus 5.5 | high | 20m 44s | 2,956 | 841 | [0/6/5](reviews/reports/p5-music-discovery-hl/opus-5.5/v1/summary.md) | 3.7 | [0/5/11](reviews/reports/p5-music-discovery-hl/opus-5.5/v1/visual-summary.md) |
 
 <sup>1</sup> with `inject-ux-review` hook
 

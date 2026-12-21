@@ -1,29 +1,33 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toggleArtistFollow } from '@/lib/api/client';
-import { applyFollowState } from '@/lib/api/cache-sync';
-import { queryKeys } from '@/lib/api/query-keys';
+import {
+  cancelLibraryQueries,
+  invalidateLibraryQueries,
+  writeFollowState,
+} from '@/lib/api/cache-sync';
 
-interface FollowInput {
+export interface FollowArtistInput {
   slug: string;
   following: boolean;
 }
 
+/**
+ * Follows or unfollows an artist via POST /api/artists/:slug/follow,
+ * optimistically updating every screen that shows the artist.
+ */
 export function useFollowArtist() {
-  const client = useQueryClient();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ slug, following }: FollowInput) =>
+    mutationFn: ({ slug, following }: FollowArtistInput) =>
       toggleArtistFollow(slug, following),
     onMutate: async ({ slug, following }) => {
-      await client.cancelQueries({ queryKey: queryKeys.artist(slug) });
-      applyFollowState(client, slug, following);
+      await cancelLibraryQueries(queryClient);
+      writeFollowState(queryClient, slug, following);
     },
     onSuccess: (response) => {
-      applyFollowState(client, response.slug, response.isFollowing);
+      writeFollowState(queryClient, response.slug, response.isFollowing);
     },
-    onError: () => {
-      void client.invalidateQueries({ queryKey: queryKeys.searchAll });
-      void client.invalidateQueries({ queryKey: queryKeys.artistAll });
-    },
+    onSettled: () => invalidateLibraryQueries(queryClient),
   });
 }

@@ -1,18 +1,21 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { SaveButton } from '@/components/ui/save-button';
-import { colors, radius, sizes, spacing, typography } from '@/theme';
+import { SaveToggleButton } from '@/components/music/save-toggle-button';
+import { colors, layout, radius, spacing, typography } from '@/theme';
 import type { ArtistEventItem } from '@/types/music';
 
 export interface EventRowProps {
   event: ArtistEventItem;
-  onToggleSave: () => void;
+  onToggleSaved: () => void;
 }
 
-export function EventRow({ event, onToggleSave }: EventRowProps) {
+/**
+ * Event date badge, title and subtitle with a ⊕ save toggle.
+ */
+export function EventRow({ event, onToggleSaved }: EventRowProps) {
   return (
-    <View style={styles.row}>
+    <View style={styles.row} testID={`event-row-${event.id}`}>
       <View
-        style={styles.date}
+        style={styles.dateBadge}
         accessible
         accessibilityLabel={`${event.monthShort} ${event.dayOfMonth}`}
       >
@@ -23,21 +26,15 @@ export function EventRow({ event, onToggleSave }: EventRowProps) {
         <Text style={styles.title} numberOfLines={1}>
           {event.title}
         </Text>
-        <Text
-          style={styles.subtitle}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.9}
-        >
+        <Text style={styles.subtitle} numberOfLines={1}>
           {event.subtitle}
         </Text>
       </View>
-      <SaveButton
+      <SaveToggleButton
         testID={`save-${event.id}`}
-        title={`${event.title}, ${event.venue}`}
+        itemTitle={`${event.title} ${event.monthShort} ${event.dayOfMonth}`}
         isSaved={event.isSaved}
-        onPress={onToggleSave}
-        style={styles.trailing}
+        onPress={onToggleSaved}
       />
     </View>
   );
@@ -48,19 +45,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
+    paddingLeft: layout.screenPadding,
+    paddingRight: spacing.xs,
+    paddingVertical: spacing.sm,
   },
-  date: {
-    width: sizes.artwork,
-    height: sizes.artwork,
+  dateBadge: {
+    width: layout.rowArtworkSize,
+    height: layout.rowArtworkSize,
     borderRadius: radius.xs,
     borderCurve: 'continuous',
-    backgroundColor: colors.dateSurface,
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   month: {
-    fontSize: 11,
-    fontWeight: '700',
+    ...typography.label,
     color: colors.textPrimary,
   },
   day: {
@@ -68,20 +67,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.textPrimary,
     fontVariant: ['tabular-nums'],
+    lineHeight: 20,
   },
   text: {
     flex: 1,
     gap: spacing.xxs,
+    marginRight: -spacing.sm,
   },
   title: {
     ...typography.rowTitle,
     color: colors.textPrimary,
   },
   subtitle: {
-    ...typography.bodyRegular,
+    ...typography.body,
     color: colors.textSecondary,
-  },
-  trailing: {
-    marginRight: -spacing.md,
   },
 });

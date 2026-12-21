@@ -1,87 +1,81 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/api/query-keys';
-import type {
-  ArtistProfileResponse,
-  PlaybackState,
-  SearchResponse,
-} from '@/types/music';
+import type { ArtistProfileResponse, SearchResponse } from '@/types/music';
 
 /**
- * Keeps every cached screen payload consistent after a mutation so that
- * Search Results and Artist Profile always show the same follow/saved state.
+ * Writes an artist's follow state into every cached search and artist payload,
+ * so Screen 2 and Screen 3 stay in sync without waiting for a refetch.
  */
-export function applyFollowState(
-  client: QueryClient,
+export function writeFollowState(
+  queryClient: QueryClient,
   slug: string,
   isFollowing: boolean,
 ): void {
-  client.setQueriesData<SearchResponse>(
-    { queryKey: queryKeys.searchAll },
-    (data) => {
-      if (!data?.topArtist || data.topArtist.slug !== slug) {
-        return data;
-      }
+  queryClient.setQueriesData<SearchResponse>({ queryKey: queryKeys.searchAll }, (data) => {
+    if (!data?.topArtist || data.topArtist.slug !== slug) {
+      return data;
+    }
 
-      return { ...data, topArtist: { ...data.topArtist, isFollowing } };
-    },
-  );
+    return { ...data, topArtist: { ...data.topArtist, isFollowing } };
+  });
 
-  client.setQueryData<ArtistProfileResponse>(queryKeys.artist(slug), (data) =>
+  queryClient.setQueryData<ArtistProfileResponse>(queryKeys.artist(slug), (data) =>
     data ? { ...data, isFollowing } : data,
   );
 }
 
-export function applySavedState(
-  client: QueryClient,
+/**
+ * Writes a library item's saved state into every cached search and artist payload.
+ */
+export function writeSavedState(
+  queryClient: QueryClient,
   itemId: string,
   isSaved: boolean,
 ): void {
-  client.setQueriesData<SearchResponse>(
-    { queryKey: queryKeys.searchAll },
-    (data) => {
-      if (!data) {
-        return data;
-      }
+  queryClient.setQueriesData<SearchResponse>({ queryKey: queryKeys.searchAll }, (data) => {
+    if (!data) {
+      return data;
+    }
 
-      return {
-        ...data,
-        upcomingEvent:
-          data.upcomingEvent?.id === itemId
-            ? { ...data.upcomingEvent, isSaved }
-            : data.upcomingEvent,
-        results: data.results.map((item) =>
-          item.id === itemId ? { ...item, isSaved } : item,
-        ),
-      };
-    },
-  );
+    return {
+      ...data,
+      upcomingEvent:
+        data.upcomingEvent?.id === itemId
+          ? { ...data.upcomingEvent, isSaved }
+          : data.upcomingEvent,
+      results: data.results.map((item) =>
+        item.id === itemId ? { ...item, isSaved } : item,
+      ),
+    };
+  });
 
-  client.setQueriesData<ArtistProfileResponse>(
-    { queryKey: queryKeys.artistAll },
-    (data) => {
-      if (!data) {
-        return data;
-      }
+  queryClient.setQueriesData<ArtistProfileResponse>({ queryKey: queryKeys.artistAll }, (data) => {
+    if (!data) {
+      return data;
+    }
 
-      return {
-        ...data,
-        popularTracks: data.popularTracks.map((track) =>
-          track.id === itemId ? { ...track, isSaved } : track,
-        ),
-        events: data.events.map((event) =>
-          event.id === itemId ? { ...event, isSaved } : event,
-        ),
-      };
-    },
-  );
+    return {
+      ...data,
+      popularTracks: data.popularTracks.map((track) =>
+        track.id === itemId ? { ...track, isSaved } : track,
+      ),
+      events: data.events.map((event) =>
+        event.id === itemId ? { ...event, isSaved } : event,
+      ),
+    };
+  });
 }
 
-export function applyPlaybackState(
-  client: QueryClient,
-  playback: PlaybackState,
-): void {
-  client.setQueriesData<ArtistProfileResponse>(
-    { queryKey: queryKeys.artistAll },
-    (data) => (data ? { ...data, playback } : data),
-  );
+export async function cancelLibraryQueries(queryClient: QueryClient): Promise<void> {
+  await Promise.all([
+    queryClient.cancelQueries({ queryKey: queryKeys.searchAll }),
+    queryClient.cancelQueries({ queryKey: queryKeys.artistAll }),
+  ]);
+}
+
+export async function invalidateLibraryQueries(queryClient: QueryClient): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.searchAll }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.artistAll }),
+  ]);
 }

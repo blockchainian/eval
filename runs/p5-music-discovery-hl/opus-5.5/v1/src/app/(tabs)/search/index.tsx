@@ -1,3 +1,1 @@
-import { SearchHomeScreen } from '@/screens/search-home-screen';
-
-export default SearchHomeScreen;
+export { default } from '@/features/search-home/search-home-screen';

@@ -1,89 +1,72 @@
-import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Tappable } from '@/components/ui/tappable';
+import { StyleSheet, Text, View } from 'react-native';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { colors, radius, spacing, typography } from '@/theme';
+import { radius, spacing, typography, colors } from '@/theme';
 import type { BrowseCategoryTile } from '@/types/music';
 
 export interface BrowseTileProps {
   tile: BrowseCategoryTile;
-  size: 'compact' | 'large';
+  height: number;
   onPress: (tile: BrowseCategoryTile) => void;
 }
 
-export function BrowseTile({ tile, size, onPress }: BrowseTileProps) {
-  const isLarge = size === 'large';
-
+/**
+ * Solid-color category tile with its artwork tilted into the bottom-right corner.
+ */
+export function BrowseTile({ tile, height, onPress }: BrowseTileProps) {
   return (
-    <Tappable
+    <HapticPressable
       testID={`browse-tile-${tile.id}`}
       accessibilityRole="button"
       accessibilityLabel={tile.title}
-      hitSlop={0}
-      pressedOpacity={0.8}
       onPress={() => onPress(tile)}
-      style={[
-        styles.tile,
-        isLarge ? styles.large : styles.compact,
-        { backgroundColor: tile.backgroundColor },
-      ]}
+      pressedOpacity={0.75}
+      style={[styles.tile, { height, backgroundColor: tile.backgroundColor }]}
     >
-      <View style={isLarge ? styles.largeArtFrame : styles.compactArtFrame}>
+      <View style={styles.artworkWrap} pointerEvents="none">
         <Image
           source={IMAGE_ASSETS[tile.imageKey]}
-          style={styles.art}
+          style={styles.artwork}
           contentFit="cover"
-          accessible={false}
+          accessibilityIgnoresInvertColors
         />
       </View>
       <Text style={styles.title} numberOfLines={2}>
         {tile.title}
       </Text>
-    </Tappable>
+    </HapticPressable>
   );
 }
+
+const ARTWORK_SIZE = 58;
 
 const styles = StyleSheet.create({
   tile: {
     flex: 1,
-    overflow: 'hidden',
     borderRadius: radius.xs,
     borderCurve: 'continuous',
-    padding: spacing.sm,
-  },
-  compact: {
-    minHeight: 64,
-  },
-  large: {
-    minHeight: 106,
+    overflow: 'hidden',
+    paddingHorizontal: spacing.sm,
+    paddingTop: spacing.sm + 2,
   },
   title: {
     ...typography.tileTitle,
     color: colors.textPrimary,
-    maxWidth: '72%',
+    maxWidth: '68%',
   },
-  compactArtFrame: {
+  artworkWrap: {
     position: 'absolute',
-    width: 56,
-    height: 56,
-    right: -4,
-    top: 6,
-    transform: [{ rotate: '25deg' }],
-    borderRadius: radius.xs,
-    overflow: 'hidden',
-  },
-  largeArtFrame: {
-    position: 'absolute',
-    width: 76,
-    height: 76,
     right: -12,
-    top: 30,
+    bottom: -4,
+    width: ARTWORK_SIZE,
+    height: ARTWORK_SIZE,
     transform: [{ rotate: '25deg' }],
     borderRadius: radius.xs,
-    overflow: 'hidden',
   },
-  art: {
-    width: '100%',
-    height: '100%',
+  artwork: {
+    width: ARTWORK_SIZE,
+    height: ARTWORK_SIZE,
+    borderRadius: radius.xs,
   },
 });

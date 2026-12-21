@@ -1,25 +1,30 @@
-import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
-import { FollowButton } from '@/components/ui/follow-button';
+import { StyleSheet, Text, View } from 'react-native';
+import { FollowButton } from '@/components/music/follow-button';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
 import { IconButton } from '@/components/ui/icon-button';
-import { Tappable } from '@/components/ui/tappable';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { colors, radius, sizes, spacing, typography } from '@/theme';
+import { colors, layout, radius, spacing, typography } from '@/theme';
 import type { ArtistProfileResponse } from '@/types/music';
 
 export interface ArtistActionsProps {
   artist: ArtistProfileResponse;
-  onOpenClipPreview: () => void;
+  onPressClip: () => void;
   onToggleFollow: () => void;
   onOpenMenu: () => void;
   onToggleShuffle: () => void;
   onTogglePlay: () => void;
 }
 
+const PLAY_BUTTON_SIZE = 48;
+
+/**
+ * Monthly listeners line plus the clip, Follow, overflow, shuffle and play controls.
+ */
 export function ArtistActions({
   artist,
-  onOpenClipPreview,
+  onPressClip,
   onToggleFollow,
   onOpenMenu,
   onToggleShuffle,
@@ -31,59 +36,62 @@ export function ArtistActions({
     <View style={styles.container}>
       <Text style={styles.listeners}>{artist.monthlyListenersLabel}</Text>
       <View style={styles.row}>
-        <Tappable
-          testID="clip-preview"
+        <HapticPressable
+          testID="artist-clip-preview"
           accessibilityRole="button"
-          accessibilityLabel={`Play ${artist.name} clip preview`}
-          onPress={onOpenClipPreview}
-          style={styles.clipTarget}
+          accessibilityLabel="Preview clip"
+          hitSlop={{ top: 2, bottom: 2, left: 6, right: 6 }}
+          onPress={onPressClip}
+          style={styles.clip}
         >
           <Image
             source={IMAGE_ASSETS[artist.clipPreviewImageKey]}
-            style={styles.clip}
+            style={styles.clipImage}
             contentFit="cover"
-            accessible={false}
+            accessibilityIgnoresInvertColors
           />
-        </Tappable>
+        </HapticPressable>
         <FollowButton
-          testID="follow-button"
+          testID="artist-follow"
           artistName={artist.name}
           isFollowing={artist.isFollowing}
           onPress={onToggleFollow}
         />
         <IconButton
-          testID="artist-menu"
+          testID="artist-more"
           symbol="ellipsis"
           size={22}
+          tintColor={colors.textSecondary}
           accessibilityLabel={`More options for ${artist.name}`}
           onPress={onOpenMenu}
         />
         <View style={styles.spacer} />
         <IconButton
-          testID="shuffle-button"
+          testID="artist-shuffle"
           symbol="shuffle"
-          size={26}
-          color={shuffleEnabled ? colors.accent : colors.textSecondary}
+          size={24}
+          tintColor={shuffleEnabled ? colors.accent : colors.textSecondary}
           accessibilityLabel="Shuffle"
-          selected={shuffleEnabled}
+          accessibilityRole="togglebutton"
+          accessibilityState={{ checked: shuffleEnabled }}
           onPress={onToggleShuffle}
-          style={styles.shuffle}
         />
-        <Tappable
-          testID="play-button"
+        <HapticPressable
+          testID="artist-play"
+          haptic="impact"
           accessibilityRole="button"
-          accessibilityLabel={isPlaying ? `Pause ${artist.name}` : `Play ${artist.name}`}
+          accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
           accessibilityState={{ selected: isPlaying }}
-          pressedOpacity={0.8}
           onPress={onTogglePlay}
+          pressedOpacity={0.8}
           style={styles.play}
         >
           <SymbolView
             name={isPlaying ? 'pause.fill' : 'play.fill'}
-            tintColor={colors.textOnAccent}
             size={22}
+            tintColor={colors.textOnAccent}
           />
-        </Tappable>
+        </HapticPressable>
       </View>
     </View>
   );
@@ -91,13 +99,12 @@ export function ArtistActions({
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    gap: spacing.xs,
+    paddingHorizontal: layout.screenPadding,
+    paddingTop: spacing.sm + 1,
+    gap: spacing.sm,
   },
   listeners: {
-    ...typography.bodyRegular,
-    fontSize: 13,
+    ...typography.body,
     color: colors.textSecondary,
     fontVariant: ['tabular-nums'],
   },
@@ -106,32 +113,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.lg,
   },
-  clipTarget: {
-    minHeight: sizes.touchTarget,
-    justifyContent: 'center',
-    marginRight: spacing.sm,
-  },
-  shuffle: {
-    marginRight: -spacing.sm,
-  },
   clip: {
     width: 32,
     height: 40,
+    minHeight: 40,
     borderRadius: radius.sm,
     borderCurve: 'continuous',
     borderWidth: 2,
-    borderColor: colors.outline,
+    borderColor: '#9B9B9B',
+    overflow: 'hidden',
+    marginRight: spacing.sm,
+  },
+  clipImage: {
+    width: '100%',
+    height: '100%',
   },
   spacer: {
     flex: 1,
   },
   play: {
-    width: sizes.playButton,
-    height: sizes.playButton,
-    borderRadius: sizes.playButton / 2,
-    backgroundColor: colors.accentActive,
+    width: PLAY_BUTTON_SIZE,
+    height: PLAY_BUTTON_SIZE,
+    borderRadius: PLAY_BUTTON_SIZE / 2,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingLeft: 2,
+    marginLeft: -spacing.xs,
   },
 });

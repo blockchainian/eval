@@ -1,51 +1,55 @@
-import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import { Tappable } from '@/components/ui/tappable';
-import { colors, sizes } from '@/theme';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
+import { StyleSheet, type AccessibilityRole, type StyleProp, type ViewStyle } from 'react-native';
+import { HapticPressable, type HapticFeedback } from '@/components/ui/haptic-pressable';
+import { colors, layout } from '@/theme';
 
 export interface IconButtonProps {
-  symbol: SymbolViewProps['name'];
+  symbol: SFSymbol;
   accessibilityLabel: string;
+  accessibilityRole?: AccessibilityRole;
   onPress: () => void;
   size?: number;
-  color?: string;
-  weight?: SymbolViewProps['weight'];
-  selected?: boolean;
-  checked?: boolean;
+  tintColor?: string;
+  haptic?: HapticFeedback;
+  accessibilityState?: { selected?: boolean; checked?: boolean };
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
 
+/**
+ * SF Symbol button with a minimum 44x44 pt touch target.
+ */
 export function IconButton({
   symbol,
   accessibilityLabel,
+  accessibilityRole = 'button',
   onPress,
-  size = sizes.icon,
-  color = colors.textPrimary,
-  weight,
-  selected,
-  checked,
+  size = 24,
+  tintColor = colors.textPrimary,
+  haptic,
+  accessibilityState,
   style,
   testID,
 }: IconButtonProps) {
   return (
-    <Tappable
+    <HapticPressable
       testID={testID}
-      accessibilityRole="button"
+      accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ selected, checked }}
+      accessibilityState={accessibilityState}
+      haptic={haptic}
       onPress={onPress}
       style={[styles.base, style]}
     >
-      <SymbolView name={symbol} tintColor={color} size={size} weight={weight} />
-    </Tappable>
+      <SymbolView name={symbol} size={size} tintColor={tintColor} />
+    </HapticPressable>
   );
 }
 
 const styles = StyleSheet.create({
   base: {
-    minWidth: sizes.touchTarget,
-    minHeight: sizes.touchTarget,
+    minWidth: layout.minTouchTarget,
+    minHeight: layout.minTouchTarget,
     alignItems: 'center',
     justifyContent: 'center',
   },

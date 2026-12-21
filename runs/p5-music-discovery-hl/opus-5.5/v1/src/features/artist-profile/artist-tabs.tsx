@@ -1,12 +1,7 @@
-import { useState } from 'react';
-import { StyleSheet, Text, View, type LayoutRectangle } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  withTiming,
-} from 'react-native-reanimated';
-import { Tappable } from '@/components/ui/tappable';
-import { colors, spacing, typography } from '@/theme';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
+import { colors, layout, spacing } from '@/theme';
 
 export interface ArtistTabsProps {
   tabs: string[];
@@ -14,81 +9,69 @@ export interface ArtistTabsProps {
   onSelect: (tab: string) => void;
 }
 
-const INDICATOR_DURATION_MS = 200;
+const INDICATOR_TRANSITION_MS = 180;
 
 export function ArtistTabs({ tabs, activeTab, onSelect }: ArtistTabsProps) {
-  const [layouts, setLayouts] = useState<Record<string, LayoutRectangle>>({});
-  const reduceMotion = useReducedMotion();
-  const activeLayout = layouts[activeTab];
-
-  const indicatorStyle = useAnimatedStyle(() => {
-    const duration = reduceMotion ? 0 : INDICATOR_DURATION_MS;
-    return {
-      opacity: activeLayout ? 1 : 0,
-      width: withTiming(activeLayout?.width ?? 0, { duration }),
-      transform: [{ translateX: withTiming(activeLayout?.x ?? 0, { duration }) }],
-    };
-  });
+  const reducedMotion = useReducedMotion();
 
   return (
-    <View style={styles.container} accessibilityRole="tablist">
-      <View style={styles.row}>
-        {tabs.map((tab) => {
-          const selected = tab === activeTab;
-          return (
-            <Tappable
-              key={tab}
-              testID={`artist-tab-${tab}`}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
-              onPress={() => onSelect(tab)}
-              onLayout={(event) => {
-                const layout = event.nativeEvent.layout;
-                setLayouts((current) => ({ ...current, [tab]: layout }));
-              }}
-              style={styles.tab}
-            >
-              <Text style={[styles.label, selected && styles.activeLabel]}>
-                {tab}
-              </Text>
-            </Tappable>
-          );
-        })}
-      </View>
-      <Animated.View style={[styles.indicator, indicatorStyle]} />
+    <View style={styles.row} accessibilityRole="tablist">
+      {tabs.map((tab) => {
+        const selected = tab === activeTab;
+        return (
+          <HapticPressable
+            key={tab}
+            testID={`artist-tab-${tab.toLowerCase()}`}
+            accessibilityRole="tab"
+            accessibilityLabel={tab}
+            accessibilityState={{ selected }}
+            onPress={() => onSelect(tab)}
+            style={styles.tab}
+          >
+            <Text style={[styles.label, selected && styles.activeLabel]}>{tab}</Text>
+            <Animated.View
+              style={[
+                styles.indicator,
+                {
+                  opacity: selected ? 1 : 0,
+                  transform: [{ scaleX: selected ? 1 : 0.4 }],
+                  transitionProperty: ['opacity', 'transform'],
+                  transitionDuration: reducedMotion ? 0 : INDICATOR_TRANSITION_MS,
+                },
+              ]}
+            />
+          </HapticPressable>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    paddingHorizontal: spacing.lg,
-    marginTop: spacing.xs,
-  },
   row: {
     flexDirection: 'row',
+    paddingHorizontal: layout.screenPadding,
     gap: spacing.xxl,
+    marginTop: spacing.xxs,
   },
   tab: {
-    minHeight: 36,
+    minHeight: layout.minTouchTarget,
     justifyContent: 'center',
+    paddingTop: spacing.xs,
   },
   label: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '400',
     color: colors.textSecondary,
   },
   activeLabel: {
-    ...typography.rowTitle,
     fontWeight: '700',
     color: colors.textPrimary,
   },
   indicator: {
-    position: 'absolute',
-    left: spacing.lg,
-    bottom: 0,
     height: 3,
+    marginTop: spacing.xs + 1,
+    borderRadius: 1.5,
     backgroundColor: colors.accent,
   },
 });

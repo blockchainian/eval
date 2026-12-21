@@ -1,10 +1,10 @@
-import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
+import { StyleSheet, Text, View } from 'react-native';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
 import { IconButton } from '@/components/ui/icon-button';
-import { Tappable } from '@/components/ui/tappable';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { colors, sizes, spacing, typography } from '@/theme';
+import { colors, layout, spacing, typography } from '@/theme';
 import type { ArtistPopularTrack } from '@/types/music';
 
 export interface PopularTrackRowProps {
@@ -22,28 +22,24 @@ export function PopularTrackRow({
   onPress,
   onOpenMenu,
 }: PopularTrackRowProps) {
-  const playCountLabel = track.hasVideo
-    ? `Video • ${track.playCountDisplay}`
-    : track.playCountDisplay;
+  const playState = isActive ? (isPlaying ? ', playing' : ', paused') : '';
 
   return (
     <View style={styles.row}>
-      <Tappable
-        testID={`track-${track.id}`}
+      <HapticPressable
+        testID={`track-row-${track.id}`}
         accessibilityRole="button"
-        accessibilityLabel={`${track.rank}. ${track.title}, ${playCountLabel} plays`}
-        accessibilityHint={isActive && isPlaying ? 'Pauses this track' : 'Plays this track'}
+        accessibilityLabel={`${track.rank}. ${track.title}, ${track.playCountDisplay} plays${playState}`}
         accessibilityState={{ selected: isActive }}
-        hitSlop={0}
         onPress={onPress}
         style={styles.main}
       >
         <Text style={styles.rank}>{track.rank}</Text>
         <Image
           source={IMAGE_ASSETS[track.imageKey]}
-          style={styles.cover}
+          style={styles.artwork}
           contentFit="cover"
-          accessible={false}
+          accessibilityIgnoresInvertColors
         />
         <View style={styles.text}>
           <Text
@@ -55,26 +51,22 @@ export function PopularTrackRow({
           </Text>
           <View style={styles.meta}>
             {track.hasVideo ? (
-              <SymbolView
-                name="play.rectangle"
-                tintColor={colors.textSecondary}
-                size={16}
-              />
+              <>
+                <SymbolView name="play.rectangle" size={15} tintColor={colors.textSecondary} />
+                <Text style={styles.subtitle}>Video •</Text>
+              </>
             ) : null}
-            <Text style={styles.count} numberOfLines={1}>
-              {playCountLabel}
-            </Text>
+            <Text style={[styles.subtitle, styles.count]}>{track.playCountDisplay}</Text>
           </View>
         </View>
-      </Tappable>
+      </HapticPressable>
       <IconButton
-        testID={`track-menu-${track.id}`}
+        testID={`track-more-${track.id}`}
         symbol="ellipsis"
         size={20}
-        color={colors.textSecondary}
+        tintColor={colors.textSecondary}
         accessibilityLabel={`More options for ${track.title}`}
         onPress={onOpenMenu}
-        style={styles.menu}
       />
     </View>
   );
@@ -84,25 +76,26 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
+    paddingLeft: layout.screenPadding,
+    paddingRight: spacing.sm,
   },
   main: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    paddingVertical: spacing.sm,
     gap: spacing.md,
   },
   rank: {
-    ...typography.rowTitle,
-    color: colors.textPrimary,
-    minWidth: 18,
+    ...typography.body,
+    minWidth: 14,
     textAlign: 'center',
+    color: colors.textPrimary,
     fontVariant: ['tabular-nums'],
-    marginRight: -spacing.xs,
   },
-  cover: {
-    width: sizes.artwork,
-    height: sizes.artwork,
-    borderRadius: 2,
+  artwork: {
+    width: layout.rowArtworkSize,
+    height: layout.rowArtworkSize,
   },
   text: {
     flex: 1,
@@ -113,19 +106,18 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   activeTitle: {
-    color: colors.accentActive,
+    color: colors.nowPlaying,
   },
   meta: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
   },
-  count: {
-    ...typography.bodyRegular,
+  subtitle: {
+    ...typography.body,
     color: colors.textSecondary,
-    fontVariant: ['tabular-nums'],
   },
-  menu: {
-    marginRight: -spacing.sm,
+  count: {
+    fontVariant: ['tabular-nums'],
   },
 });

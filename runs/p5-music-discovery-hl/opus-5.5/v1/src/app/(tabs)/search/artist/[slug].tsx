@@ -1,3 +1,7 @@
-import { ArtistProfileScreen } from '@/screens/artist-profile-screen';
+import { useLocalSearchParams } from 'expo-router';
+import { ArtistProfileScreen } from '@/features/artist-profile/artist-profile-screen';
 
-export default ArtistProfileScreen;
+export default function ArtistProfileRoute() {
+  const { slug } = useLocalSearchParams<{ slug: string }>();
+  return <ArtistProfileScreen slug={slug} />;
+}
