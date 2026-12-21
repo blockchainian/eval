@@ -69,7 +69,7 @@
 | --- | --- | ---: | ---: | ---: | --- | ---: | --- |
 | GPT-6.3-Astra<sup>★</sup> | medium | 5m 30s | 1,312 | 300 | [0/2/2](reviews/reports/p4-event-ticket-hl/gpt-6.3-astra/v4/summary.md) | 3.0 | [0/3/10](reviews/reports/p4-event-ticket-hl/gpt-6.3-astra/v4/visual-summary.md) |
 | GPT-6.2-Sol | medium | 12m 27s | 1,155 | 245 | [0/0/7](reviews/reports/p4-event-ticket-hl/gpt-6.2-sol/v4/summary.md) | 6.1 | [0/3/11](reviews/reports/p4-event-ticket-hl/gpt-6.2-sol/v4/visual-summary.md) |
-| Gemini-4-neon<sup>1</sup> | medium | 16m 54s | 2,134 | 303 | [0/6/5](reviews/reports/p4-event-ticket-hl/gemini-4-neon/v5/summary.md) | 5.2 | [0/0/15](reviews/reports/p4-event-ticket-hl/gemini-4-neon/v5/visual-summary.md) |
+| Gemini-4-neon<sup>1</sup> | medium | 14m 31s | 1,996 | 322 | [0/3/7](reviews/reports/p4-event-ticket-hl/gemini-4-neon/v6/summary.md) | 5.0 | [0/5/10](reviews/reports/p4-event-ticket-hl/gemini-4-neon/v6/visual-summary.md) |
 | Opus 5.5 | high | 14m 50s | 1,703 | 521 | [0/3/5](reviews/reports/p4-event-ticket-hl/opus-5.5/v4/summary.md) | 4.7 | [0/4/9](reviews/reports/p4-event-ticket-hl/opus-5.5/v4/visual-summary.md) |
 
 <sup>1</sup> with `inject-ux-review` hook
