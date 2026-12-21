@@ -1,11 +1,12 @@
-use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub trait Clock {
     fn now_ms(&self) -> u64;
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct SystemClock;
 
 impl Clock for SystemClock {
@@ -17,25 +18,33 @@ impl Clock for SystemClock {
     }
 }
 
-#[derive(Debug)]
-pub struct ManualClock(Cell<u64>);
+/// Clones share the same timestamp.
+#[derive(Clone, Debug, Default)]
+pub struct ManualClock {
+    timestamp: Arc<AtomicU64>,
+}
 
 impl ManualClock {
-    pub fn new(now_ms: u64) -> Self {
-        Self(Cell::new(now_ms))
+    pub fn new(timestamp_ms: u64) -> Self {
+        Self {
+            timestamp: Arc::new(AtomicU64::new(timestamp_ms)),
+        }
     }
 
-    pub fn set(&self, now_ms: u64) {
-        self.0.set(now_ms);
+    pub fn set(&self, timestamp_ms: u64) {
+        self.timestamp.store(timestamp_ms, Ordering::Relaxed);
     }
 
     pub fn advance(&self, delta_ms: u64) {
-        self.set(self.now_ms().saturating_add(delta_ms));
+        self.timestamp
+            .update(Ordering::Relaxed, Ordering::Relaxed, |now| {
+                now.saturating_add(delta_ms)
+            });
     }
 }
 
 impl Clock for ManualClock {
     fn now_ms(&self) -> u64 {
-        self.0.get()
+        self.timestamp.load(Ordering::Relaxed)
     }
 }
