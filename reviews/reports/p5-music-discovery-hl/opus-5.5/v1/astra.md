@@ -1,0 +1,24 @@
+Verification: `npm run typecheck`, `npm run lint`, and `npm run build` all passed with exit code 0; the build emitted only an environment color-setting warning. The supplied runtime evidence reports all five checks passing, including all three deep links, live API access and nonblank rendering, with no reported runtime errors; all three screenshot pairs were compared at 393×852 points, with no obvious default-size safe-area collision or horizontal overflow, although runtime.json contains no dedicated measurements for those checks. The retained deep-link filter and accessibility layout defects require correction. COUNTS: H=1 M=2 L=4
+
+Full review comments:
+
+- [P1] Reset the active filter when adopting a new deep-link query — /tmp/p5-hl-reviews/cand-4/code-r1/src/screens/search-results-screen.tsx:52-55
+  When an already-mounted Results screen receives a new `q`, this branch updates the input but retains the previous filter. For example, select Albums and then navigate to `p5music://search/results?q=laufey` as in `tests/search.test.tsx:37-46`. The request still uses `filter=albums`, so the required mixed results, top artist and event are absent. Reset the filter to `all` when adopting a new route query, independently of ordinary input edits.
+
+- [P2] Provide effective 44-point search and tab touch targets — /tmp/p5-hl-reviews/cand-4/code-r1/src/features/search-results/search-field-header.tsx:114-127
+  The search input has only 4-point vertical padding inside a 34-point field, with no enlarged input target. The 32-point filter chips also rely on vertical hit slop inside a horizontal ScrollView with no vertical content padding, and the 36-point artist tabs similarly rely on hit slop within their tightly fitted parent (`artist-tabs.tsx:69-75`). Hit slop cannot reliably extend beyond the parent bounds. Reserve at least 44 points for the interactive regions while retaining the reference's smaller visible controls.
+
+- [P2] Keep artist controls accessible at larger Dynamic Type sizes — /tmp/p5-hl-reviews/cand-4/code-r1/src/features/artist-profile/artist-tabs.tsx:69-79
+  The four artist tabs use a non-wrapping row with fixed 24-point gaps and no scrolling or shrinking. At accessibility text sizes their combined width exceeds the 361-point content area, pushing Merch offscreen. The action row in `artist-actions.tsx:104-107` has the same problem when the Following label expands alongside the fixed-width controls. Allow these rows to adapt or scroll so every action remains reachable with Dynamic Type enabled.
+
+- [P3] Match the reference typography scale across the three screens — /tmp/p5-hl-reviews/cand-4/code-r1/src/theme/tokens.ts:66-70
+  The rendered `screen-3-artist-profile.png` has a noticeably wider and taller artist name than the reference, and track ranks use the same 16-point title style instead of the smaller reference numerals (`popular-track-row.tsx:94-100`). Similar oversizing affects discover captions (`discover-card.tsx:63-67`) and featuring captions (`featuring-shelf.tsx:72-75`), where the last title truncates earlier than in `screen-2-search-results.png`. Reduce these styles to restore the reference's text hierarchy and available caption space.
+
+- [P3] Align browse artwork with the reference tile framing — /tmp/p5-hl-reviews/cand-4/code-r1/src/features/search-home/browse-tile.tsx:75-81
+  In the rendered `screen-1-search-home.png`, the tilted artwork extends farther into the tiles than in the reference, particularly the two Browse all covers, whose left edges start roughly 18 points too far left. The compact covers also expose different crops. Adjust the frame sizes and offsets for both variants to retain the reference's balance between the colored surface, title and artwork.
+
+- [P3] Match the bottom tab bar fade and profile surface — /tmp/p5-hl-reviews/cand-4/code-r1/src/app/(tabs)/_layout.tsx:11-17
+  The captured screens show a later, shorter fade than the references: the Browse all tiles and Best Laufey songs row remain brighter immediately above the tab icons. The gradient also always ends in `colors.background` (`#141115`), producing a tinted bottom area on the otherwise neutral `#111111` artist profile. Adjust the gradient extent and stops and use the appropriate screen surface for the opaque end.
+
+- [P3] Remove unused action-menu options and sizing tokens — /tmp/p5-hl-reviews/cand-4/code-r1/src/lib/native/action-menu.ts:3-7
+  No caller supplies `MenuAction.destructive`, so the destructive-index lookup and alternate alert styling are unused across every implemented menu. The newly introduced `sizes.searchInputHeight` in `src/theme/tokens.ts:54` is also unused while the search field independently specifies 34 points. Remove the unused menu option and either use or remove the sizing token to avoid maintaining competing definitions.
