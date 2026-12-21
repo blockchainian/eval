@@ -15,7 +15,7 @@
 | --- | --- | ---: | ---: | ---: | --- | ---: |
 | GPT-6.3-Astra<sup>★</sup> | medium | 2m 47s | 361 | 410 | [0/0/3](reviews/reports/p1-dag-scheduler-hl/gpt-6.3-astra/v2/summary.md) | 8.3 |
 | GPT-6.2-Sol | medium | 5m 44s | 407 | 434 | [0/0/3](reviews/reports/p1-dag-scheduler-hl/gpt-6.2-sol/v2/summary.md) | 7.4 |
-| Gemini-4-neon | medium | 7m 2s | 918 | 2,047 | [0/1/6](reviews/reports/p1-dag-scheduler-hl/gemini-4-neon/v2/summary.md) | 7.6 |
+| Gemini-4-neon | medium | 4m 23s | 820 | 950 | [1/1/3](reviews/reports/p1-dag-scheduler-hl/gemini-4-neon/v2/summary.md) | 6.1 |
 | Opus 5.5 | high | 6m 19s | 475 | 1,419 | [0/1/5](reviews/reports/p1-dag-scheduler-hl/opus-5.5/v2/summary.md) | 12.6 |
 
 ## `p2-kv-store`

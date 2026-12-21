@@ -1,7 +1,7 @@
 ## Verification
-- `npm run typecheck`:通过(`tsc --noEmit`,exit 0)。
-- `npm test`:通过(34 tests / 15 suites,34 pass,0 fail,exit 0)。
-- 我跑类型检查时误把输出重定向到了工作区的 `.typecheck.out`,已删除,`git status` 干净。
+- `npm run typecheck`：通过，退出码 0，`tsc --noEmit` 无任何输出。
+- `npm test`：通过，退出码 0，24 个测试、14 个 suite 全部通过，0 失败、0 跳过。
+- `_review_artifacts/manifest.json`：只读的起始文件 `SPEC.md`、`package.json`、`tsconfig.json`、`types/node-test.d.ts` 均未改动；`package.json` 没有任何依赖。
 
 ## Findings
 
@@ -9,25 +9,23 @@
 None.
 
 ### Medium
-1. **“重试延迟期间取消”的测试没有走到延迟等待** (`tests/retries-and-modes.test.ts:229`)
-   - **Evidence**: 测试在 `task:retry` 监听器里同步调用 `controller.abort()`(`:244-248`)。这个事件在 `waitForRetryDelay` 之前发出,执行器在 `src/executor.ts:359-366` 的 aborted 检查处就直接结算为 cancelled,定时器根本没启动。其他测试也没有在延迟计时中途取消的场景。
-   - **Impact**: SPEC 测试要求里的 “cancelling during a retry delay” 实际没被覆盖。`src/executor.ts:49-52` 的中断分支(清定时器、立即结束等待)即使删掉,这个 5000ms 延迟的测试仍会通过。
+None.
 
 ### Low
-1. **监听器抛异常会被当成任务失败,或让 run 无法结束** (`src/scheduler.ts:102`)
-   - **Evidence**: `#emit` 不隔离监听器异常。`task:complete` 监听器抛错时,异常从 `src/executor.ts:329` 落进 `:341` 的 catch,已成功的任务会被重试或触发 fail-fast 取消。`task:start` 监听器抛错(`:315`)在内层 try 之外,`void runTask(task)` 变成未处理的 rejection,该任务没有结果,`run()` 不会 resolve。
-   - **Impact**: SPEC 没规定监听器出错的行为,属于健壮性缺口;订阅方的一个 bug 就能破坏任务结果或挂住整次运行。
+1. **监听器抛错会破坏运行状态** (`src/scheduler.ts:127`)
+   - **Evidence**: `emit` 直接同步调用监听器，不隔离异常。`task:start` 在 `src/scheduler.ts:309` 的 `try` 之外发出，监听器抛错会让 `executeTask` 的 Promise 被拒绝，而它是用 `void` 调起的，结果是未处理的 rejection，`activeCount` 不再回落，`run()` 永不结束。成功路径的 `task:complete` 在 `src/scheduler.ts:324` 的 `try` 之内发出，监听器抛错会落进 `src/scheduler.ts:352` 的 `catch`：还有重试次数时会重跑一个已记为 succeeded 的任务，否则 `activeCount` 在 `src/scheduler.ts:391` 被第二次减一，fail-fast 下整次运行被取消。此结论来自静态阅读，未做运行时探测。
+   - **Impact**: `SPEC.md` 没有规定监听器抛错时的行为，所以定为 Low；但一个有 bug 的监听器就能让并发计数出错、让已成功的任务重跑或让运行挂住，违背第 5 条并发上限和第 9 条“完成事件只发一次”背后的状态不变式。
 
-2. **任务级配置错误不指明是哪个任务** (`src/graph.ts:111`)
-   - **Evidence**: `InvalidConfigError` 只带 `setting`(`'retry.maxRetries'`、`'retry.delayMs'`、`'task.id'`,见 `src/graph.ts:111,120,173`),没有任务 ID 或下标。
-   - **Impact**: SPEC 只要求指出无效的 setting,这点满足;但任务多时无法定位是哪个任务的 retry 策略有问题。
+2. **取消订阅按函数身份去重，旧句柄会删掉新订阅** (`src/scheduler.ts:88`)
+   - **Evidence**: 监听器存在 `Set` 里，返回的取消函数执行 `this.#listeners.delete(listener)`。同一个函数订阅两次只会登记一次；先 `subscribe(f)` 得到 `u1`，调用 `u1()`，再 `subscribe(f)`，此时再次调用 `u1()` 会把第二次订阅删掉。
+   - **Impact**: `SPEC.md` 第 9 条要求取消订阅是幂等的；重复调用旧句柄在这种情形下仍有副作用。只在同一函数被重复订阅时出现，属于边界情形。
 
-3. **小范围重复逻辑** (`src/executor.ts:23`)
-   - **Evidence**: `insertSorted`(`src/executor.ts:23-38`)和 `insertSortedDescending`(`src/graph.ts:231-247`)是只差比较方向的二分插入。`DagScheduler.validate()` / `getTopologicalOrder()`(`src/scheduler.ts:66-73`)与独立导出的 `validateGraph` / `getTopologicalOrder`(`src/graph.ts:371-382`)各自包了一遍 `buildValidatedGraph`。测试辅助 `Deferred` / `createDeferred` / `waitForAbort` 在 `tests/retries-and-modes.test.ts:10-42` 和 `tests/cancellation-and-lifecycle.test.ts:10-42` 逐字重复。
-   - **Impact**: 可避免的重复,不影响行为。
+3. **几条要求缺少直接断言** (`tests/execution-and-concurrency.test.ts:190`)
+   - **Evidence**: 可复用性测试 `tests/execution-and-concurrency.test.ts:190-226` 只验证了构造后调用方修改输入不影响调度器，没有断言运行后原始任务定义保持不变。预先取消的测试 `tests/retries-failure-cancellation-events.test.ts:267-311` 和 fail-fast 测试 `tests/retries-failure-cancellation-events.test.ts:119-187` 没有断言被取消的任务各发出一次 `task:complete`。派发顺序测试 `tests/execution-and-concurrency.test.ts:146-186` 只覆盖并发为 1 的根任务，没有覆盖运行中新就绪的任务与已就绪任务之间的排序。
+   - **Impact**: 对应 `SPEC.md` 第 3 条“不修改原始任务定义”、第 9 条“完成事件恰好一次”和第 5 条派发顺序。主要要求都有覆盖，实现经静态检查也正确，所以只算次要的测试缺口。
 
-4. **不可达或冗余分支** (`src/executor.ts:306`)
-   - **Evidence**: `src/executor.ts:306-313` 的 `attempt > 1 && aborted` 检查不可达:进入下一轮前 `:359` 和 `:374` 已经检查过,中间没有 await 或 emit。`src/graph.ts:301` 的 `return []` 只在已确认有环时才会被调用,不可达。`src/executor.ts:127-133` 的空图提前返回与通用路径结果相同。
-   - **Impact**: 死代码,不影响行为。
+4. **小范围的重复和无效代码** (`src/scheduler.ts:77`)
+   - **Evidence**: `DagScheduler.validate()` 和 `getTopologicalOrder()` 在 `src/scheduler.ts:77-86` 重写了 `src/graph.ts:373-386` 中 `validateTaskGraph` 和 `computeTopologicalOrder` 的函数体。`src/scheduler.ts:232` 在预先取消的分支里调用 `runController.abort(...)`，但此时信号没有交给任何任务，也没有注册监听器，调用没有可观察的效果。`src/scheduler.ts:305` 的 `attempts` 变量在 `src/scheduler.ts:308` 始终等于循环变量 `attempt`。
+   - **Impact**: 不影响行为，属于可以直接删掉或合并的局部冗余。
 
-COUNTS: H=0 M=1 L=4
+COUNTS: H=0 M=0 L=4

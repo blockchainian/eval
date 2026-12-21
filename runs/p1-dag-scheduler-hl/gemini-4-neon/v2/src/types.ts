@@ -3,80 +3,77 @@ export type FailureMode = 'fail-fast' | 'continue-on-error';
 export type TaskStatus = 'succeeded' | 'failed' | 'skipped' | 'cancelled';
 
 export interface RetryPolicy {
-  maxRetries: number;
-  delayMs?: number;
+  readonly maxRetries: number;
+  readonly delayMs?: number;
 }
 
 export interface TaskContext {
   readonly taskId: string;
   readonly attempt: number;
   readonly signal: AbortSignal;
-  readonly dependencies: Readonly<Record<string, unknown>>;
+  readonly dependencyOutputs: Readonly<Record<string, unknown>>;
 }
 
-export type TaskFunction<T = unknown> = (context: TaskContext) => T | Promise<T>;
+export type TaskFn<TOutput = unknown> = (
+  context: TaskContext
+) => TOutput | Promise<TOutput>;
 
-export interface TaskDefinition<T = unknown> {
-  id: string;
-  dependencies?: readonly string[];
-  retry?: RetryPolicy;
-  run: TaskFunction<T>;
+export interface TaskDefinition<TOutput = unknown> {
+  readonly id: string;
+  readonly dependencies?: readonly string[];
+  readonly retry?: RetryPolicy;
+  readonly run: TaskFn<TOutput>;
 }
 
-export interface SchedulerOptions {
-  concurrency?: number;
-  failureMode?: FailureMode;
-  signal?: AbortSignal;
+export interface TaskOutcome<TOutput = unknown> {
+  readonly taskId: string;
+  readonly status: TaskStatus;
+  readonly attempts: number;
+  readonly output?: TOutput;
+  readonly error?: unknown;
 }
 
-export interface RunOptions {
-  signal?: AbortSignal;
-}
-
-export type TaskOutcome<T = unknown> =
-  | {
-      readonly taskId: string;
-      readonly status: 'succeeded';
-      readonly attempts: number;
-      readonly value: T;
-    }
-  | {
-      readonly taskId: string;
-      readonly status: 'failed';
-      readonly attempts: number;
-      readonly error: unknown;
-    }
-  | {
-      readonly taskId: string;
-      readonly status: 'skipped' | 'cancelled';
-      readonly attempts: number;
-    };
-
-export interface ExecutionResult {
+export interface ExecutionSummary {
   readonly success: boolean;
-  readonly outcomes: Readonly<Record<string, TaskOutcome>>;
+  readonly outcomes: ReadonlyMap<string, TaskOutcome>;
   readonly completionOrder: readonly string[];
 }
 
-export type LifecycleEvent =
-  | {
-      readonly type: 'task:start';
-      readonly taskId: string;
-      readonly attempt: number;
-    }
-  | {
-      readonly type: 'task:retry';
-      readonly taskId: string;
-      readonly attempt: number;
-      readonly error: unknown;
-    }
-  | {
-      readonly type: 'task:complete';
-      readonly taskId: string;
-      readonly status: TaskStatus;
-      readonly attempts: number;
-    };
+export interface SchedulerOptions {
+  readonly concurrency?: number;
+  readonly failureMode?: FailureMode;
+  readonly signal?: AbortSignal;
+}
 
-export type LifecycleListener = (event: LifecycleEvent) => void;
+export interface RunOptions {
+  readonly signal?: AbortSignal;
+}
+
+export interface TaskStartEvent {
+  readonly type: 'task:start';
+  readonly taskId: string;
+  readonly attempt: number;
+}
+
+export interface TaskRetryEvent {
+  readonly type: 'task:retry';
+  readonly taskId: string;
+  readonly attempt: number;
+  readonly error: unknown;
+}
+
+export interface TaskCompleteEvent {
+  readonly type: 'task:complete';
+  readonly taskId: string;
+  readonly status: TaskStatus;
+  readonly attempts: number;
+}
+
+export type SchedulerEvent =
+  | TaskStartEvent
+  | TaskRetryEvent
+  | TaskCompleteEvent;
+
+export type SchedulerEventListener = (event: SchedulerEvent) => void;
 
 export type Unsubscribe = () => void;

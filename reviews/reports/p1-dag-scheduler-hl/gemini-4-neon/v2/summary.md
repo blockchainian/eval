@@ -1,21 +1,18 @@
 # 评审汇总：p1-dag-scheduler-hl / gemini-4-neon (v2)
 
-- **去重校准后问题数**：`0/1/6`
+- **去重校准后问题数**：`1/1/3`
 - **原始报告**：[astra.md](astra.md) · [fable.md](fable.md)
 
 ## High
 
-None.
+1. Synchronously returning tasks settle a microtask late, so completionOrder and completion events report a later synchronously failing task first. (astra)
 
 ## Medium
 
-1. Retry-delay cancellation test aborts synchronously in `task:retry` listener before the retry timer starts (astra, fable)
+1. Listener exceptions are not isolated and corrupt task accounting, leaving run() hanging or raising an unhandled rejection. (astra, fable)
 
 ## Low
 
-1. Object spread drops prototype methods/getters when snapshotting class-based tasks and options (astra)
-2. Synchronous return vs synchronous throw completion order reversal (astra)
-3. Lifecycle listener exceptions are not isolated and can trigger retries or hang `run()` (astra, fable)
-4. Duplicated binary-search insertion and test helper utilities (astra, fable)
-5. Task-level `InvalidConfigError` omits the offending task ID or index (fable)
-6. Unreachable and redundant branches in executor and graph cycle finder (fable)
+1. Unsubscribe removes by listener identity, so a stale handle cancels a later re-subscription of the same function. (astra, fable)
+2. Minor test gaps: both signals together, post-run non-mutation, completion events for cancelled tasks, and dispatch order of newly ready tasks. (astra, fable)
+3. Localized duplication and dead code in scheduler.ts (duplicated validate/topological bodies, no-op abort, redundant attempts variable). (fable)
