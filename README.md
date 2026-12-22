@@ -8,6 +8,7 @@
 | GPT-6.2-Sol | medium | 4m 16s | 428 | 382 | [0/0/4](reviews/reports/p1-dag-scheduler/gpt-6.2-sol/v2/summary.md) | 9.3 |
 | Gemini-4-neon | medium | 3m 49s | 607 | 753 | [0/0/5](reviews/reports/p1-dag-scheduler/gemini-4-neon/v2/summary.md) | 8.2 |
 | Opus 5.5 | high | 6m 16s | 473 | 1,217 | [0/1/6](reviews/reports/p1-dag-scheduler/opus-5.5/v2/summary.md) | 14.8 |
+| Opus 5.6 | medium | 4m 2s | 511 | 793 | [0/2/8](reviews/reports/p1-dag-scheduler/opus-5.6/v1/summary.md) | 19.6 |
 
 ## `p1-dag-scheduler-hl`
 
@@ -17,6 +18,7 @@
 | GPT-6.2-Sol | medium | 5m 44s | 407 | 434 | [0/0/3](reviews/reports/p1-dag-scheduler-hl/gpt-6.2-sol/v2/summary.md) | 7.4 |
 | Gemini-4-neon | medium | 4m 23s | 820 | 950 | [1/1/3](reviews/reports/p1-dag-scheduler-hl/gemini-4-neon/v2/summary.md) | 6.1 |
 | Opus 5.5 | high | 6m 19s | 475 | 1,419 | [0/1/5](reviews/reports/p1-dag-scheduler-hl/opus-5.5/v2/summary.md) | 12.6 |
+| Opus 5.6 | medium | 4m 35s | 642 | 1,029 | [0/1/7](reviews/reports/p1-dag-scheduler-hl/opus-5.6/v1/summary.md) | 12.5 |
 
 ## `p2-kv-store`
 
@@ -26,15 +28,17 @@
 | GPT-6.2-Sol | medium | 2m 23s | 324 | 550 | [0/2/0](reviews/reports/p2-kv-store/gpt-6.2-sol/v2/summary.md) | 6.2 |
 | Gemini-4-neon | medium | 3m 2s | 396 | 807 | [0/1/4](reviews/reports/p2-kv-store/gemini-4-neon/v2/summary.md) | 12.6 |
 | Opus 5.5 | high | 4m 9s | 353 | 1,068 | [0/1/2](reviews/reports/p2-kv-store/opus-5.5/v2/summary.md) | 8.5 |
+| Opus 5.6 | medium | 2m 23s | 370 | 864 | [0/1/2](reviews/reports/p2-kv-store/opus-5.6/v1/summary.md) | 8.1 |
 
 ## `p2-kv-store-hl`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
 | GPT-6.3-Astra | medium | 2m 12s | 305 | 339 | [0/0/4](reviews/reports/p2-kv-store-hl/gpt-6.3-astra/v2/summary.md) | 13.1 |
-| GPT-6.2-Sol<sup>★</sup> | medium | 3m 18s | 393 | 560 | [0/0/2](reviews/reports/p2-kv-store-hl/gpt-6.2-sol/v2/summary.md) | 5.1 |
+| GPT-6.2-Sol | medium | 3m 18s | 393 | 560 | [0/0/2](reviews/reports/p2-kv-store-hl/gpt-6.2-sol/v2/summary.md) | 5.1 |
 | Gemini-4-neon | medium | 3m 22s | 437 | 681 | [0/1/3](reviews/reports/p2-kv-store-hl/gemini-4-neon/v2/summary.md) | 9.2 |
 | Opus 5.5 | high | 3m 35s | 318 | 871 | [0/1/2](reviews/reports/p2-kv-store-hl/opus-5.5/v2/summary.md) | 9.4 |
+| Opus 5.6<sup>★</sup> | medium | 3m 4s | 469 | 1,104 | [0/0/1](reviews/reports/p2-kv-store-hl/opus-5.6/v1/summary.md) | 2.1 |
 
 ## `p3-filter-dsl`
 
@@ -44,6 +48,7 @@
 | GPT-6.2-Sol | medium | 3m 7s | 349 | 320 | [0/0/2](reviews/reports/p3-filter-dsl/gpt-6.2-sol/v2/summary.md) | 5.7 |
 | Gemini-4-neon | medium | 3m 2s | 486 | 548 | [0/0/3](reviews/reports/p3-filter-dsl/gemini-4-neon/v2/summary.md) | 6.2 |
 | Opus 5.5 | high | 2m 38s | 399 | 601 | [0/0/1](reviews/reports/p3-filter-dsl/opus-5.5/v2/summary.md) | 2.5 |
+| Opus 5.6 | medium | 2m 5s | 442 | 583 | [0/1/2](reviews/reports/p3-filter-dsl/opus-5.6/v1/summary.md) | 6.8 |
 
 ## `p3-filter-dsl-hl`
 
@@ -53,6 +58,7 @@
 | GPT-6.2-Sol<sup>★</sup> | medium | 2m 44s | 290 | 347 | [0/0/1](reviews/reports/p3-filter-dsl-hl/gpt-6.2-sol/v2/summary.md) | 3.4 |
 | Gemini-4-neon | medium | 3m 28s | 473 | 477 | [0/0/4](reviews/reports/p3-filter-dsl-hl/gemini-4-neon/v2/summary.md) | 8.5 |
 | Opus 5.5 | high | 3m 57s | 403 | 774 | [0/0/2](reviews/reports/p3-filter-dsl-hl/opus-5.5/v2/summary.md) | 5.0 |
+| Opus 5.6 | medium | 2m 19s | 389 | 423 | [0/1/3](reviews/reports/p3-filter-dsl-hl/opus-5.6/v1/summary.md) | 10.3 |
 
 ## `p4-event-ticket`
 
