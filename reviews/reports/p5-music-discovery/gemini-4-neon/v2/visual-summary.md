@@ -1,33 +1,37 @@
-# Visual Fidelity Summary — `p5-music-discovery` (`gemini-4-neon`, `v2`)
+# 视觉评审汇总：p5-music-discovery / gemini-4-neon (v2)
 
-## Reviewer Raw Counts
-- **Astra (`gpt-6.3-astra` high)**: `H=0, M=12, L=4`
-- **Fable (`claude-fable-5-2` high)**: `H=0, M=11, L=5`
-- **Calibrated**: **`H=0, M=11, L=5`**
+- **去重校准后视觉问题数**：`0/11/5`
+- **原始报告**：[visual-astra.md](visual-astra.md) · [visual-fable.md](visual-fable.md)
+- **对比图**：左为原图，右为实现
 
-## Component-by-Component Calibration (16 Components)
+![Search Home](visual-screen-1.jpg)
 
-### High (0)
+![Search Results](visual-screen-2.jpg)
+
+![Artist Profile](visual-screen-3.jpg)
+
+## High
+
 None.
 
-### Medium (11)
-1. **Screen 1 layout & canvas** — Both M. Vertical section gaps widen (`28 pt` vs `~20 pt`), shifting lower sections down `9–17 pt`.
-2. **Top bar & avatar** — Both M. Camera icon is undersized (`18.3×14.3 pt` vs `24×20 pt`) and thinner; `Search` title shifted right `5 pt`.
-3. **Search entry bar** — Both M. Magnifying glass is `16 pt` vs `21 pt`; placeholder is semibold (`600`) instead of regular.
-4. **Start browsing grid** — Both M. Tilted card artwork is scaled ~1.6× and cropped more heavily; label left inset shifted `+4 pt`.
-5. **Discover something new** — Both M. `Music for you` wraps onto 2 lines instead of 1; bottom scrim is noticeably darker.
-6. **Browse all** — Both M. `2025` artwork sits ~`16–20 pt` lower and is heavily cropped; gradient stays brighter toward the bottom.
-7. **Bottom tab bar** — Both M. Upward fade is too weak (rows 4–5 remain legible through icons on Screens 2 & 3); tab icon silhouettes/sizes differ (`Search` hollow, `Home` chimney, `Library` books, `Create` 15% smaller).
-8. **Sticky search header & filter chips** — Both M. Extra magnifying glass inside search input shifts `laufey` right `22 pt`; chip labels are semibold; extra bottom hairline divider.
-9. **Full-bleed artist hero** — Both M. Mid/lower portrait darkened 18%–31% by heavy scrim; `<` back chevron sits `19 pt` too low.
-10. **Listener count & action row** — Both M. `Follow` and `•••` shifted left ~`10 pt`; shuffle icon ~`19–28%` smaller.
-11. **Artist content tabs** — Both M. Tab strip sits `10–13 pt` too low with an extra full-width bottom divider; inactive labels semibold.
+## Medium
 
-### Low (5)
-1. **Top artist result row** — Both L. Verified badge slightly larger (`12.7 pt` vs `10 pt`) with darker checkmark; slightly heavier name weight.
-2. **Upcoming event row** — Both L. `Dec` muted gray instead of crisp white; slightly wider `12` and `+` circle (`18.3 pt` vs `16.7 pt`).
-3. **Featuring Laufey carousel** — Both L. Captions medium weight instead of bold; covers have `4 pt` corner radius; `4 pt` downward offset.
-4. **Mixed results list** — Both L. Slightly rounder `4 pt` cover corners, slightly larger `+` icon, minor `•` spacing/weight tweaks.
-5. **Popular tracks list** — Astra M, Fable L → Calibrated **L**. Rank numerals slightly larger/bolder, cover/text shifted right `6 pt`, solid video icon instead of outlined, `•••` shifted right `6 pt` (64 pt row height and 48 pt covers match).
+1. **Screen 1 layout & canvas** — 分区标题上方留白由约 20–21pt 增至 28pt、下方留白收紧，累计使中下半屏整体下移 9–17pt（`Browse all` 标题 y 648→664.7pt，卡片顶 y 682→696pt）。 (astra, fable)
+2. **Top bar & avatar** — 相机图标由 24×20pt 缩至 18.3×14.3pt（小 24–29%）、描边变细并右移 5pt，`Search` 标题右移 5pt（x 57→62pt），头像内 `A` 变为粗体。 (astra, fable)
+3. **Search entry bar** — 放大镜由 21×21pt 缩至 16×16pt（小 24%）且描边变细，占位文字由常规体变为半粗体（`#141115`），左缘左移 4pt。 (astra, fable)
+4. **Start browsing grid** — 四张斜放封面放大约 1.6 倍且上沿被卡顶切掉（`Podcasts` 的 `GOOD HANG` 仅剩 `GOO HAN`，Live Events 歌手大半出框），标签左内距增加约 4pt。 (astra, fable)
+5. **Discover something new** — 首张卡 `Music for you` 由单行折为两行（`you` 单独换行）打破三卡基线对齐，标签偏宽 10–13%，首卡底部遮罩明显更暗（`#413B34`→`#0D0B0A`）。 (astra, fable)
+6. **Browse all** — 斜放 `2025` 图案上沿下移约 16–20pt 且放大裁切仅露局部数字，卡面下半部渐变更亮偏黄（距顶 55pt 金色 `#63510A`→`#735C03`）。 (astra, fable)
+7. **Bottom tab bar** — 向上渐变遮罩过弱导致屏 2 `Santa Baby`（峰值亮度 40→123）与屏 3 第 5 行清晰透出并压在图标后，`Search` 选中态变细线空心，`Home` 带烟囱和实心门，`Your Library` 换为一排书，`Create` 缩小 15%（22→18.7pt）。 (astra, fable)
+8. **Sticky search header & filter chips** — 搜索框多出 12pt 放大镜使 `laufey` 右移 22pt（x 28.3→50.3pt）且字高缩至 13pt，清除 `×` 变白，`Cancel` 加粗加宽 13%，筛选胶囊上移 4pt 且文字加粗，面板底多出 `#2E2A30` 分隔线。 (astra, fable)
+9. **Full-bleed artist hero** — 人像中下部均亮度下降 18–31%（脸部 `#B38263`→`#634A3A`）且底部硬边提前融进 `#111111`，返回箭头下移 19pt（y 60.3→79.3pt）并带暗圆底。 (astra, fable)
+10. **Listener count & action row** — `Follow` 与 `•••` 左移约 9–12pt（`Follow` x 72→62pt，`•••` 变 `#B3B3B3`），随机播放图标由 22.7×20pt 缩至 18.3×14.3pt（小 19–28%）且箭头变实心。 (astra, fable)
+11. **Artist content tabs** — 标签文字下移 10.3pt（y 415→425.3pt）、绿线下移 13pt（y 438→451pt），下方多出一条通栏 `#252525` 分隔线，未选中标签加粗，带动下方榜单下移约 10pt。 (astra, fable)
 
-COUNTS: H=0 M=11 L=5
+## Low
+
+1. **Top artist result row** — 蓝标认证徽章由约 10pt 放大至 12.7pt 且内部勾号变深为 `#141115`，艺人名略加粗（宽 47.3→49.3pt）。 (astra, fable)
+2. **Upcoming event row** — 日历块 `Dec` 由纯白粗体变为灰色 `#B3B3B3`（宽 16.7→19.3pt），`12` 加宽至 20.7pt，`+` 圆形按钮略大（16.7→18.3pt）。 (astra, fable)
+3. **Featuring Laufey carousel** — 整体下移约 4pt，封面多了约 4pt 圆角，封面下说明文字由粗体减至中等字重，第三张提前一个字母截断（`Po…`→`P…`）。 (astra, fable)
+4. **Mixed results list** — 前三张封面圆角增至约 4pt，`+` 按钮略大（16.7→18.3pt），`•••` 略左移，副标题圆点空隙略宽且标题略粗。 (astra, fable)
+5. **Popular tracks list** — 排名数字偏大偏粗（字高 9.3→11pt），封面与文字右移 6pt（封面 x 42→48pt），第 3 行视频图标由描边变实心，`•••` 右移约 6pt 且由 `#7F7F7F` 变亮至 `#B3B3B3`。 (astra, fable)
