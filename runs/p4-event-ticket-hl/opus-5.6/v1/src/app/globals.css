@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+:root {
+  --surface-canvas: #f3f5f7;
+  --surface-card: #f8f8fa;
+  --surface-elevated: #ffffff;
+  --surface-control: #eeeff1;
+  --surface-overlay: rgba(183, 185, 187, 0.62);
+  --text-primary: #131517;
+  --text-secondary: #5c6168;
+  --text-tertiary: #666b72;
+  --text-danger: #b42318;
+  --border-subtle: rgba(19, 21, 23, 0.08);
+  --border-control: #868b92;
+  --accent-countdown: #b04a0c;
+}
+
+@theme inline {
+  --color-canvas: var(--surface-canvas);
+  --color-card: var(--surface-card);
+  --color-elevated: var(--surface-elevated);
+  --color-control: var(--surface-control);
+  --color-overlay: var(--surface-overlay);
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-tertiary: var(--text-tertiary);
+  --color-danger: var(--text-danger);
+  --color-subtle: var(--border-subtle);
+  --color-control-border: var(--border-control);
+  --color-countdown: var(--accent-countdown);
+}
+
+body {
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: -0.018em;
+  -webkit-font-smoothing: antialiased;
+}
