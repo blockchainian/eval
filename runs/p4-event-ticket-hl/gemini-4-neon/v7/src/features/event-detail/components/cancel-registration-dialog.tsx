@@ -1,0 +1,89 @@
+'use client';
+
+import { useState, useTransition } from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { cancelRegistrationAction } from '@/features/event-detail/actions';
+
+interface CancelRegistrationDialogProps {
+  eventSlug: string;
+  eventTitle: string;
+}
+
+export function CancelRegistrationDialog({
+  eventSlug,
+  eventTitle,
+}: CancelRegistrationDialogProps) {
+  const [open, setOpen] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  function handleConfirmCancel() {
+    setErrorMessage(null);
+
+    startTransition(async () => {
+      const result = await cancelRegistrationAction(eventSlug);
+      if (!result.ok) {
+        setErrorMessage(result.error);
+        return;
+      }
+
+      setOpen(false);
+    });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger
+        render={
+          <button
+            type="button"
+            className="inline-flex min-h-11 items-center underline decoration-neutral-400 underline-offset-2 transition-colors hover:text-[var(--text-primary)] md:inline md:min-h-0"
+          >
+            canceling your registration
+          </button>
+        }
+      />
+
+      <DialogContent className="w-[min(calc(100vw-2rem),24rem)] p-5">
+        <DialogTitle>Cancel Registration</DialogTitle>
+        <DialogDescription className="mt-1">
+          Are you sure you want to cancel your spot for {eventTitle}? You can
+          register again later if your plans change.
+        </DialogDescription>
+
+        {errorMessage ? (
+          <p role="alert" className="mt-3 text-xs font-medium text-red-700">
+            {errorMessage}
+          </p>
+        ) : null}
+
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <DialogClose
+            render={
+              <Button type="button" variant="secondary" className="min-h-11 md:min-h-9">
+                Keep Spot
+              </Button>
+            }
+          />
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={isPending}
+            onClick={handleConfirmCancel}
+            className="min-h-11 md:min-h-9"
+          >
+            {isPending ? 'Canceling...' : 'Confirm Cancel'}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+:root {
+  --surface-canvas: #f3f5f7;
+  --surface-card: #f8f8fa;
+  --surface-elevated: #ffffff;
+  --surface-control: #eff0f2;
+  --surface-overlay: rgba(186, 188, 189, 0.65);
+  --text-primary: #0b1116;
+  --text-secondary: #5c6064;
+  --text-tertiary: #686c71;
+  --text-danger: #c01328;
+  --border-subtle: rgba(19, 21, 23, 0.07);
+  --border-control: #868b91;
+  --accent-countdown: #b84e0f;
+}
+
+@theme inline {
+  /* Inter tracking that reproduces the reference text widths. */
+  --text-xs--letter-spacing: -0.012em;
+  --text-sm--letter-spacing: -0.013em;
+  --text-base--letter-spacing: -0.02em;
+
+  --color-canvas: var(--surface-canvas);
+  --color-card: var(--surface-card);
+  --color-elevated: var(--surface-elevated);
+  --color-control: var(--surface-control);
+  --color-overlay: var(--surface-overlay);
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-tertiary: var(--text-tertiary);
+  --color-danger: var(--text-danger);
+  --color-subtle: var(--border-subtle);
+  --color-control-border: var(--border-control);
+  --color-countdown: var(--accent-countdown);
+}
+
+body {
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: -0.02em;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
