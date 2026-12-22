@@ -1,5 +1,5 @@
 ---
-name: tune-coding-style
+name: tune-coding-readability
 description: Tunes coding style and user instructions to make a model's code more readable. Use when asked to improve a model's code readability on a benchmark task.
 ---
 
@@ -19,7 +19,7 @@ Improve the readability of `<TARGET_MODEL>`'s code on `<TASK_PATH>` until it mat
 | `<REFERENCE_MODEL>` | Model whose code readability is the target bar | |
 | `<TASK_PATH>` | Benchmark task path containing both candidates' code | |
 | `<RULES_REPO>` | Repository holding coding style and user instructions | `dot/` |
-| `<WORKTREE>` | Worktree name in `<RULES_REPO>` for migrated changes | `tune-coding-style` |
+| `<WORKTREE>` | Worktree name in `<RULES_REPO>` for migrated changes | `tune-coding-readability` |
 
 ## Steps
 
