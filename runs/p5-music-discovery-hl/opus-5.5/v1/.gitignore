@@ -1,8 +1,0 @@
-node_modules/
-.expo/
-dist/
-ios/
-android/
-coverage/
-*.tsbuildinfo
-.DS_Store

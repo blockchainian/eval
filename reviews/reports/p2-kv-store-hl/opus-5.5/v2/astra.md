@@ -1,9 +1,0 @@
-`cargo test` passed all 46 integration tests with zero failures, zero ignored tests, and no warnings; there were no unit or documentation tests. No functional specification violations were found. The findings concern query efficiency and a minor coverage gap. COUNTS: H=0 M=1 L=1
-
-Full review comments:
-
-- [P2] Avoid materializing the entire store for bounded queries — /tmp/eval-all-reviews/ws/p2-kv-store-hl/opus-5.5/astra/src/store.rs:109-115
-  `scan_prefix` builds a temporary `BTreeMap` containing every matching key before applying the limit, even when there are no transactions and the limit is zero or one. `len()` and `is_empty()` at lines 124–129 additionally collect all live entries into a vector. Consequently, checking whether a large nonempty store contains any entries requires linear auxiliary memory and traverses the entire store. Use lazy iteration for the nontransactional view, short-circuit bounded queries, and count live entries without collecting them.
-
-- [P3] Verify expiration state survives failed conditional writes — /tmp/eval-all-reviews/ws/p2-kv-store-hl/opus-5.5/astra/tests/kv_store/conditional.rs:5-9
-  The failure-state snapshot captures only the visible value, version, and count. It cannot detect a rejected write that changes an existing expiration timestamp or removes an expired entry, since the latter remains invisible to both `get` and `len`. Extend the conditional-write tests with a live TTL-bearing entry and verify its original expiration survives rejection; for expired entries, verify cleanup still removes the original entry. This would cover the specification's requirement that failed writes leave state unchanged.

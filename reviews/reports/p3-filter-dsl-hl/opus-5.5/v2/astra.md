@@ -1,1 +1,0 @@
-The implementation satisfies the specified parsing, evaluation, short-circuiting, and immutable filter requirements. `PYTHONPATH=src python3 -m unittest discover -s tests -v` passed all 46 tests with zero failures or errors. COUNTS: H=0 M=0 L=0
