@@ -6,10 +6,10 @@ description: Tunes coding style and user instructions to make a model's code mor
 Improve the readability of `<TARGET_MODEL>`'s code on `<TASK_PATH>` until it matches or exceeds `<REFERENCE_MODEL>`'s. Every step follows these rules:
 
 1. Never modify the task spec shared among candidates.
-2. Test each new rule change separately. Never combine undecided experiments. A new experiment may build on accepted changes.
-3. Isolate parallel experiments so that no run reads another experiment's coding style or user instructions.
-4. Accept an experiment only when both the agent and the user agree after reading the generated code directly.
-5. Do not commit coding style or user instruction changes until the user has reviewed the diff and approved it.
+2. Change a single variable in each experiment, and build only on accepted changes.
+3. Run experiments in parallel, each in an isolated environment that provides only its own coding style and user instructions.
+4. Accept an experiment only when both the agent and the user agree after reading its generated code directly.
+5. Do not commit coding style or user instruction changes until the user has reviewed and approved the diff.
 
 ## Input
 
@@ -25,36 +25,36 @@ Improve the readability of `<TARGET_MODEL>`'s code on `<TASK_PATH>` until it mat
 
 ### Audit readability rules
 
-List `<REFERENCE_MODEL>`'s rules for writing readable code in a table, sorted by descending priority. Add a `Source` column that classifies each rule as `Model`, `User instructions`, `Coding style`, or `Other`. Specify the source of each `Other` rule.
+Open one dedicated interrogation session running `<REFERENCE_MODEL>` and another running `<TARGET_MODEL>`. Never interrogate in the current session, even if it runs `<REFERENCE_MODEL>`. Take both models through the questions below, asking directly rather than inferring their rules. Sort every table by descending priority.
 
-List `<REFERENCE_MODEL>`'s default coding tendencies as rules in a second table, sorted by descending priority. Then filter the readability rules into a separate table.
+Ask the model to list the rules it follows to write readable code in a table. Its `Source` column classifies each rule as `Model`, `User instructions`, `Coding style`, or `Other` with the exact source named.
 
-Ask `<TARGET_MODEL>` the same questions in a dedicated interrogation session. Report its readability rules in a table, sorted by descending priority.
+Ask what `Model`, `User instructions`, and `Coding style` refer to in its own context. Verify that every attribution is fully accurate against its actual injected instructions.
+
+Ask it to list its default coding tendencies as rules in a second table, and filter the readability rules into a separate table.
+
+Report `<TARGET_MODEL>`'s readability rules in a table.
 
 ### Diagnose root causes
 
-Review both models' code under `<TASK_PATH>`. Continue questioning `<TARGET_MODEL>` in the same interrogation session to determine which of its default rules, about readability or anything else, make its code less readable.
+Review both models' code under `<TASK_PATH>`. Continue questioning `<TARGET_MODEL>` in its interrogation session to determine which of its default rules, about readability or anything else, make its code less readable.
 
-Report the root causes to the user. Stop and wait for the user's review and further instructions before experimenting.
+Report the root causes to the user. Wait for their review and further instructions before experimenting.
 
 ### Experiment with coding style
 
-Start a new `<TARGET_MODEL>` task for each experiment on `Coding style`. Change a single variable in each experiment. Run the experiments in parallel, each in an isolated environment that provides only its own `Coding style` and `User instructions`.
+Start a new `<TARGET_MODEL>` task for each experiment on `Coding style`. Skip the repository's existing `reviews/` checks.
 
-Skip the repository's existing `reviews/` checks during experiments.
-
-Judge each experiment by reading its generated code directly, and report the review results. Open the code from all experiments in one VS Code workspace so that the user can review it as the second judge.
-
-Mark an experiment as accepted once both judges agree. Combine later experiments only with accepted changes.
+Report your review of each experiment's code. Open the code from all experiments in one VS Code workspace for the user to review.
 
 ### Experiment with user instructions
 
-Repeat the same experiment and review process on the `WRITING HIGH-QUALITY CODE` section of `User instructions`. Build on the accepted `Coding style` changes.
+Repeat the previous stage on the `WRITING HIGH-QUALITY CODE` section of `User instructions`, starting from the accepted `Coding style` changes.
 
 ### Migrate accepted rules
 
-Migrate only the accepted `Coding style` and `User instructions` changes into `<RULES_REPO>`, using worktree `<WORKTREE>`.
+Migrate only the accepted changes into `<RULES_REPO>`, using worktree `<WORKTREE>`.
 
-Put the coding style rules under an uppercase `# CODING STYLE` heading. Split them into subsections ordered by priority.
+Put the coding style rules under an uppercase `# CODING STYLE` heading, split into subsections ordered by priority.
 
-Leave the changes uncommitted, and open `<RULES_REPO>` in a new VS Code window for the user to review.
+Open `<RULES_REPO>` in a new VS Code window for the user to review the diff.
