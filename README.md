@@ -4,73 +4,73 @@
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra<sup>★</sup> | medium | 2m 53s | 418 | 398 | [0/0/4](reviews/reports/p1-dag-scheduler/gpt-6.3-astra/v2/summary.md) | 9.6 |
-| GPT-6.2-Sol | medium | 4m 16s | 428 | 382 | [0/0/4](reviews/reports/p1-dag-scheduler/gpt-6.2-sol/v2/summary.md) | 9.3 |
-| Gemini-4-neon | medium | 3m 49s | 751 | 839 | [0/0/7](reviews/reports/p1-dag-scheduler/gemini-4-neon/v3/summary.md) | 9.3 |
-| Opus 5.6 | medium | 3m 20s | 629 | 757 | [0/1/6](reviews/reports/p1-dag-scheduler/opus-5.6/v2/summary.md) | 11.1 |
+| GPT-6.3-Astra<sup>★</sup> | medium | 2m 4s | 461 | 407 | [0/1/6](reviews/reports/p1-dag-scheduler/gpt-6.3-astra/v3/summary.md) | 15.2 |
+| GPT-6.2-Sol | medium | 3m 22s | 560 | 590 | [0/1/7](reviews/reports/p1-dag-scheduler/gpt-6.2-sol/v3/summary.md) | 14.3 |
+| Gemini-4-neon | medium | 3m 31s | 760 | 889 | [0/2/9](reviews/reports/p1-dag-scheduler/gemini-4-neon/v4/summary.md) | 14.5 |
+| Opus 5.6 | medium | 4m 7s | 551 | 944 | [0/2/6](reviews/reports/p1-dag-scheduler/opus-5.6/v3/summary.md) | 14.5 |
 
 ## `p1-dag-scheduler-hl`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra<sup>★</sup> | medium | 2m 47s | 361 | 410 | [0/0/3](reviews/reports/p1-dag-scheduler-hl/gpt-6.3-astra/v2/summary.md) | 8.3 |
-| GPT-6.2-Sol | medium | 5m 44s | 407 | 434 | [0/0/3](reviews/reports/p1-dag-scheduler-hl/gpt-6.2-sol/v2/summary.md) | 7.4 |
-| Gemini-4-neon | medium | 4m 45s | 916 | 1,047 | [0/1/8](reviews/reports/p1-dag-scheduler-hl/gemini-4-neon/v3/summary.md) | 9.8 |
-| Opus 5.6 | medium | 4m 3s | 572 | 854 | [0/0/9](reviews/reports/p1-dag-scheduler-hl/opus-5.6/v2/summary.md) | 15.7 |
+| GPT-6.3-Astra | medium | 2m 39s | 475 | 428 | [0/0/7](reviews/reports/p1-dag-scheduler-hl/gpt-6.3-astra/v3/summary.md) | 14.7 |
+| GPT-6.2-Sol<sup>★</sup> | medium | 3m 40s | 529 | 613 | [0/0/6](reviews/reports/p1-dag-scheduler-hl/gpt-6.2-sol/v3/summary.md) | 11.3 |
+| Gemini-4-neon | medium | 4m 42s | 877 | 1,099 | [0/2/8](reviews/reports/p1-dag-scheduler-hl/gemini-4-neon/v4/summary.md) | 11.4 |
+| Opus 5.6 | medium | 5m 29s | 596 | 1,216 | [0/1/4](reviews/reports/p1-dag-scheduler-hl/opus-5.6/v3/summary.md) | 8.4 |
 
 ## `p2-kv-store`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra<sup>★</sup> | medium | 2m 4s | 318 | 362 | | |
-| GPT-6.2-Sol | medium | 2m 23s | 324 | 550 | [0/2/0](reviews/reports/p2-kv-store/gpt-6.2-sol/v2/summary.md) | 6.2 |
-| Gemini-4-neon | medium | 2m 34s | 507 | 768 | [0/0/3](reviews/reports/p2-kv-store/gemini-4-neon/v3/summary.md) | 5.9 |
-| Opus 5.6 | medium | 2m 27s | 429 | 822 | [0/0/1](reviews/reports/p2-kv-store/opus-5.6/v2/summary.md) | 2.3 |
+| GPT-6.3-Astra | medium | 2m 10s | 295 | 339 | [0/0/3](reviews/reports/p2-kv-store/gpt-6.3-astra/v3/summary.md) | 10.2 |
+| GPT-6.2-Sol<sup>★</sup> | medium | 2m 38s | 320 | 470 | [0/0/2](reviews/reports/p2-kv-store/gpt-6.2-sol/v3/summary.md) | 6.2 |
+| Gemini-4-neon | medium | 3m 1s | 507 | 896 | [0/0/5](reviews/reports/p2-kv-store/gemini-4-neon/v4/summary.md) | 9.9 |
+| Opus 5.6 | medium | 3m 9s | 345 | 1,266 | [0/0/3](reviews/reports/p2-kv-store/opus-5.6/v3/summary.md) | 8.7 |
 
 ## `p2-kv-store-hl`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra | medium | 2m 12s | 305 | 339 | [0/0/4](reviews/reports/p2-kv-store-hl/gpt-6.3-astra/v2/summary.md) | 13.1 |
-| GPT-6.2-Sol | medium | 3m 18s | 393 | 560 | [0/0/2](reviews/reports/p2-kv-store-hl/gpt-6.2-sol/v2/summary.md) | 5.1 |
-| Gemini-4-neon | medium | 3m 36s | 520 | 649 | [0/1/3](reviews/reports/p2-kv-store-hl/gemini-4-neon/v3/summary.md) | 7.7 |
-| Opus 5.6<sup>★</sup> | medium | 3m 6s | 468 | 1,051 | [0/0/2](reviews/reports/p2-kv-store-hl/opus-5.6/v2/summary.md) | 4.3 |
+| GPT-6.3-Astra<sup>★</sup> | medium | 1m 49s | 317 | 338 | [0/0/2](reviews/reports/p2-kv-store-hl/gpt-6.3-astra/v3/summary.md) | 6.3 |
+| GPT-6.2-Sol | medium | 2m 34s | 296 | 528 | [0/1/3](reviews/reports/p2-kv-store-hl/gpt-6.2-sol/v3/summary.md) | 13.5 |
+| Gemini-4-neon | medium | 3m 15s | 581 | 781 | [0/1/3](reviews/reports/p2-kv-store-hl/gemini-4-neon/v4/summary.md) | 6.9 |
+| Opus 5.6 | medium | 3m 50s | 431 | 1,585 | [0/0/3](reviews/reports/p2-kv-store-hl/opus-5.6/v3/summary.md) | 7.0 |
 
 ## `p3-filter-dsl`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra<sup>★</sup> | medium | 1m 50s | 339 | 219 | | |
-| GPT-6.2-Sol | medium | 3m 7s | 349 | 320 | [0/0/2](reviews/reports/p3-filter-dsl/gpt-6.2-sol/v2/summary.md) | 5.7 |
-| Gemini-4-neon | medium | 3m 37s | 534 | 514 | [0/1/3](reviews/reports/p3-filter-dsl/gemini-4-neon/v3/summary.md) | 7.5 |
-| Opus 5.6 | medium | 2m 26s | 480 | 618 | [0/0/4](reviews/reports/p3-filter-dsl/opus-5.6/v2/summary.md) | 8.3 |
+| GPT-6.3-Astra | medium | 1m 28s | 368 | 206 | [0/0/4](reviews/reports/p3-filter-dsl/gpt-6.3-astra/v3/summary.md) | 10.9 |
+| GPT-6.2-Sol<sup>★</sup> | medium | 2m 13s | 389 | 237 | [0/0/3](reviews/reports/p3-filter-dsl/gpt-6.2-sol/v3/summary.md) | 7.7 |
+| Gemini-4-neon | medium | 3m 49s | 548 | 465 | [0/1/3](reviews/reports/p3-filter-dsl/gemini-4-neon/v4/summary.md) | 7.3 |
+| Opus 5.6 | medium | 3m 58s | 472 | 766 | [0/0/3](reviews/reports/p3-filter-dsl/opus-5.6/v3/summary.md) | 6.4 |
 
 ## `p3-filter-dsl-hl`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra | medium | 1m 43s | 238 | 202 | [0/0/2](reviews/reports/p3-filter-dsl-hl/gpt-6.3-astra/v2/summary.md) | 8.4 |
-| GPT-6.2-Sol<sup>★</sup> | medium | 2m 44s | 290 | 347 | [0/0/1](reviews/reports/p3-filter-dsl-hl/gpt-6.2-sol/v2/summary.md) | 3.4 |
-| Gemini-4-neon | medium | 4m 11s | 576 | 569 | [0/0/4](reviews/reports/p3-filter-dsl-hl/gemini-4-neon/v3/summary.md) | 6.9 |
-| Opus 5.6 | medium | 2m 49s | 457 | 524 | [0/0/3](reviews/reports/p3-filter-dsl-hl/opus-5.6/v2/summary.md) | 6.6 |
+| GPT-6.3-Astra | medium | 1m 26s | 264 | 154 | [0/0/4](reviews/reports/p3-filter-dsl-hl/gpt-6.3-astra/v3/summary.md) | 15.2 |
+| GPT-6.2-Sol<sup>★</sup> | medium | 2m 34s | 302 | 249 | [0/0/3](reviews/reports/p3-filter-dsl-hl/gpt-6.2-sol/v3/summary.md) | 9.9 |
+| Gemini-4-neon | medium | 3m 42s | 585 | 598 | [0/1/2](reviews/reports/p3-filter-dsl-hl/gemini-4-neon/v4/summary.md) | 5.1 |
+| Opus 5.6 | medium | 4m 51s | 427 | 841 | [0/0/4](reviews/reports/p3-filter-dsl-hl/opus-5.6/v3/summary.md) | 9.4 |
 
 ## `p4-event-ticket`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC | Visual |
 | --- | --- | ---: | ---: | ---: | --- | ---: | --- |
-| GPT-6.3-Astra<sup>★</sup> | medium | 4m 32s | 1,092 | 245 | [0/0/3](reviews/reports/p4-event-ticket/gpt-6.3-astra/v3/summary.md) | 2.7 | [0/13/3](reviews/reports/p4-event-ticket/gpt-6.3-astra/v3/visual-summary.md) |
-| GPT-6.2-Sol | medium | 7m 23s | 1,587 | 307 | [0/1/5](reviews/reports/p4-event-ticket/gpt-6.2-sol/v3/summary.md) | 3.8 | [0/13/3](reviews/reports/p4-event-ticket/gpt-6.2-sol/v3/visual-summary.md) |
-| Gemini-4-neon | medium | 7m 39s | 2,243 | 311 | [0/3/7](reviews/reports/p4-event-ticket/gemini-4-neon/v3/summary.md) | 4.5 | [0/15/1](reviews/reports/p4-event-ticket/gemini-4-neon/v3/visual-summary.md) |
-| Opus 5.6 | medium | 7m 38s | 1,879 | 503 | [0/0/7](reviews/reports/p4-event-ticket/opus-5.6/v1/summary.md) | 3.7 | [0/13/3](reviews/reports/p4-event-ticket/opus-5.6/v1/visual-summary.md) |
+| GPT-6.3-Astra<sup>★</sup> | medium | 3m 25s | 1,164 | 215 | [0/2/6](reviews/reports/p4-event-ticket/gpt-6.3-astra/v4/summary.md) | 6.9 | [0/13/3](reviews/reports/p4-event-ticket/gpt-6.3-astra/v4/visual-summary.md) |
+| GPT-6.2-Sol | medium | 7m 25s | 1,105 | 228 | [0/3/7](reviews/reports/p4-event-ticket/gpt-6.2-sol/v4/summary.md) | 9.0 | [0/14/2](reviews/reports/p4-event-ticket/gpt-6.2-sol/v4/visual-summary.md) |
+| Gemini-4-neon | medium | 7m 6s | 2,430 | 308 | [0/7/6](reviews/reports/p4-event-ticket/gemini-4-neon/v4/summary.md) | 5.3 | [0/13/3](reviews/reports/p4-event-ticket/gemini-4-neon/v4/visual-summary.md) |
+| Opus 5.6 | medium | 6m 59s | 1,704 | 553 | [0/4/7](reviews/reports/p4-event-ticket/opus-5.6/v2/summary.md) | 6.5 | [0/13/3](reviews/reports/p4-event-ticket/opus-5.6/v2/visual-summary.md) |
 
 ## `p4-event-ticket-hl`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC | Visual |
 | --- | --- | ---: | ---: | ---: | --- | ---: | --- |
-| GPT-6.3-Astra<sup>★</sup> | medium | 5m 30s | 1,312 | 300 | [0/2/2](reviews/reports/p4-event-ticket-hl/gpt-6.3-astra/v4/summary.md) | 3.0 | [0/3/10](reviews/reports/p4-event-ticket-hl/gpt-6.3-astra/v4/visual-summary.md) |
-| GPT-6.2-Sol | medium | 12m 27s | 1,155 | 245 | [0/0/7](reviews/reports/p4-event-ticket-hl/gpt-6.2-sol/v4/summary.md) | 6.1 | [0/3/11](reviews/reports/p4-event-ticket-hl/gpt-6.2-sol/v4/visual-summary.md) |
-| Gemini-4-neon<sup>1</sup> | medium | 14m 31s | 1,996 | 322 | [0/3/7](reviews/reports/p4-event-ticket-hl/gemini-4-neon/v6/summary.md) | 5.0 | [0/5/10](reviews/reports/p4-event-ticket-hl/gemini-4-neon/v6/visual-summary.md) |
-| Opus 5.6 | medium | 7m 32s | 1,871 | 542 | [0/1/6](reviews/reports/p4-event-ticket-hl/opus-5.6/v1/summary.md) | 3.7 | [0/4/9](reviews/reports/p4-event-ticket-hl/opus-5.6/v1/visual-summary.md) |
+| GPT-6.3-Astra | medium | 5m 26s | 1,009 | 234 | [0/3/7](reviews/reports/p4-event-ticket-hl/gpt-6.3-astra/v5/summary.md) | 9.9 | [0/4/9](reviews/reports/p4-event-ticket-hl/gpt-6.3-astra/v5/visual-summary.md) |
+| GPT-6.2-Sol | medium | 8m 26s | 1,052 | 249 | [0/3/5](reviews/reports/p4-event-ticket-hl/gpt-6.2-sol/v5/summary.md) | 7.6 | [0/4/10](reviews/reports/p4-event-ticket-hl/gpt-6.2-sol/v5/visual-summary.md) |
+| Gemini-4-neon<sup>1</sup> | medium | 11m 4s | 2,149 | 356 | [0/10/7](reviews/reports/p4-event-ticket-hl/gemini-4-neon/v7/summary.md) | 7.9 | [0/10/6](reviews/reports/p4-event-ticket-hl/gemini-4-neon/v7/visual-summary.md) |
+| Opus 5.6<sup>★</sup> | medium | 8m 34s | 1,794 | 738 | [0/3/2](reviews/reports/p4-event-ticket-hl/opus-5.6/v2/summary.md) | 2.8 | [0/1/6](reviews/reports/p4-event-ticket-hl/opus-5.6/v2/visual-summary.md) |
 
 <sup>1</sup> with `inject-ux-review` hook
 
@@ -78,10 +78,10 @@
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC | Visual |
 | --- | --- | ---: | ---: | ---: | --- | ---: | --- |
-| GPT-6.3-Astra | medium | 4m 27s | 1,536 | 202 | [0/3/5](reviews/reports/p5-music-discovery/gpt-6.3-astra/v1/summary.md) | 5.2 | [0/13/3](reviews/reports/p5-music-discovery/gpt-6.3-astra/v1/visual-summary.md) |
-| GPT-6.2-Sol | medium | 10m 6s | 1,283 | 190 | [0/3/6](reviews/reports/p5-music-discovery/gpt-6.2-sol/v1/summary.md) | 7.0 | [0/14/2](reviews/reports/p5-music-discovery/gpt-6.2-sol/v1/visual-summary.md) |
-| Gemini-4-neon<sup>1</sup> | medium | 23m 45s | 3,689 | 458 | [2/5/5](reviews/reports/p5-music-discovery/gemini-4-neon/v1/summary.md) | 3.3 | [0/10/6](reviews/reports/p5-music-discovery/gemini-4-neon/v1/visual-summary.md) |
-| Opus 5.6<sup>★</sup> | medium | 26m 53s | 3,044 | 670 | [0/1/6](reviews/reports/p5-music-discovery/opus-5.6/v1/summary.md) | 2.3 | [0/12/4](reviews/reports/p5-music-discovery/opus-5.6/v1/visual-summary.md) |
+| GPT-6.3-Astra | medium | 4m 45s | 1,353 | 221 | [0/4/5](reviews/reports/p5-music-discovery/gpt-6.3-astra/v2/summary.md) | 6.7 | [0/11/5](reviews/reports/p5-music-discovery/gpt-6.3-astra/v2/visual-summary.md) |
+| GPT-6.2-Sol | medium | 6m 55s | 1,337 | 219 | [1/3/5](reviews/reports/p5-music-discovery/gpt-6.2-sol/v2/summary.md) | 6.7 | [0/10/6](reviews/reports/p5-music-discovery/gpt-6.2-sol/v2/visual-summary.md) |
+| Gemini-4-neon<sup>1</sup> | medium | 12m 12s | 3,593 | 602 | [1/6/7](reviews/reports/p5-music-discovery/gemini-4-neon/v2/summary.md) | 3.9 | [0/11/5](reviews/reports/p5-music-discovery/gemini-4-neon/v2/visual-summary.md) |
+| Opus 5.6<sup>★</sup> | medium | 14m 34s | 3,039 | 895 | [0/4/3](reviews/reports/p5-music-discovery/opus-5.6/v2/summary.md) | 2.3 | [0/10/6](reviews/reports/p5-music-discovery/opus-5.6/v2/visual-summary.md) |
 
 <sup>1</sup> with `inject-ux-review` hook
 
@@ -89,10 +89,10 @@
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC | Visual |
 | --- | --- | ---: | ---: | ---: | --- | ---: | --- |
-| GPT-6.3-Astra | medium | 6m 47s | 1,528 | 227 | [0/5/6](reviews/reports/p5-music-discovery-hl/gpt-6.3-astra/v1/summary.md) | 7.2 | [0/3/10](reviews/reports/p5-music-discovery-hl/gpt-6.3-astra/v1/visual-summary.md) |
-| GPT-6.2-Sol | medium | 20m 8s | 1,251 | 204 | [0/5/6](reviews/reports/p5-music-discovery-hl/gpt-6.2-sol/v1/summary.md) | 8.8 | [0/3/10](reviews/reports/p5-music-discovery-hl/gpt-6.2-sol/v1/visual-summary.md) |
-| Gemini-4-neon<sup>1</sup> | medium | 28m 20s | 3,113 | 557 | [1/6/5](reviews/reports/p5-music-discovery-hl/gemini-4-neon/v1/summary.md) | 3.9 | [0/5/10](reviews/reports/p5-music-discovery-hl/gemini-4-neon/v1/visual-summary.md) |
-| Opus 5.6<sup>★</sup> | medium | 17m 27s | 3,007 | 729 | [0/2/7](reviews/reports/p5-music-discovery-hl/opus-5.6/v1/summary.md) | 3.0 | [0/2/10](reviews/reports/p5-music-discovery-hl/opus-5.6/v1/visual-summary.md) |
+| GPT-6.3-Astra | medium | 6m 44s | 1,687 | 242 | [0/6/6](reviews/reports/p5-music-discovery-hl/gpt-6.3-astra/v2/summary.md) | 7.1 | [0/3/8](reviews/reports/p5-music-discovery-hl/gpt-6.3-astra/v2/visual-summary.md) |
+| GPT-6.2-Sol | medium | 10m 6s | 1,393 | 203 | [1/5/5](reviews/reports/p5-music-discovery-hl/gpt-6.2-sol/v2/summary.md) | 7.9 | [0/9/6](reviews/reports/p5-music-discovery-hl/gpt-6.2-sol/v2/visual-summary.md) |
+| Gemini-4-neon<sup>1</sup> | medium | 12m 21s | 3,451 | 621 | [1/6/5](reviews/reports/p5-music-discovery-hl/gemini-4-neon/v2/summary.md) | 3.5 | [0/5/11](reviews/reports/p5-music-discovery-hl/gemini-4-neon/v2/visual-summary.md) |
+| Opus 5.6<sup>★</sup> | medium | 16m 39s | 2,725 | 962 | [0/4/5](reviews/reports/p5-music-discovery-hl/opus-5.6/v2/summary.md) | 3.3 | [0/2/7](reviews/reports/p5-music-discovery-hl/opus-5.6/v2/visual-summary.md) |
 
 <sup>1</sup> with `inject-ux-review` hook
 
@@ -100,5 +100,5 @@
 
 | Reviewer | Time (avg) | Real | Edge Case | False Positive | Inflated |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Astra | 1m 14s | 130 (78.3%) | 33 (19.9%) | 3 (1.8%) | 54 (32.5%) |
-| Fable<sup>★</sup> | 3m 31s | 124 (89.2%) | 15 (10.8%) | 0 (0.0%) | 2 (1.4%) |
+| Astra | 1m 19s | 166 (73.8%) | 57 (25.3%) | 2 (0.9%) | 66 (29.3%) |
+| Fable<sup>★</sup> | 3m 45s | 132 (94.3%) | 7 (5.0%) | 1 (0.7%) | 0 (0.0%) |
