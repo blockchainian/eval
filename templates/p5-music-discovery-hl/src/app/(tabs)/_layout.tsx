@@ -3,12 +3,13 @@ import { SymbolView } from 'expo-symbols';
 import { colors } from '@/theme';
 
 export const unstable_settings = {
-  initialRouteName: 'search',
+  anchor: 'search',
 };
 
 export default function TabsLayout() {
   return (
     <Tabs
+      backBehavior="initialRoute"
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.textPrimary,
