@@ -81,7 +81,7 @@
 | GPT-6.3-Astra | medium | 4m 45s | 1,353 | 221 | [0/4/5](reviews/reports/p5-music-discovery/gpt-6.3-astra/v2/summary.md) | 6.7 | [0/11/5](reviews/reports/p5-music-discovery/gpt-6.3-astra/v2/visual-summary.md) |
 | GPT-6.2-Sol | medium | 6m 55s | 1,337 | 219 | [1/3/5](reviews/reports/p5-music-discovery/gpt-6.2-sol/v2/summary.md) | 6.7 | [0/10/6](reviews/reports/p5-music-discovery/gpt-6.2-sol/v2/visual-summary.md) |
 | Gemini-4-neon<sup>1</sup> | medium | 12m 12s | 3,593 | 602 | [1/6/7](reviews/reports/p5-music-discovery/gemini-4-neon/v2/summary.md) | 3.9 | [0/11/5](reviews/reports/p5-music-discovery/gemini-4-neon/v2/visual-summary.md) |
-| Opus 5.6<sup>★</sup> | medium | 14m 34s | 3,039 | 895 | [0/4/3](reviews/reports/p5-music-discovery/opus-5.6/v2/summary.md) | 2.3 | [0/10/6](reviews/reports/p5-music-discovery/opus-5.6/v2/visual-summary.md) |
+| Opus 5.6<sup>★</sup> | medium | 10m 6s | 3,157 | 922 | [0/4/7](reviews/reports/p5-music-discovery/opus-5.6/v3/summary.md) | 3.5 | [0/10/6](reviews/reports/p5-music-discovery/opus-5.6/v3/visual-summary.md) |
 
 <sup>1</sup> with `inject-ux-review` hook
 
@@ -90,7 +90,7 @@
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC | Visual |
 | --- | --- | ---: | ---: | ---: | --- | ---: | --- |
 | GPT-6.3-Astra | medium | 6m 44s | 1,687 | 242 | [0/6/6](reviews/reports/p5-music-discovery-hl/gpt-6.3-astra/v2/summary.md) | 7.1 | [0/3/8](reviews/reports/p5-music-discovery-hl/gpt-6.3-astra/v2/visual-summary.md) |
-| GPT-6.2-Sol | medium | 10m 6s | 1,393 | 203 | [1/5/5](reviews/reports/p5-music-discovery-hl/gpt-6.2-sol/v2/summary.md) | 7.9 | [0/9/6](reviews/reports/p5-music-discovery-hl/gpt-6.2-sol/v2/visual-summary.md) |
+| GPT-6.2-Sol | medium | 12m 36s | 1,593 | 271 | [1/3/6](reviews/reports/p5-music-discovery-hl/gpt-6.2-sol/v3/summary.md) | 6.3 | [0/5/10](reviews/reports/p5-music-discovery-hl/gpt-6.2-sol/v3/visual-summary.md) |
 | Gemini-4-neon<sup>1</sup> | medium | 12m 21s | 3,451 | 621 | [1/6/5](reviews/reports/p5-music-discovery-hl/gemini-4-neon/v2/summary.md) | 3.5 | [0/5/11](reviews/reports/p5-music-discovery-hl/gemini-4-neon/v2/visual-summary.md) |
 | Opus 5.6<sup>★</sup> | medium | 16m 39s | 2,725 | 962 | [0/4/5](reviews/reports/p5-music-discovery-hl/opus-5.6/v2/summary.md) | 3.3 | [0/2/7](reviews/reports/p5-music-discovery-hl/opus-5.6/v2/visual-summary.md) |
 
