@@ -1,0 +1,68 @@
+{
+  "profile": "fast",
+  "qos": "auto",
+  "concurrency": {
+    "test": "auto",
+    "heavy": "auto",
+    "jestWorkers": "auto"
+  },
+  "cache": {
+    "enabled": true,
+    "maxEntries": 64,
+    "ignored": []
+  },
+  "daemon": {
+    "enabled": true,
+    "idleTimeoutMs": 1800000,
+    "maxWorkspaces": 12
+  },
+  "triggers": {
+    "global": [
+      "package.json",
+      "package-lock.json",
+      "tsconfig*",
+      "jest.*",
+      "babel.config.*",
+      "metro.config.*",
+      "eslint.config.*",
+      "app.json",
+      "app.config.*"
+    ],
+    "files": [
+      {
+        "paths": ["app/", "src/app/"],
+        "testMatch": "renderRouter"
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "name": "typecheck",
+      "cmd": "tsc --noEmit",
+      "pool": "heavy",
+      "daemon": true
+    },
+    {
+      "name": "lint",
+      "cmd": "eslint .",
+      "pool": "heavy",
+      "daemon": true
+    },
+    {
+      "name": "test:api",
+      "cmd": "node --test mock-api/*.test.ts",
+      "pool": "test"
+    },
+    {
+      "name": "test:app",
+      "cmd": "jest --ci",
+      "pool": "test"
+    },
+    {
+      "name": "build",
+      "cmd": "expo export --platform ios",
+      "pool": "heavy",
+      "outputs": ["dist"]
+    }
+  ]
+}
