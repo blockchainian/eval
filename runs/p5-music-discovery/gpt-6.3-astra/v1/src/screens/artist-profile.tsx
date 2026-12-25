@@ -1,129 +1,202 @@
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
+import { ActivityIndicator, Alert, FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { EventRow, MoreButton } from '@/components/library-actions';
-import { BackButton, ProfileHeader } from '@/features/artist/profile-header';
-import { usePlayback } from '@/features/artist/use-playback';
-import { fetchArtistProfile } from '@/lib/api/client';
+import { EventRow, SaveMenu } from '@/components/library-controls';
+import { Action } from '@/components/ui/action';
+import { fetchArtistProfile, updatePlaybackState } from '@/lib/api/client';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
+import { ArtistBackButton, ArtistHeader } from '@/screens/artist-header';
 import { colors } from '@/theme';
 import type { ArtistClip, ArtistEventItem, ArtistMerchItem, ArtistPopularTrack, ArtistProfileResponse } from '@/types/music';
 
-type Item = ArtistPopularTrack | ArtistClip | ArtistEventItem | ArtistMerchItem;
+type ArtistEntry = ArtistPopularTrack | ArtistClip | ArtistEventItem | ArtistMerchItem;
+type PlaybackAction = 'play' | 'shuffle' | ArtistPopularTrack;
 
-export default function ArtistProfile() {
-  const { slug } = useLocalSearchParams<{ slug: string }>();
-  const { data, isPending, refetch } = useQuery({
-    queryKey: ['artist', slug],
-    queryFn: () => fetchArtistProfile(slug),
+function useArtistPlayback(artist: ArtistProfileResponse) {
+  const client = useQueryClient();
+  const queryKey = ['artist', artist.slug];
+
+  return useMutation({
+    scope: { id: 'playback' },
+    mutationFn: (action: PlaybackAction) => {
+      const { playback, popularTracks } = client.getQueryData<ArtistProfileResponse>(queryKey) ?? artist;
+      if (action === 'shuffle') {
+        return updatePlaybackState({ shuffleEnabled: !playback.shuffleEnabled });
+      }
+
+      const trackId = action === 'play' ? playback.activeTrackId ?? popularTracks[0]?.id : action.id;
+      return updatePlaybackState({
+        trackId,
+        isPlaying: trackId !== playback.activeTrackId || !playback.isPlaying,
+      });
+    },
+    onSuccess: () => client.invalidateQueries({ queryKey }),
+    onError: () => Alert.alert('Unable to update playback.'),
   });
+}
 
-  if (data) {
-    return <Profile key={slug} artist={data} />;
-  }
+interface TrackProps {
+  track: ArtistPopularTrack;
+  playing: boolean;
+  onPlay: () => void;
+}
 
+function TrackRow({ track, playing, onPlay }: TrackProps) {
   return (
-    <View style={styles.container}>
-      <BackButton />
-      {isPending ? <ActivityIndicator style={styles.loading} color={colors.accent} /> : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Unable to load artist profile. Retry"
-          onPress={() => refetch()}
-          style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
-        >
-          <Text style={styles.title}>Unable to load artist profile. Retry</Text>
-        </Pressable>
-      )}
+    <View style={styles.trackRow}>
+      <Action
+        label={track.title}
+        accessibilityState={{ selected: playing }}
+        accessibilityValue={{ text: `${track.rank}, ${track.playCountDisplay} plays` }}
+        style={styles.track}
+        onPress={onPlay}
+      >
+        <Text style={styles.rank}>{track.rank}</Text>
+        <Image style={styles.cover} source={IMAGE_ASSETS[track.imageKey]} />
+        <View style={styles.details}>
+          <Text style={[styles.title, playing && styles.activeTrack]}>{track.title}</Text>
+          <View style={styles.count}>
+            {track.hasVideo && <SymbolView name="play.rectangle" size={14} tintColor={colors.textSecondary} />}
+            <Text style={styles.subtitle}>{track.hasVideo && 'Video • '}{track.playCountDisplay}</Text>
+          </View>
+        </View>
+      </Action>
+      <SaveMenu entry={track} />
     </View>
   );
 }
 
-function Profile({ artist }: { artist: ArtistProfileResponse }) {
+function ArtistContent({ artist }: { artist: ArtistProfileResponse }) {
   const { bottom } = useSafeAreaInsets();
-  const [tab, selectTab] = useState(artist.tabs[0]);
-  const controls = usePlayback(artist);
-  const items = [artist.popularTracks, artist.clips, artist.events, artist.merch][artist.tabs.indexOf(tab)];
+  const [activeTab, setActiveTab] = useState(artist.tabs[0]);
+  const { mutate } = useArtistPlayback(artist);
+  const sections: Record<string, ArtistEntry[]> = {
+    Music: artist.popularTracks,
+    Clips: artist.clips,
+    Events: artist.events,
+    Merch: artist.merch,
+  };
 
-  function renderItem({ item }: { item: Item }) {
-    if ('venue' in item) {
-      return <View style={styles.event}><EventRow event={item} /></View>;
-    }
-
-    const cover = <Image source={IMAGE_ASSETS[item.imageKey]} style={styles.cover} />;
-    if (!('rank' in item)) {
+  function renderEntry({ item: entry }: { item: ArtistEntry }) {
+    if ('rank' in entry) {
       return (
-        <View style={[styles.row, styles.secondary]}>
-          {cover}
-          <View style={styles.details}>
-            <Text style={styles.title}>{item.title}</Text>
-            <Text style={styles.subtitle}>{'priceDisplay' in item ? item.priceDisplay : item.durationLabel}</Text>
-          </View>
-        </View>
+        <TrackRow
+          track={entry}
+          playing={artist.playback.isPlaying && artist.playback.activeTrackId === entry.id}
+          onPlay={() => mutate(entry)}
+        />
       );
     }
 
-    const playing = artist.playback.isPlaying && artist.playback.activeTrackId === item.id;
+    if ('venue' in entry) {
+      return <View style={styles.event}><EventRow event={entry} /></View>;
+    }
+
     return (
-      <View style={styles.row}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${playing ? 'Pause' : 'Play'} ${item.title}`}
-          accessibilityState={{ selected: playing, disabled: controls.isPending }}
-          disabled={controls.isPending}
-          onPress={() => controls.toggleTrack(item.id)}
-          style={({ pressed }) => [styles.track, pressed && styles.pressed]}
-        >
-          <Text style={styles.rank}>{item.rank}</Text>
-          {cover}
-          <View style={styles.details}>
-            <Text numberOfLines={1} style={[styles.title, playing && styles.playing]}>{item.title}</Text>
-            <View style={styles.meta}>
-              {item.hasVideo && (
-                <>
-                  <SymbolView name="play.rectangle" size={14} tintColor={colors.textSecondary} />
-                  <Text style={styles.subtitle}>Video •</Text>
-                </>
-              )}
-              <Text style={styles.subtitle}>{item.playCountDisplay}</Text>
-            </View>
-          </View>
-        </Pressable>
-        <MoreButton item={item} />
+      <View style={styles.product}>
+        <Image style={styles.cover} source={IMAGE_ASSETS[entry.imageKey]} />
+        <View style={styles.details}>
+          <Text style={styles.title}>{entry.title}</Text>
+          <Text style={styles.subtitle}>{'priceDisplay' in entry ? entry.priceDisplay : entry.durationLabel}</Text>
+        </View>
       </View>
     );
   }
 
   return (
-    <FlatList<Item>
-      style={styles.container}
-      contentInsetAdjustmentBehavior="never"
+    <FlatList
+      style={styles.screen}
       contentContainerStyle={{ paddingBottom: bottom + 65 }}
-      ListHeaderComponent={<ProfileHeader artist={artist} tab={tab} selectTab={selectTab} controls={controls} />}
-      data={items}
-      renderItem={renderItem}
+      data={sections[activeTab]}
+      renderItem={renderEntry}
+      keyExtractor={entry => entry.id}
+      ListHeaderComponent={
+        <>
+          <ArtistHeader
+            artist={artist}
+            onTogglePlay={() => mutate('play')}
+            onToggleShuffle={() => mutate('shuffle')}
+          />
+
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+            {artist.tabs.map(tab => {
+              const selected = tab === activeTab;
+              return (
+                <Action
+                  key={tab}
+                  label={tab}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  style={[styles.tab, selected && styles.activeTab]}
+                  onPress={() => setActiveTab(tab)}
+                >
+                  <Text style={[styles.tabLabel, selected && styles.selectedLabel]}>{tab}</Text>
+                </Action>
+              );
+            })}
+          </ScrollView>
+
+          {activeTab === 'Music' && <Text accessibilityRole="header" style={styles.heading}>Popular</Text>}
+        </>
+      }
     />
   );
 }
 
+export default function ArtistProfile({ slug }: { slug: string }) {
+  const { data: artist, isError } = useQuery({
+    queryKey: ['artist', slug],
+    queryFn: () => fetchArtistProfile(slug),
+  });
+
+  if (artist) {
+    return <ArtistContent key={artist.id} artist={artist} />;
+  }
+
+  return (
+    <View style={[styles.screen, styles.status]}>
+      <ArtistBackButton />
+      {isError ? <Text style={styles.subtitle}>Unable to load artist profile.</Text> : <ActivityIndicator color="white" />}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#111111' },
-  loading: { marginTop: 150 },
-  event: { paddingLeft: 16, paddingRight: 8 },
-  retry: { alignSelf: 'center', marginTop: 150, padding: 16 },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingRight: 8 },
-  secondary: { paddingHorizontal: 16 },
-  track: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 64 },
-  pressed: { opacity: 0.6 },
-  rank: { minWidth: 44, textAlign: 'center', color: 'white', fontSize: 15 },
+  screen: { flex: 1, backgroundColor: '#111111' },
+  status: { alignItems: 'center', justifyContent: 'center' },
+  tabs: {
+    flexGrow: 1,
+    gap: 24,
+    paddingHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#393939',
+  },
+  tab: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    minWidth: 44,
+    borderBottomWidth: 3,
+    borderBottomColor: 'transparent',
+  },
+  activeTab: { borderBottomColor: colors.accent },
+  tabLabel: { color: colors.textSecondary, fontSize: 14, fontWeight: '600' },
+  selectedLabel: { color: colors.textPrimary, fontWeight: '700' },
+  heading: { marginHorizontal: 16, marginVertical: 8, fontSize: 20, color: colors.textPrimary, fontWeight: '700' },
+  trackRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 6 },
+  track: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center' },
+  rank: { minWidth: 44, textAlign: 'center', fontSize: 15, color: colors.textPrimary },
   cover: { width: 48, height: 48, borderRadius: 3, borderCurve: 'continuous' },
-  details: { flex: 1, marginLeft: 12, gap: 4 },
-  title: { color: 'white', fontSize: 16, fontWeight: '500' },
-  playing: { color: '#1ED860' },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' },
-  subtitle: { color: colors.textSecondary, fontSize: 13, fontVariant: ['tabular-nums'] },
+  details: { flex: 1, marginHorizontal: 12, gap: 3 },
+  title: { color: colors.textPrimary, fontSize: 16, fontWeight: '500' },
+  activeTrack: { color: colors.accent },
+  count: { flexDirection: 'row', gap: 4, alignItems: 'center' },
+  subtitle: { color: colors.textSecondary, fontSize: 13, fontVariant: ['tabular-nums'], flexShrink: 1 },
+  event: { paddingHorizontal: 16 },
+  product: { minHeight: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 },
 });

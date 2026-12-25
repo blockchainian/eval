@@ -1,82 +1,120 @@
-from collections.abc import Callable
+from collections.abc import Mapping
+from decimal import Decimal
 
+from .comparison import Comparison, Scalar
 from .errors import FilterSyntaxError
-from .expressions import Comparison, Expression, Junction, Negation
-from .lexer import Scalar, Token, tokenize
+from .lexer import Token, tokenize
+from .program import CompiledFilter, Instruction, JumpIf, Unary
 
 
-class Parser:
-    def __init__(self, source: str) -> None:
-        self._tokens = tokenize(source)
+_PRECEDENCE = {"(": 0, "OR": 1, "AND": 2, "NOT": 3}
+_SCALAR_OPERATORS = {"==", "!=", "<", "<=", ">", ">=", "CONTAINS"}
+_CONSTANTS: dict[str, Scalar] = {"TRUE": True, "FALSE": False, "NULL": None}
+
+
+class _Parser:
+    def __init__(self, expression: str) -> None:
+        self._tokens = tokenize(expression)
         self._current = next(self._tokens)
+        self._instructions: list[Instruction] = []
+        self._operators: list[tuple[str, int]] = []
 
-    def _take(self, kind: str) -> Token:
+    def _advance(self) -> Token:
         token = self._current
-        if token.kind != kind:
-            raise FilterSyntaxError(f"Expected {kind}", token.offset)
-
         self._current = next(self._tokens)
         return token
 
-    def parse(self) -> Expression:
-        expression = self._parse_or()
-        if self._current.kind != "end":
-            raise FilterSyntaxError("Unexpected trailing token", self._current.offset)
-        return expression
+    def _expect(self, kind: str) -> Token:
+        if self._current.kind != kind:
+            raise FilterSyntaxError(f"Expected {kind}", self._current.position)
+        return self._advance()
 
-    def _parse_or(self) -> Expression:
-        return self._parse_chain("or", self._parse_and)
+    def _scalar(self) -> Scalar:
+        token = self._current
+        if token.kind in _CONSTANTS:
+            self._advance()
+            return _CONSTANTS[token.kind]
+        if token.kind == "STRING":
+            return self._advance().text
+        if token.kind == "NUMBER":
+            number = self._advance().text
+            if "." in number:
+                return float(number)
+            # Decimal avoids Python's configurable digit limit on int(str).
+            return int(Decimal(number))
 
-    def _parse_and(self) -> Expression:
-        return self._parse_chain("and", self._parse_term)
+        raise FilterSyntaxError("Expected a scalar literal", token.position)
 
-    def _parse_chain(self, op: str, parse_child: Callable[[], Expression]) -> Expression:
-        children = [parse_child()]
-        while self._current.kind == op:
-            self._take(op)
-            children.append(parse_child())
-
-        if len(children) == 1:
-            return children[0]
-        return Junction(op, tuple(children))
-
-    def _parse_term(self) -> Expression:
-        negate = False
-        while self._current.kind == "not":
-            self._take("not")
-            negate = not negate
-
-        if self._current.kind == "(":
-            self._take("(")
-            child = self._parse_or()
-            self._take(")")
-        else:
-            child = self._parse_comparison()
-
-        return Negation(child) if negate else child
-
-    def _parse_comparison(self) -> Comparison:
-        path = [str(self._take("identifier").value)]
-        while self._current.kind == ".":
-            self._take(".")
-            path.append(str(self._take("identifier").value))
-
-        op = self._current.kind
-        if op not in {"==", "!=", "<", "<=", ">", ">=", "contains", "in"}:
-            raise FilterSyntaxError("Expected comparison operator", self._current.offset)
-        self._take(op)
-
-        operand = self._parse_list() if op == "in" else self._take("scalar").value
-        return Comparison(tuple(path), op, operand)
-
-    def _parse_list(self) -> tuple[Scalar, ...]:
-        self._take("[")
-        items: list[Scalar] = []
+    def _list(self) -> tuple[Scalar, ...]:
+        self._expect("[")
+        elements: list[Scalar] = []
         if self._current.kind != "]":
-            items.append(self._take("scalar").value)
+            elements.append(self._scalar())
             while self._current.kind == ",":
-                self._take(",")
-                items.append(self._take("scalar").value)
+                self._advance()
+                elements.append(self._scalar())
+        self._expect("]")
+        return tuple(elements)
 
-        self._take("]")
-        return tuple(items)
+    def _comparison(self) -> Comparison:
+        path = [self._expect("IDENT").text]
+        while self._current.kind == ".":
+            self._advance()
+            path.append(self._expect("IDENT").text)
+
+        operator = self._current.kind
+        if operator == "IN":
+            self._advance()
+            return Comparison(tuple(path), operator, self._list())
+        if operator not in _SCALAR_OPERATORS:
+            raise FilterSyntaxError("Expected a comparison operator", self._current.position)
+
+        self._advance()
+        return Comparison(tuple(path), operator, self._scalar())
+
+    def _finish_operators(self, precedence: int) -> None:
+        while self._operators and _PRECEDENCE[self._operators[-1][0]] >= precedence:
+            operator, index = self._operators.pop()
+            if operator == "NOT":
+                self._instructions.append(Unary.NOT)
+            else:
+                # The right operand ends here. Skip it when the left decides the result.
+                self._instructions[index] = JumpIf(operator == "OR", len(self._instructions))
+
+    def parse(self) -> CompiledFilter:
+        while True:
+            while self._current.kind in {"NOT", "("}:
+                self._operators.append((self._advance().kind, len(self._instructions)))
+            self._instructions.append(self._comparison())
+
+            while self._current.kind == ")":
+                self._finish_operators(1)
+                if not self._operators:
+                    raise FilterSyntaxError("Unexpected ')'", self._current.position)
+                self._operators.pop()
+                self._advance()
+
+            operator = self._current.kind
+            if operator == "EOF":
+                self._finish_operators(1)
+                if self._operators:
+                    raise FilterSyntaxError("Expected ')'", self._current.position)
+                return CompiledFilter(tuple(self._instructions))
+
+            if operator not in {"AND", "OR"}:
+                raise FilterSyntaxError("Expected AND or OR", self._current.position)
+
+            self._finish_operators(_PRECEDENCE[operator])
+            self._operators.append((operator, len(self._instructions)))
+            self._instructions.append(JumpIf(operator == "OR", -1))
+            self._advance()
+
+
+def compile_filter(expression: str) -> CompiledFilter:
+    """Parse an expression once for repeated use."""
+    return _Parser(expression).parse()
+
+
+def evaluate(expression: str, record: Mapping[str, object]) -> bool:
+    """Test a record against a filter expression."""
+    return compile_filter(expression).matches(record)

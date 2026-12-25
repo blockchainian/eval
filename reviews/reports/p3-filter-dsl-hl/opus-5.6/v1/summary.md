@@ -1,18 +1,21 @@
-# 评审汇总：p3-filter-dsl-hl / opus-5.6 (v1)
+# Calibrated Review Summary — `p3-filter-dsl-hl` / `opus-5.6` / `v1`
 
-- **去重校准后问题数**：`0/1/3`
-- **原始报告**：[astra.md](astra.md) · [fable.md](fable.md)
+- **Astra (high)**: H=0, M=0, L=3
+- **Fable (high)**: H=0, M=0, L=2
+- **Calibrated**: **H=0, M=0, L=4**
 
-## High
+## Findings
 
+### High
 None.
 
-## Medium
+### Medium
+None.
 
-1. Deeply nested parentheses (~250 levels) or chained `NOT` (~1,000) overflow the recursive parser and `Negation.matches` with uncaught `RecursionError` instead of `FilterError` (astra, fable)
+### Low
+1. **内部类型标注缺口** (`src/filter_dsl/comparisons.py:79`, `src/filter_dsl/errors.py:7`) — Astra L2 + Fable L1。`_compare_order` 使用 4 处 `# type: ignore[operator]`；`FilterError` 声明 `message: str` 但基类未在构造器中赋值。
+2. **结合性测试未区分左右结合** (`tests/test_grammar.py:51`) — Astra L1。同运算符链只验证布尔与短路结果，无法捕获结合方向回归。
+3. **符号表重复定义** (`src/filter_dsl/lexer.py:48`) — Astra L3。`_SYMBOL` 正则与 `_SYMBOL_KINDS` 字典重复列出同一组运算符与标点。
+4. **不可达防御分支** (`src/filter_dsl/parser.py:78`, `src/filter_dsl/lexer.py:97,151`) — Fable L2。解析结果 `None` 过滤和两处恒真/恒匹配条件属于死代码。
 
-## Low
-
-1. Integer literals exceeding CPython's 4,300-digit conversion limit are rejected with `FilterSyntaxError` instead of parsed as `int` (astra)
-2. `compile_filter` is a pure passthrough wrapper around `CompiledFilter(expression)` while both are publicly exported (fable)
-3. Chained short-circuit tests always short-circuit on the first operand and do not distinguish second vs third operand evaluation order (astra)
+COUNTS: H=0 M=0 L=4

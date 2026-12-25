@@ -1,133 +1,62 @@
-import {
-  CycleDetectedError,
-  DuplicateTaskError,
-  InvalidConfigError,
-  UnknownDependencyError,
-} from './errors.ts';
-import type { RetryPolicy, TaskDefinition } from './types.ts';
-
-/** Checks everything about a task that does not depend on other tasks. */
-export function validateTaskConfig(task: TaskDefinition): void {
-  if (typeof task.id !== 'string' || task.id.trim() === '') {
-    throw new InvalidConfigError('id', 'Task id must be a non-empty string');
-  }
-
-  if (task.retry !== undefined) {
-    validateRetryPolicy(task.id, task.retry);
-  }
-}
-
-function validateRetryPolicy(taskId: string, retry: RetryPolicy): void {
-  const { maxRetries, delayMs } = retry;
-
-  if (!Number.isInteger(maxRetries) || maxRetries < 0) {
-    throw new InvalidConfigError(
-      'retry',
-      `Task "${taskId}": retry.maxRetries must be an integer >= 0, got ${maxRetries}`,
-    );
-  }
-
-  if (delayMs !== undefined && (!Number.isFinite(delayMs) || delayMs < 0)) {
-    throw new InvalidConfigError(
-      'retry',
-      `Task "${taskId}": retry.delayMs must be a finite number >= 0, got ${delayMs}`,
-    );
-  }
-}
+import { CycleDetectedError, DuplicateTaskError, UnknownDependencyError } from './errors.ts';
+import { ReadyQueue } from './ready-queue.ts';
+import { validateRetryPolicy, validateTaskId } from './task-config.ts';
+import type { TaskDefinition } from './types.ts';
 
 export function validateGraph(tasks: readonly TaskDefinition[]): void {
-  const depsById = new Map<string, readonly string[]>();
+  const depsByTaskId = new Map<string, readonly string[]>();
 
   for (const task of tasks) {
-    validateTaskConfig(task);
-    if (depsById.has(task.id)) {
+    validateTaskId(task.id);
+    if (depsByTaskId.has(task.id)) {
       throw new DuplicateTaskError(task.id);
     }
-    depsById.set(task.id, task.deps ?? []);
+    validateRetryPolicy(task);
+    depsByTaskId.set(task.id, task.deps ?? []);
   }
 
-  for (const [taskId, deps] of depsById) {
+  for (const [taskId, deps] of depsByTaskId) {
     for (const depId of deps) {
-      if (!depsById.has(depId)) {
+      if (!depsByTaskId.has(depId)) {
         throw new UnknownDependencyError(taskId, depId);
       }
     }
   }
 
-  const cycle = findCycle(depsById);
+  const cycle = findCycle(depsByTaskId);
   if (cycle !== undefined) {
     throw new CycleDetectedError(cycle);
   }
 }
 
-/**
- * Depth-first search along dependency edges.
- * Keeps an explicit path so that long dependency chains cannot overflow the call stack.
- */
-function findCycle(depsById: ReadonlyMap<string, readonly string[]>): string[] | undefined {
-  const acyclicIds = new Set<string>();
-
-  for (const rootId of depsById.keys()) {
-    if (acyclicIds.has(rootId)) {
-      continue;
-    }
-
-    // `path` leads from the root to the current task; the map holds the dependencies
-    // still to be visited for each task on that path.
-    const path = [rootId];
-    const unvisitedDepsOnPath = new Map<string, string[]>();
-    unvisitedDepsOnPath.set(rootId, [...(depsById.get(rootId) ?? [])].reverse());
-
-    while (path.length > 0) {
-      const currentId = path[path.length - 1]!;
-      const depId = unvisitedDepsOnPath.get(currentId)!.pop();
-
-      if (depId === undefined) {
-        path.pop();
-        unvisitedDepsOnPath.delete(currentId);
-        acyclicIds.add(currentId);
-        continue;
-      }
-
-      if (unvisitedDepsOnPath.has(depId)) {
-        return [...path.slice(path.indexOf(depId)), depId];
-      }
-
-      if (!acyclicIds.has(depId)) {
-        path.push(depId);
-        unvisitedDepsOnPath.set(depId, [...(depsById.get(depId) ?? [])].reverse());
-      }
-    }
-  }
-
-  return undefined;
-}
-
 export function topologicalSort(tasks: readonly TaskDefinition[]): string[] {
   validateGraph(tasks);
 
-  const dependentsById = collectDependents(tasks);
   const unmetDepCounts = new Map<string, number>();
-  const readyIds: string[] = [];
+  const dependentsByTaskId = new Map<string, string[]>(tasks.map((task) => [task.id, []]));
+  const readyQueue = new ReadyQueue();
 
   for (const task of tasks) {
-    const depCount = new Set(task.deps).size;
-    unmetDepCounts.set(task.id, depCount);
-    if (depCount === 0) {
-      insertSorted(readyIds, task.id);
+    const uniqueDeps = new Set(task.deps);
+    unmetDepCounts.set(task.id, uniqueDeps.size);
+    for (const depId of uniqueDeps) {
+      dependentsByTaskId.get(depId)!.push(task.id);
+    }
+    if (uniqueDeps.size === 0) {
+      readyQueue.push(task.id);
     }
   }
 
   const sortedIds: string[] = [];
-  while (readyIds.length > 0) {
-    const taskId = readyIds.shift()!;
+  while (readyQueue.size > 0) {
+    const taskId = readyQueue.pop()!;
     sortedIds.push(taskId);
 
-    for (const dependentId of dependentsById.get(taskId) ?? []) {
+    for (const dependentId of dependentsByTaskId.get(taskId)!) {
       const unmetDepCount = unmetDepCounts.get(dependentId)! - 1;
       unmetDepCounts.set(dependentId, unmetDepCount);
       if (unmetDepCount === 0) {
-        insertSorted(readyIds, dependentId);
+        readyQueue.push(dependentId);
       }
     }
   }
@@ -135,37 +64,44 @@ export function topologicalSort(tasks: readonly TaskDefinition[]): string[] {
   return sortedIds;
 }
 
-/** Maps each task ID to the IDs of the tasks that directly depend on it. */
-export function collectDependents(tasks: Iterable<TaskDefinition>): Map<string, string[]> {
-  const dependentsById = new Map<string, string[]>();
+/**
+ * Depth-first search along dependency edges. It keeps its own stack so that
+ * long dependency chains cannot overflow the call stack.
+ */
+function findCycle(depsByTaskId: ReadonlyMap<string, readonly string[]>): string[] | undefined {
+  const exploredIds = new Set<string>();
 
-  for (const task of tasks) {
-    for (const depId of new Set(task.deps)) {
-      const dependents = dependentsById.get(depId);
-      if (dependents === undefined) {
-        dependentsById.set(depId, [task.id]);
-      } else {
-        dependents.push(task.id);
+  for (const rootId of depsByTaskId.keys()) {
+    if (exploredIds.has(rootId)) {
+      continue;
+    }
+
+    const path = [{ taskId: rootId, nextDepIndex: 0 }];
+    const idsOnPath = new Set([rootId]);
+
+    while (path.length > 0) {
+      const current = path[path.length - 1]!;
+      const depId = depsByTaskId.get(current.taskId)![current.nextDepIndex];
+      current.nextDepIndex += 1;
+
+      if (depId === undefined) {
+        path.pop();
+        idsOnPath.delete(current.taskId);
+        exploredIds.add(current.taskId);
+        continue;
+      }
+
+      if (idsOnPath.has(depId)) {
+        const pathIds = path.map((entry) => entry.taskId);
+        return [...pathIds.slice(pathIds.indexOf(depId)), depId];
+      }
+
+      if (!exploredIds.has(depId)) {
+        path.push({ taskId: depId, nextDepIndex: 0 });
+        idsOnPath.add(depId);
       }
     }
   }
 
-  return dependentsById;
-}
-
-/** Inserts an ID into an array that is already in lexicographical order. */
-export function insertSorted(sortedIds: string[], id: string): void {
-  let low = 0;
-  let high = sortedIds.length;
-
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (sortedIds[middle]! < id) {
-      low = middle + 1;
-    } else {
-      high = middle;
-    }
-  }
-
-  sortedIds.splice(low, 0, id);
+  return undefined;
 }

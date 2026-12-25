@@ -1,25 +1,35 @@
 export {
-  CyclicDependencyError,
+  CycleDetectedError,
   DuplicateTaskError,
-  InvalidConfigError,
+  InvalidConfigurationError,
   SchedulerValidationError,
   UnknownDependencyError,
+  type ValidationErrorCode,
 } from './errors.ts';
-export { sortTasksTopologically, validateTaskGraph } from './graph.ts';
-export { DagScheduler } from './scheduler.ts';
+
+export { getTopologicalOrder, validateTaskGraph } from './graph.ts';
+
+export { DagScheduler, runTaskGraph } from './scheduler.ts';
+
 export type {
-  ExecutionSummary,
+  CancelledTaskOutcome,
+  ExecutionResult,
+  FailedTaskOutcome,
   FailureMode,
+  LifecycleListener,
   RetryPolicy,
   RunOptions,
   SchedulerOptions,
+  SkippedTaskOutcome,
+  SucceededTaskOutcome,
+  TaskCompleteEvent,
   TaskContext,
   TaskDefinition,
-  TaskFunction,
   TaskLifecycleEvent,
-  TaskLifecycleListener,
-  TaskResult,
+  TaskOutcome,
+  TaskRetryEvent,
+  TaskStartEvent,
   TaskStatus,
   Unsubscribe,
-  ValidationErrorCode,
+  ValidatedGraphSummary,
 } from './types.ts';

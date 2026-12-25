@@ -2,37 +2,36 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { colors, layout, typography } from '@/theme';
+import { colors, spacing } from '@/theme';
 import type { AssetKey } from '@/types/music';
 
-export const ARTIST_HERO_HEIGHT = 318;
-
 export interface ArtistHeroProps {
-  artistName: string;
+  name: string;
   heroImageKey: AssetKey;
 }
 
-export function ArtistHero({ artistName, heroImageKey }: ArtistHeroProps) {
+export function ArtistHero({ name, heroImageKey }: ArtistHeroProps) {
   return (
     <View style={styles.hero}>
       <Image
         source={IMAGE_ASSETS[heroImageKey]}
-        style={StyleSheet.absoluteFill}
         contentFit="cover"
+        contentPosition="top"
+        accessible={false}
+        style={StyleSheet.absoluteFill}
       />
       <LinearGradient
-        colors={['rgba(17, 17, 17, 0)', colors.artistBackground]}
-        locations={[0.45, 1]}
-        style={StyleSheet.absoluteFill}
+        colors={[colors.artistBackgroundTransparent, colors.artistBackground]}
+        style={styles.gradient}
       />
+
       <Text
         accessibilityRole="header"
-        adjustsFontSizeToFit
-        maxFontSizeMultiplier={1.4}
         numberOfLines={1}
+        adjustsFontSizeToFit
         style={styles.name}
       >
-        {artistName}
+        {name}
       </Text>
     </View>
   );
@@ -40,12 +39,21 @@ export function ArtistHero({ artistName, heroImageKey }: ArtistHeroProps) {
 
 const styles = StyleSheet.create({
   hero: {
-    height: ARTIST_HERO_HEIGHT,
+    height: 318,
     justifyContent: 'flex-end',
-    paddingHorizontal: layout.screenGutter,
+  },
+  gradient: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 170,
   },
   name: {
-    ...typography.heroTitle,
+    paddingHorizontal: spacing.lg,
+    fontSize: 50,
+    fontWeight: '800',
+    letterSpacing: -1.5,
     color: colors.textPrimary,
   },
 });

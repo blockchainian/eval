@@ -1,47 +1,48 @@
 import { ScrollView, StyleSheet, Text } from 'react-native';
-import { FeedbackPressable } from '@/components/ui/feedback-pressable';
-import { colors, layout, spacing, typography } from '@/theme';
+import { PressableScale } from '@/components/ui/pressable-scale';
+import { playSelectionHaptic } from '@/lib/haptics';
+import { colors, spacing } from '@/theme';
 import type { SearchFilterKey, SearchFilterOption } from '@/types/music';
 
 export interface FilterChipsProps {
   filters: SearchFilterOption[];
   activeFilter: SearchFilterKey;
-  onChangeFilter: (filter: SearchFilterKey) => void;
+  onSelectFilter: (filter: SearchFilterKey) => void;
 }
 
 export function FilterChips({
   filters,
   activeFilter,
-  onChangeFilter,
+  onSelectFilter,
 }: FilterChipsProps) {
   return (
     <ScrollView
       horizontal
       keyboardShouldPersistTaps="handled"
       showsHorizontalScrollIndicator={false}
-      style={styles.chipStrip}
-      contentContainerStyle={styles.chipRow}
+      style={styles.strip}
+      contentContainerStyle={styles.stripContent}
     >
-      {filters.map((filter) => {
-        const isActive = filter.key === activeFilter;
+      {filters.map(({ key, label }) => {
+        const isActive = key === activeFilter;
 
         return (
-          <FeedbackPressable
-            key={filter.key}
-            accessibilityLabel={filter.label}
+          <PressableScale
+            key={key}
+            accessibilityRole="button"
+            accessibilityLabel={label}
             accessibilityState={{ selected: isActive }}
-            hapticFeedback="selection"
             hitSlop={{ top: 6, bottom: 6 }}
-            onPress={() => onChangeFilter(isActive ? 'all' : filter.key)}
+            onPress={() => {
+              playSelectionHaptic();
+              onSelectFilter(isActive ? 'all' : key);
+            }}
             style={[styles.chip, isActive && styles.activeChip]}
           >
-            <Text
-              maxFontSizeMultiplier={1.6}
-              style={[styles.chipLabel, isActive && styles.activeChipLabel]}
-            >
-              {filter.label}
+            <Text style={[styles.label, isActive && styles.activeLabel]}>
+              {label}
             </Text>
-          </FeedbackPressable>
+          </PressableScale>
         );
       })}
     </ScrollView>
@@ -49,34 +50,34 @@ export function FilterChips({
 }
 
 const styles = StyleSheet.create({
-  chipStrip: {
+  strip: {
     flexGrow: 0,
-    // Reserves the strip so the header does not jump when filters arrive.
-    minHeight: layout.minimumTouchTarget,
+    minHeight: 44,
   },
-  chipRow: {
+  stripContent: {
+    alignItems: 'center',
     gap: 8,
-    paddingHorizontal: layout.screenGutter,
-    paddingVertical: 6,
+    paddingHorizontal: spacing.lg,
   },
   chip: {
+    minWidth: 44,
     minHeight: 32,
-    minWidth: layout.minimumTouchTarget,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
     borderRadius: 16,
     borderCurve: 'continuous',
-    backgroundColor: colors.filterChip,
+    backgroundColor: colors.filterPill,
   },
   activeChip: {
     backgroundColor: colors.accent,
   },
-  chipLabel: {
-    ...typography.caption,
+  label: {
+    fontSize: 13,
+    fontWeight: '500',
     color: colors.textPrimary,
   },
-  activeChipLabel: {
-    color: colors.textOnLight,
+  activeLabel: {
+    color: colors.onAccent,
   },
 });

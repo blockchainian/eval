@@ -1,30 +1,24 @@
 export const colors = {
   background: '#141115',
   artistBackground: '#111111',
-  headerElevated: '#211E21',
-  searchInputBg: '#373438',
-  chipBackground: '#403E41',
-  eventDateBox: '#201D20',
+  searchHeader: '#211E21',
+  searchInput: '#373438',
+  chipSurface: '#2A272B',
   surface: '#1F1B22',
   surfaceElevated: '#2A252E',
   surfacePressed: '#342E39',
+  calendarBadge: '#242126',
   textPrimary: '#FFFFFF',
-  textSecondary: '#BAB7BA',
-  textArtistSecondary: '#BABABA',
+  textSecondary: '#B3B3B3',
   textMuted: '#8A868E',
   textDark: '#121212',
   accent: '#1ED860',
-  accentUnderline: '#1ED861',
   accentPressed: '#17B951',
   border: '#343038',
-  borderFollow: '#7E7B7F',
-  borderFollowArtist: '#7B7B7B',
-  borderClipFrame: '#A8A8A8',
-  borderStrong: '#6A6570',
-  verifiedBlue: '#1C7BE9',
+  borderStrong: '#7A767E',
+  verifiedBlue: '#1978F4',
   tabBarBackground: '#141115',
   white: '#FFFFFF',
-  black: '#000000',
 } as const;
 
 export const spacing = {
@@ -46,9 +40,10 @@ export const radius = {
 
 export const typography = {
   heroTitle: {
-    fontSize: 48,
+    fontSize: 44,
     fontWeight: '800' as const,
-    letterSpacing: -1.2,
+    letterSpacing: -1.0,
+    lineHeight: 48,
   },
   screenTitle: {
     fontSize: 24,
@@ -56,16 +51,12 @@ export const typography = {
     letterSpacing: -0.4,
   },
   sectionTitle: {
-    fontSize: 18,
+    fontSize: 19,
     fontWeight: '700' as const,
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
   },
   body: {
     fontSize: 15,
-    fontWeight: '500' as const,
-  },
-  rowTitle: {
-    fontSize: 16,
     fontWeight: '500' as const,
   },
   caption: {

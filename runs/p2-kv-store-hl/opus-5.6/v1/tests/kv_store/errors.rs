@@ -1,44 +1,53 @@
 use std::error::Error;
 
-use p2_kv_store::StoreError;
+use p2_kv_store::KvError;
 
 #[test]
-fn messages_are_human_readable() {
-    let cases = [
-        (StoreError::EmptyKey, "key must not be empty"),
-        (StoreError::NoActiveTransaction, "no active transaction"),
+fn messages_describe_the_failure() {
+    let expected_messages = [
+        (KvError::EmptyKey, "key must not be empty"),
+        (KvError::NoActiveTransaction, "no active transaction"),
         (
-            StoreError::VersionMismatch {
-                key: "user".to_owned(),
+            KvError::VersionMismatch {
+                key: "user:1".to_owned(),
                 expected: 3,
                 actual: Some(5),
             },
-            "version mismatch for key \"user\": expected 3, found 5",
+            "version mismatch for key \"user:1\": expected 3, found 5",
         ),
         (
-            StoreError::VersionMismatch {
-                key: "user".to_owned(),
+            KvError::VersionMismatch {
+                key: "user:1".to_owned(),
                 expected: 3,
                 actual: None,
             },
-            "version mismatch for key \"user\": expected 3, but the key does not exist",
+            "version mismatch for key \"user:1\": expected 3, but the key does not exist",
         ),
         (
-            StoreError::KeyAlreadyExists {
-                key: "user".to_owned(),
+            KvError::KeyAlreadyExists {
+                key: "user:1".to_owned(),
             },
-            "key already exists: \"user\"",
+            "key already exists: \"user:1\"",
         ),
         (
-            StoreError::KeyNotFound {
-                key: "user".to_owned(),
+            KvError::KeyNotFound {
+                key: "user:1".to_owned(),
             },
-            "key not found: \"user\"",
+            "key not found: \"user:1\"",
         ),
     ];
 
-    for (error, expected_message) in cases {
-        let standard_error: Box<dyn Error> = Box::new(error);
-        assert_eq!(standard_error.to_string(), expected_message);
+    for (error, expected_message) in expected_messages {
+        assert_eq!(error.to_string(), expected_message);
     }
+}
+
+#[test]
+fn errors_convert_to_standard_boxed_errors() {
+    let boxed_error: Box<dyn Error> = KvError::EmptyKey.into();
+
+    assert_eq!(
+        boxed_error.downcast_ref::<KvError>(),
+        Some(&KvError::EmptyKey)
+    );
 }

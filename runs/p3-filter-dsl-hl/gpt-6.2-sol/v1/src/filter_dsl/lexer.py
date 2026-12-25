@@ -1,20 +1,15 @@
-"""Tokenize filter expressions and track character offsets."""
-
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from decimal import Decimal
-import re
-from typing import TypeAlias
 
 from .errors import FilterSyntaxError
 
-Scalar: TypeAlias = str | int | float | bool | None
+Scalar = str | int | float | bool | None
 
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_INTEGER = re.compile(r"-?[0-9]+")
-_DIGITS = re.compile(r"[0-9]+")
-_KEYWORDS = frozenset({"AND", "OR", "NOT", "IN", "CONTAINS"})
-_LITERALS = {"TRUE": True, "FALSE": False, "NULL": None}
+_NUMBER = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
+_KEYWORDS = {"and", "or", "not", "in", "contains"}
+_CONSTANTS: dict[str, Scalar] = {"true": True, "false": False, "null": None}
 _ESCAPES = {"\\": "\\", '"': '"', "'": "'", "n": "\n", "t": "\t"}
 
 
@@ -22,90 +17,89 @@ _ESCAPES = {"\\": "\\", '"': '"', "'": "'", "n": "\n", "t": "\t"}
 class Token:
     kind: str
     offset: int
-    value: Scalar = None
+    literal: Scalar = None
 
 
-def _read_string(source: str, start: int) -> tuple[str, int]:
-    quote = source[start]
-    offset = start + 1
+def _read_string(expression: str, start: int) -> tuple[str, int]:
+    quote = expression[start]
     characters: list[str] = []
-    while offset < len(source):
-        character = source[offset]
+    offset = start + 1
+    while offset < len(expression):
+        character = expression[offset]
         if character == quote:
             return "".join(characters), offset + 1
         if character == "\\":
-            if offset + 1 == len(source):
-                break
-            escaped = source[offset + 1]
-            if escaped not in _ESCAPES:
-                raise FilterSyntaxError("Invalid string escape", offset)
-            characters.append(_ESCAPES[escaped])
-            offset += 2
-        else:
-            characters.append(character)
+            escape_start = offset
             offset += 1
-
-    raise FilterSyntaxError("Unterminated string", len(source))
-
-
-def _read_number(source: str, start: int) -> tuple[int | float, int]:
-    integer = _INTEGER.match(source, start)
-    if integer is None:
-        raise FilterSyntaxError("Expected a digit after '-'", start)
-
-    end = integer.end()
-    if end < len(source) and source[end] == ".":
-        fraction = _DIGITS.match(source, end + 1)
-        if fraction is None:
-            raise FilterSyntaxError("Expected fractional digits", end)
-        end = fraction.end()
-        return float(source[start:end]), end
-
-    digits = integer[0]
-    try:
-        return int(digits), end
-    except ValueError:
-        # Decimal conversion preserves integers beyond Python's string limit.
-        return int(Decimal(digits)), end
-
-
-def tokenize(source: str) -> Iterator[Token]:
-    offset = 0
-    while offset < len(source):
-        start = offset
-        character = source[offset]
+            if offset == len(expression):
+                break
+            escaped = _ESCAPES.get(expression[offset])
+            if escaped is None:
+                raise FilterSyntaxError("Invalid string escape", escape_start)
+            character = escaped
+        characters.append(character)
         offset += 1
+    raise FilterSyntaxError("Unterminated string", len(expression))
+
+
+def _read_integer(literal: str) -> int:
+    try:
+        return int(literal)
+    except ValueError:
+        # Python limits decimal conversion length. Convert bounded chunks
+        # without changing the process-wide limit.
+        negative = literal.startswith("-")
+        digits = literal[1:] if negative else literal
+        integer = 0
+        for start in range(0, len(digits), 600):
+            chunk = digits[start:start + 600]
+            integer = integer * 10 ** len(chunk) + int(chunk)
+        return -integer if negative else integer
+
+
+def scan_tokens(expression: str) -> Iterator[Token]:
+    offset = 0
+    while offset < len(expression):
+        character = expression[offset]
         if character in " \t\n\r":
+            offset += 1
             continue
 
-        identifier = _IDENTIFIER.match(source, start)
-        if identifier is not None:
-            offset = identifier.end()
-            word = identifier[0]
-            keyword = word.upper()
-            if keyword in _LITERALS:
-                yield Token("literal", start, _LITERALS[keyword])
+        start = offset
+        identifier = _IDENTIFIER.match(expression, start)
+        if identifier:
+            spelling = identifier[0]
+            keyword = spelling.lower()
+            if keyword in _CONSTANTS:
+                yield Token("scalar", start, _CONSTANTS[keyword])
             elif keyword in _KEYWORDS:
                 yield Token(keyword, start)
             else:
-                yield Token("identifier", start, word)
-        elif character in "\"'":
-            value, offset = _read_string(source, start)
-            yield Token("literal", start, value)
+                yield Token("identifier", start, spelling)
+            offset = identifier.end()
+        elif character in "'\"":
+            literal, offset = _read_string(expression, start)
+            yield Token("scalar", start, literal)
         elif character in "-0123456789":
-            value, offset = _read_number(source, start)
-            yield Token("literal", start, value)
-        elif character in "!=<>":
-            if offset < len(source) and source[offset] == "=":
+            number = _NUMBER.match(expression, start)
+            if number is None:
+                raise FilterSyntaxError("Expected a digit after '-'", start)
+            offset = number.end()
+            if expression[offset:offset + 1] == "." and "." not in number[0]:
+                raise FilterSyntaxError("Expected digits after decimal point", offset)
+            numeric_literal = float(number[0]) if "." in number[0] else _read_integer(number[0])
+            yield Token("scalar", start, numeric_literal)
+        elif character in "=!<>":
+            offset += 1
+            if expression[offset:offset + 1] == "=":
                 offset += 1
-                yield Token(character + "=", start)
-            elif character in "<>":
-                yield Token(character, start)
-            else:
-                raise FilterSyntaxError(f"Unexpected character {character!r}", start)
-        elif character in "()[],.":
+            elif character in "=!":
+                raise FilterSyntaxError(f"Expected '=' after {character!r}", start)
+            yield Token(expression[start:offset], start)
+        elif character in "()[].,":
             yield Token(character, start)
+            offset += 1
         else:
             raise FilterSyntaxError(f"Unexpected character {character!r}", start)
 
-    yield Token("end", len(source))
+    yield Token("end", len(expression))

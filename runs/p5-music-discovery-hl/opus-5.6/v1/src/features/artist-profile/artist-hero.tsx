@@ -1,28 +1,24 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
 import { colors, spacing, typography } from '@/theme';
 import type { AssetKey } from '@/types/music';
 
 export interface ArtistHeroProps {
   name: string;
-  heroImageKey: AssetKey;
+  imageKey: AssetKey;
 }
 
-export function ArtistHero({ name, heroImageKey }: ArtistHeroProps) {
+export function ArtistHero({ name, imageKey }: ArtistHeroProps) {
   return (
     <View style={styles.hero}>
       <Image
-        accessible={false}
-        source={IMAGE_ASSETS[heroImageKey]}
-        contentFit="cover"
+        source={IMAGE_ASSETS[imageKey]}
         style={StyleSheet.absoluteFill}
+        contentFit="cover"
+        accessible={false}
       />
-      <LinearGradient
-        colors={['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.35)']}
-        style={styles.scrim}
-      />
+
       <Text
         accessibilityRole="header"
         adjustsFontSizeToFit
@@ -37,18 +33,11 @@ export function ArtistHero({ name, heroImageKey }: ArtistHeroProps) {
 
 const styles = StyleSheet.create({
   hero: {
-    // Matches the 1179x954 hero artwork.
+    width: '100%',
     aspectRatio: 1179 / 954,
     justifyContent: 'flex-end',
-    paddingBottom: spacing.sm,
     paddingHorizontal: spacing.lg,
-  },
-  scrim: {
-    position: 'absolute',
-    right: 0,
-    bottom: 0,
-    left: 0,
-    height: 140,
+    paddingBottom: spacing.sm,
   },
   name: {
     ...typography.heroTitle,

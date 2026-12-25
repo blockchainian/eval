@@ -2,37 +2,39 @@
 
 import { useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
-import { restoreRegistrationAction } from '@/features/registration/actions';
+import { restoreRegistration } from '@/features/registration/actions/registration-status';
 
-interface RegisterAgainButtonProps {
-  eventSlug: string;
-}
-
-export function RegisterAgainButton({ eventSlug }: RegisterAgainButtonProps) {
+export function RegisterAgainButton() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isRestoring, startRestoreTransition] = useTransition();
+  const [isPending, startTransition] = useTransition();
 
-  function restoreRegistration() {
+  function registerAgain() {
     setErrorMessage(null);
 
-    startRestoreTransition(async () => {
-      const result = await restoreRegistrationAction(eventSlug);
-      if (result.status === 'error') {
-        setErrorMessage(result.errorMessage);
+    startTransition(async () => {
+      try {
+        const result = await restoreRegistration();
+
+        if (result.status === 'error') {
+          setErrorMessage(result.message);
+        }
+      } catch {
+        setErrorMessage('Could not register you again. Please try again.');
       }
     });
   }
 
   return (
-    <div className="mt-4 grid justify-items-start gap-2">
-      <Button size="lg" disabled={isRestoring} onClick={restoreRegistration}>
+    <>
+      <Button className="mt-4 max-md:h-11" disabled={isPending} onClick={registerAgain}>
         Register Again
       </Button>
+
       {errorMessage && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="mt-2 text-sm text-red-700">
           {errorMessage}
         </p>
       )}
-    </div>
+    </>
   );
 }

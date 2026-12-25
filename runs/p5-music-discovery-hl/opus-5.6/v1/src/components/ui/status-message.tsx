@@ -9,22 +9,14 @@ export interface StatusMessageProps {
 }
 
 /** Centered message for empty and error states. */
-export function StatusMessage({
-  title,
-  description,
-  onRetry,
-}: StatusMessageProps) {
+export function StatusMessage({ title, description, onRetry }: StatusMessageProps) {
   return (
-    <View style={styles.container} accessibilityLiveRegion="polite">
+    <View style={styles.container}>
       <Text accessibilityRole="header" style={styles.title}>
         {title}
       </Text>
-
-      {description ? (
-        <Text style={styles.description}>{description}</Text>
-      ) : null}
-
-      {onRetry ? <PillButton label="Try again" onPress={onRetry} /> : null}
+      {description ? <Text style={styles.description}>{description}</Text> : null}
+      {onRetry ? <PillButton label="Try again" variant="outline" onPress={onRetry} /> : null}
     </View>
   );
 }
@@ -34,7 +26,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
     paddingHorizontal: spacing.xxl,
-    paddingVertical: 72,
+    paddingVertical: 96,
   },
   title: {
     ...typography.sectionTitle,
@@ -42,7 +34,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   description: {
-    ...typography.caption,
+    ...typography.body,
     color: colors.textSecondary,
     textAlign: 'center',
   },

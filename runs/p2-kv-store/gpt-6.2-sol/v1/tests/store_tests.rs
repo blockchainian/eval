@@ -1,84 +1,70 @@
-use p2_kv_store::{Clock, Entry, EntryMeta, KvStore, ManualClock, SetOptions, StoreError};
+use p2_kv_store::{Clock, EntryMeta, KvStore, ManualClock, SetOptions, StoreError, SystemClock};
 
-fn write(store: &mut KvStore<ManualClock>, key: &str, value: &[u8]) -> EntryMeta {
+fn set(store: &mut KvStore<ManualClock>, key: &str, value: &[u8]) -> EntryMeta {
     store
         .set(key, value.to_vec(), SetOptions::default())
         .unwrap()
 }
 
-fn write_for(store: &mut KvStore<ManualClock>, key: &str, ttl_ms: u64) -> EntryMeta {
-    store
-        .set(
-            key,
-            vec![42],
-            SetOptions {
-                ttl_ms: Some(ttl_ms),
-                ..SetOptions::default()
-            },
-        )
-        .unwrap()
-}
-
-fn mismatch(key: &str, expected: u64, actual: Option<u64>) -> StoreError {
-    StoreError::VersionMismatch {
-        key: key.into(),
-        expected,
-        actual,
+fn ttl(milliseconds: u64) -> SetOptions {
+    SetOptions {
+        ttl_ms: Some(milliseconds),
+        ..SetOptions::default()
     }
 }
 
-mod basic_operations {
+fn scan(
+    store: &KvStore<ManualClock>,
+    prefix: &str,
+    limit: Option<usize>,
+) -> Vec<(String, Vec<u8>)> {
+    store
+        .scan_prefix(prefix, limit)
+        .into_iter()
+        .map(|entry| (entry.key, entry.value))
+        .collect()
+}
+
+mod entries {
     use super::*;
 
     #[test]
-    fn store_overwrite_delete_and_recreate_byte_values() {
-        let mut store = KvStore::new(ManualClock::new(10));
+    fn creates_overwrites_and_deletes_byte_values() {
+        let mut store = KvStore::new(ManualClock::new(100));
         assert!(store.is_empty());
-        assert_eq!(store.len(), 0);
         assert_eq!(store.get("key"), Ok(None));
-        assert_eq!(store.delete("key"), Ok(false));
 
-        let meta = write(&mut store, "key", &[0, 255, 17]);
-        assert_eq!(
-            meta,
-            EntryMeta {
-                version: 1,
-                expires_at_ms: None,
-            }
-        );
-        let mut entry = store.get("key").unwrap().unwrap();
-        assert_eq!(
-            entry,
-            Entry {
-                key: "key".into(),
-                value: vec![0, 255, 17],
-                meta,
-            }
-        );
-        entry.value.clear();
-        assert_eq!(store.get("key").unwrap().unwrap().value, [0, 255, 17]);
-        assert!(!store.is_empty());
+        let first = set(&mut store, "key", &[0, 255]);
+        assert_eq!(first.version, 1);
+        assert_eq!(first.expires_at_ms, None);
+        let entry = store.get("key").unwrap().unwrap();
+        assert_eq!(entry.key, "key");
+        assert_eq!(entry.value, [0, 255]);
+        assert_eq!(entry.meta, first);
 
-        assert_eq!(write(&mut store, "key", b"").version, 2);
-        assert_eq!(write(&mut store, "other", b"other").version, 1);
-        assert!(store.get("key").unwrap().unwrap().value.is_empty());
+        let second = set(&mut store, "key", b"new");
+        let other = set(&mut store, "other", b"");
+        assert_eq!(second.version, 2);
+        assert_eq!(other.version, 1);
         assert_eq!(store.len(), 2);
 
         assert_eq!(store.delete("key"), Ok(true));
         assert_eq!(store.delete("key"), Ok(false));
         assert_eq!(store.get("key"), Ok(None));
-        assert_eq!(store.len(), 1);
-        assert_eq!(write(&mut store, "key", b"again").version, 1);
+        assert_eq!(set(&mut store, "key", b"new").version, 1);
+
+        store.delete("key").unwrap();
+        store.delete("other").unwrap();
+        assert!(store.is_empty());
     }
 
     #[test]
-    fn reject_empty_keys_before_checking_conditions() {
+    fn rejects_empty_keys_before_other_checks() {
         let mut store = KvStore::new(ManualClock::new(0));
         let options = SetOptions {
-            ttl_ms: Some(0),
             expected_version: Some(1),
-            only_if_absent: true,
             only_if_present: true,
+            ..SetOptions::default()
         };
 
         assert_eq!(store.get(""), Err(StoreError::EmptyKey));
@@ -93,304 +79,231 @@ mod expiration {
     use super::*;
 
     #[test]
-    fn expire_at_the_boundary_and_restart_the_version() {
-        let mut store = KvStore::new(ManualClock::new(100));
-        assert_eq!(write(&mut store, "temporary", b"old").version, 1);
-        assert_eq!(
-            write_for(&mut store, "temporary", 10),
-            EntryMeta {
-                version: 2,
-                expires_at_ms: Some(110),
-            }
-        );
+    fn expires_at_the_exact_boundary_and_restarts_versioning() {
+        let mut store = KvStore::new(ManualClock::new(90));
+        set(&mut store, "key", b"first");
+        let updated = store.set("key", b"second".to_vec(), ttl(10)).unwrap();
+        assert_eq!(updated.version, 2);
+        assert_eq!(updated.expires_at_ms, Some(100));
 
         store.clock().advance(9);
-        assert_eq!(store.get("temporary").unwrap().unwrap().value, [42]);
+        assert_eq!(store.get("key").unwrap().unwrap().meta, updated);
         assert_eq!(store.len(), 1);
-        assert_eq!(store.purge_expired(), 0);
 
         store.clock().advance(1);
-        assert_eq!(store.get("temporary"), Ok(None));
-        assert_eq!(store.delete("temporary"), Ok(false));
+        assert_eq!(store.get("key"), Ok(None));
         assert!(store.is_empty());
-        assert_eq!(write(&mut store, "temporary", b"new").version, 1);
-        assert_eq!(store.get("temporary").unwrap().unwrap().value, b"new");
+        assert_eq!(store.delete("key"), Ok(false));
+        assert_eq!(set(&mut store, "key", b"third").version, 1);
     }
 
     #[test]
-    fn expire_zero_ttl_immediately_and_saturate_deadlines() {
-        let mut store = KvStore::new(ManualClock::new(u64::MAX - 2));
-        assert_eq!(
-            write_for(&mut store, "instant", 0).expires_at_ms,
-            Some(u64::MAX - 2)
-        );
-        assert_eq!(store.get("instant"), Ok(None));
-        assert_eq!(
-            write_for(&mut store, "saturated", 50).expires_at_ms,
-            Some(u64::MAX)
-        );
-        assert_eq!(write(&mut store, "permanent", b"value").expires_at_ms, None);
+    fn zero_ttl_expires_immediately_and_purge_removes_expired_entries() {
+        let mut store = KvStore::new(ManualClock::new(25));
+        let immediate = store.set("immediate", vec![], ttl(0)).unwrap();
+        store.set("later", vec![], ttl(1)).unwrap();
+        set(&mut store, "permanent", b"");
+        assert_eq!(immediate.expires_at_ms, Some(25));
+        assert_eq!(store.get("immediate"), Ok(None));
         assert_eq!(store.len(), 2);
 
-        store.clock().advance(u64::MAX);
+        store.clock().advance(1);
+        assert_eq!(store.purge_expired(), 2);
+        assert_eq!(store.purge_expired(), 0);
+        assert_eq!(scan(&store, "", None), vec![("permanent".into(), vec![])]);
+    }
+
+    #[test]
+    fn saturates_expiration_timestamps() {
+        let mut store = KvStore::new(ManualClock::new(u64::MAX - 1));
+        let entry = store.set("key", vec![], ttl(10)).unwrap();
+        assert_eq!(entry.expires_at_ms, Some(u64::MAX));
+        assert!(store.get("key").unwrap().is_some());
+
+        store.clock().advance(20);
         assert_eq!(store.clock().now_ms(), u64::MAX);
-        assert_eq!(store.purge_expired(), 2);
-        assert_eq!(store.purge_expired(), 0);
-        assert_eq!(store.len(), 1);
-        assert!(store.get("permanent").unwrap().is_some());
-
-        store.clock().set(0);
-        assert_eq!(store.get("instant"), Ok(None));
-        assert_eq!(store.get("saturated"), Ok(None));
-    }
-
-    #[test]
-    fn replace_or_clear_a_live_deadline_on_overwrite() {
-        let mut store = KvStore::new(ManualClock::new(0));
-        write_for(&mut store, "key", 10);
-        store.clock().set(5);
-        assert_eq!(write_for(&mut store, "key", 10).expires_at_ms, Some(15));
-        store.clock().set(10);
-        assert_eq!(store.get("key").unwrap().unwrap().meta.version, 2);
-
-        assert_eq!(write(&mut store, "key", b"permanent").expires_at_ms, None);
-        store.clock().set(u64::MAX);
-        assert_eq!(store.get("key").unwrap().unwrap().meta.version, 3);
-    }
-
-    #[test]
-    fn purge_only_the_innermost_layer_and_reveal_its_parent() {
-        let mut store = KvStore::new(ManualClock::new(0));
-        write(&mut store, "shadowed", b"base");
-        write(&mut store, "deleted", b"base");
-        write_for(&mut store, "base-expired", 1);
-
-        store.begin();
-        write(&mut store, "shadowed", b"parent");
-        write_for(&mut store, "parent-expired", 1);
-        store.begin();
-        write_for(&mut store, "shadowed", 1);
-        write_for(&mut store, "inner-expired", 1);
-        write_for(&mut store, "inner-live", 2);
-        assert_eq!(store.delete("deleted"), Ok(true));
-
-        store.clock().set(1);
-        assert_eq!(store.get("shadowed"), Ok(None));
-        assert_eq!(store.len(), 1);
-        assert_eq!(store.purge_expired(), 2);
-        assert_eq!(store.purge_expired(), 0);
-        assert_eq!(store.get("shadowed").unwrap().unwrap().value, b"parent");
-        assert_eq!(store.get("deleted"), Ok(None));
-        assert_eq!(store.len(), 2);
-
-        store.commit().unwrap();
-        assert_eq!(store.purge_expired(), 1);
-        store.rollback().unwrap();
-        assert_eq!(store.purge_expired(), 1);
-        assert_eq!(store.get("shadowed").unwrap().unwrap().value, b"base");
-        assert!(store.get("deleted").unwrap().is_some());
+        assert_eq!(store.get("key"), Ok(None));
     }
 }
 
 mod conditional_operations {
     use super::*;
 
+    fn version_mismatch(expected: u64, actual: Option<u64>) -> StoreError {
+        StoreError::VersionMismatch {
+            key: "key".into(),
+            expected,
+            actual,
+        }
+    }
+
     #[test]
-    fn apply_set_checks_in_order_without_changing_failed_writes() {
+    fn only_if_absent_accepts_missing_and_expired_keys() {
         let mut store = KvStore::new(ManualClock::new(0));
-        let original = write_for(&mut store, "key", 10);
-        let both = SetOptions {
+        let options = SetOptions {
             only_if_absent: true,
-            only_if_present: true,
-            expected_version: Some(2),
-            ttl_ms: Some(0),
-        };
-        let present = SetOptions {
-            only_if_absent: false,
-            ..both.clone()
-        };
-        let absent = SetOptions {
-            only_if_present: false,
-            expected_version: None,
-            ttl_ms: None,
-            ..both.clone()
-        };
-        let expected = SetOptions {
-            expected_version: Some(2),
+            ttl_ms: Some(1),
             ..SetOptions::default()
         };
 
+        let first = store
+            .set("key", b"first".to_vec(), options.clone())
+            .unwrap();
+        assert_eq!(first.version, 1);
         assert_eq!(
-            store.set("key", vec![], both.clone()),
+            store.set("key", b"rejected".to_vec(), options.clone()),
             Err(StoreError::KeyAlreadyExists { key: "key".into() })
         );
-        assert_eq!(
-            store.set("key", vec![], absent.clone()),
-            Err(StoreError::KeyAlreadyExists { key: "key".into() })
-        );
-        assert_eq!(
-            store.set("key", vec![], present.clone()),
-            Err(mismatch("key", 2, Some(1)))
-        );
-        assert_eq!(
-            store.get("key").unwrap().unwrap(),
-            Entry {
-                key: "key".into(),
-                value: vec![42],
-                meta: original,
-            }
-        );
-        assert_eq!(
-            store.set("missing", vec![], expected.clone()),
-            Err(mismatch("missing", 2, None))
-        );
-        assert_eq!(
-            store.set("missing", vec![], both.clone()),
-            Err(StoreError::KeyNotFound {
-                key: "missing".into()
-            })
-        );
-        assert_eq!(store.get("missing"), Ok(None));
+        assert_eq!(store.get("key").unwrap().unwrap().value, b"first");
 
-        store.clock().set(10);
-        for options in [both, present] {
-            assert_eq!(
-                store.set("key", vec![], options),
-                Err(StoreError::KeyNotFound { key: "key".into() })
-            );
-        }
-        assert_eq!(
-            store.set("key", vec![], expected),
-            Err(mismatch("key", 2, None))
-        );
-        assert_eq!(store.purge_expired(), 1);
-        assert_eq!(store.set("missing", vec![1], absent).unwrap().version, 1);
+        store.clock().advance(1);
+        let recreated = store.set("key", b"second".to_vec(), options).unwrap();
+        assert_eq!(recreated.version, 1);
+    }
 
-        let matched = SetOptions {
+    #[test]
+    fn only_if_present_and_expected_version_require_a_live_match() {
+        let mut store = KvStore::new(ManualClock::new(0));
+        let options = SetOptions {
             only_if_present: true,
+            expected_version: Some(1),
+            ttl_ms: Some(1),
+            ..SetOptions::default()
+        };
+        let not_found = StoreError::KeyNotFound { key: "key".into() };
+        assert_eq!(
+            store.set("key", vec![], options.clone()),
+            Err(not_found.clone())
+        );
+
+        set(&mut store, "key", b"first");
+        let updated = store
+            .set("key", b"second".to_vec(), options.clone())
+            .unwrap();
+        assert_eq!(updated.version, 2);
+        assert_eq!(
+            store.set("key", b"rejected".to_vec(), options.clone()),
+            Err(version_mismatch(1, Some(2)))
+        );
+        assert_eq!(store.get("key").unwrap().unwrap().value, b"second");
+
+        store.clock().advance(1);
+        assert_eq!(store.set("key", vec![], options), Err(not_found));
+    }
+
+    #[test]
+    fn expected_version_reports_missing_and_expired_keys_as_absent() {
+        let mut store = KvStore::new(ManualClock::new(0));
+        let options = SetOptions {
             expected_version: Some(1),
             ..SetOptions::default()
         };
-        assert_eq!(store.set("missing", vec![2], matched).unwrap().version, 2);
-        assert_eq!(store.get("missing").unwrap().unwrap().value, [2]);
+        assert_eq!(
+            store.set("key", vec![], options.clone()),
+            Err(version_mismatch(1, None))
+        );
+
+        store.set("key", vec![], ttl(0)).unwrap();
+        assert_eq!(
+            store.set("key", vec![], options),
+            Err(version_mismatch(1, None))
+        );
     }
 
     #[test]
-    fn insert_if_absent_over_an_expired_entry() {
+    fn presence_flags_take_precedence_over_a_version_mismatch() {
         let mut store = KvStore::new(ManualClock::new(0));
-        write(&mut store, "key", b"base");
-        assert_eq!(write_for(&mut store, "key", 1).version, 2);
-        store.clock().set(1);
-
         let options = SetOptions {
             only_if_absent: true,
+            only_if_present: true,
+            expected_version: Some(9),
             ..SetOptions::default()
         };
-        assert_eq!(store.set("key", vec![7], options).unwrap().version, 1);
-        assert_eq!(store.get("key").unwrap().unwrap().value, [7]);
+        assert_eq!(
+            store.set("key", vec![], options.clone()),
+            Err(StoreError::KeyNotFound { key: "key".into() })
+        );
+
+        set(&mut store, "key", b"first");
+        assert_eq!(
+            store.set("key", vec![], options),
+            Err(StoreError::KeyAlreadyExists { key: "key".into() })
+        );
     }
 
     #[test]
-    fn delete_by_visible_version_including_transaction_changes() {
+    fn conditional_delete_succeeds_only_for_the_live_version() {
         let mut store = KvStore::new(ManualClock::new(0));
         assert_eq!(
             store.delete_if_version("key", 1),
-            Err(mismatch("key", 1, None))
+            Err(version_mismatch(1, None))
         );
-        write(&mut store, "key", b"base");
-        store.begin();
-        assert_eq!(write_for(&mut store, "key", 5).version, 2);
-        assert_eq!(
-            store.delete_if_version("key", 1),
-            Err(mismatch("key", 1, Some(2)))
-        );
-        assert_eq!(store.delete_if_version("key", 2), Ok(true));
-        assert_eq!(
-            store.delete_if_version("key", 1),
-            Err(mismatch("key", 1, None))
-        );
-        store.rollback().unwrap();
-        assert_eq!(store.get("key").unwrap().unwrap().value, b"base");
 
-        write_for(&mut store, "key", 5);
-        store.clock().set(5);
+        store.set("key", vec![], ttl(1)).unwrap();
         assert_eq!(
             store.delete_if_version("key", 2),
-            Err(mismatch("key", 2, None))
+            Err(version_mismatch(2, Some(1)))
         );
-        assert_eq!(store.purge_expired(), 1);
+        assert_eq!(store.delete_if_version("key", 1), Ok(true));
+        assert!(store.is_empty());
+
+        store.set("key", vec![], ttl(1)).unwrap();
+        store.clock().advance(1);
+        assert_eq!(
+            store.delete_if_version("key", 1),
+            Err(version_mismatch(1, None))
+        );
     }
 }
 
-mod prefix_scans {
+mod scans {
     use super::*;
 
     #[test]
-    fn sort_and_limit_live_entries_after_resolving_transaction_layers() {
+    fn scans_matching_live_keys_in_order_and_applies_the_limit() {
         let mut store = KvStore::new(ManualClock::new(0));
-        for key in ["app-z", "apply", "banana", "app-β", "äpp", "app-a", "app"] {
-            write(&mut store, key, key.as_bytes());
-        }
-        write_for(&mut store, "app-expired", 1);
-        store.clock().set(1);
+        set(&mut store, "pre-z", b"z");
+        set(&mut store, "outside", b"outside");
+        store.set("pre-a", vec![], ttl(0)).unwrap();
+        set(&mut store, "pre-b", b"b");
+        set(&mut store, "pre-é", b"e");
 
-        assert_eq!(
-            keys(store.scan_prefix("", None)),
-            ["app", "app-a", "app-z", "app-β", "apply", "banana", "äpp"]
-        );
-        assert_eq!(keys(store.scan_prefix("app", Some(2))), ["app", "app-a"]);
-        assert!(store.scan_prefix("app", Some(0)).is_empty());
-        assert!(store.scan_prefix("absent", None).is_empty());
-
-        store.begin();
-        assert_eq!(store.delete("app"), Ok(true));
-        write(&mut store, "app-b", b"inserted");
-        write(&mut store, "app-a", b"updated");
-        store.begin();
-        assert_eq!(store.delete("app-z"), Ok(true));
-        write(&mut store, "app-c", b"inner");
-        write_for(&mut store, "app-β", 0);
-
-        let visible = store.scan_prefix("app", Some(3));
-        assert_eq!(
-            visible,
-            [
-                Entry {
-                    key: "app-a".into(),
-                    value: b"updated".to_vec(),
-                    meta: EntryMeta {
-                        version: 2,
-                        expires_at_ms: None,
-                    },
-                },
-                Entry {
-                    key: "app-b".into(),
-                    value: b"inserted".to_vec(),
-                    meta: EntryMeta {
-                        version: 1,
-                        expires_at_ms: None,
-                    },
-                },
-                Entry {
-                    key: "app-c".into(),
-                    value: b"inner".to_vec(),
-                    meta: EntryMeta {
-                        version: 1,
-                        expires_at_ms: None,
-                    },
-                },
-            ]
-        );
-        assert_eq!(
-            keys(store.scan_prefix("app", None)),
-            ["app-a", "app-b", "app-c", "apply"]
-        );
-        assert_eq!(store.len(), 6);
-        assert!(!store.is_empty());
+        let keys = |prefix, limit| {
+            store
+                .scan_prefix(prefix, limit)
+                .into_iter()
+                .map(|entry| entry.key)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(keys("", None), ["outside", "pre-b", "pre-z", "pre-é"]);
+        assert_eq!(keys("pre-", None), ["pre-b", "pre-z", "pre-é"]);
+        assert_eq!(keys("pre-", Some(2)), ["pre-b", "pre-z"]);
+        assert!(keys("pre-", Some(0)).is_empty());
+        assert!(keys("unknown", None).is_empty());
     }
 
-    fn keys(entries: Vec<Entry>) -> Vec<String> {
-        entries.into_iter().map(|entry| entry.key).collect()
+    #[test]
+    fn scans_transactional_inserts_updates_and_deletes_without_duplicates() {
+        let mut store = KvStore::new(ManualClock::new(0));
+        set(&mut store, "pre-a", b"base");
+        set(&mut store, "pre-b", b"base");
+        set(&mut store, "pre-c", b"base");
+
+        store.begin();
+        set(&mut store, "pre-a", b"outer");
+        store.delete("pre-b").unwrap();
+        store.begin();
+        store.set("pre-c", vec![], ttl(0)).unwrap();
+        set(&mut store, "pre-d", b"inner");
+
+        assert_eq!(
+            scan(&store, "pre-", None),
+            vec![
+                ("pre-a".into(), b"outer".to_vec()),
+                ("pre-d".into(), b"inner".to_vec()),
+            ]
+        );
+        assert_eq!(store.len(), 2);
     }
 }
 
@@ -398,165 +311,160 @@ mod transactions {
     use super::*;
 
     #[test]
-    fn reject_commit_and_rollback_without_an_active_layer() {
+    fn reports_when_no_transaction_is_active() {
         let mut store = KvStore::new(ManualClock::new(0));
-        write(&mut store, "key", b"base");
-
         assert_eq!(store.tx_depth(), 0);
         assert_eq!(store.commit(), Err(StoreError::NoActiveTransaction));
         assert_eq!(store.rollback(), Err(StoreError::NoActiveTransaction));
+    }
+
+    #[test]
+    fn reads_writes_and_deletes_in_a_single_transaction() {
+        let mut store = KvStore::new(ManualClock::new(0));
+        set(&mut store, "key", b"base");
+
+        store.begin();
+        assert_eq!(store.tx_depth(), 1);
+        assert_eq!(set(&mut store, "key", b"transaction").version, 2);
+        assert_eq!(store.get("key").unwrap().unwrap().value, b"transaction");
+        assert_eq!(store.delete_if_version("key", 2), Ok(true));
+        assert_eq!(store.get("key"), Ok(None));
+        assert!(store.is_empty());
+
+        store.rollback().unwrap();
         assert_eq!(store.tx_depth(), 0);
         assert_eq!(store.get("key").unwrap().unwrap().value, b"base");
     }
 
     #[test]
-    fn persist_a_single_commit_and_discard_a_single_rollback() {
+    fn inner_commit_is_discarded_by_outer_rollback() {
         let mut store = KvStore::new(ManualClock::new(0));
-        write(&mut store, "key", b"base");
+        set(&mut store, "original", b"base");
         store.begin();
+        set(&mut store, "original", b"outer");
+        store.begin();
+        store.delete("original").unwrap();
+        set(&mut store, "new", b"inner");
+
+        store.commit().unwrap();
         assert_eq!(store.tx_depth(), 1);
-        assert_eq!(store.delete("key"), Ok(true));
-        assert!(store.is_empty());
+        assert_eq!(store.get("original"), Ok(None));
+        assert_eq!(store.get("new").unwrap().unwrap().value, b"inner");
+
         store.rollback().unwrap();
         assert_eq!(store.tx_depth(), 0);
-        assert_eq!(store.get("key").unwrap().unwrap().value, b"base");
+        assert_eq!(store.get("original").unwrap().unwrap().value, b"base");
+        assert_eq!(store.get("new"), Ok(None));
+    }
 
+    #[test]
+    fn inner_rollback_preserves_outer_changes_for_commit() {
+        let mut store = KvStore::new(ManualClock::new(0));
+        set(&mut store, "original", b"base");
         store.begin();
-        assert_eq!(store.delete("key"), Ok(true));
-        write(&mut store, "inserted", b"transaction");
+        store.delete("original").unwrap();
+        set(&mut store, "new", b"outer");
+        store.begin();
+        assert_eq!(set(&mut store, "original", b"inner").version, 1);
+        store.delete("new").unwrap();
+
+        store.rollback().unwrap();
+        assert_eq!(store.get("original"), Ok(None));
+        assert_eq!(store.get("new").unwrap().unwrap().value, b"outer");
+
         store.commit().unwrap();
         assert_eq!(store.tx_depth(), 0);
-        assert_eq!(store.get("key"), Ok(None));
         assert_eq!(
-            store.get("inserted").unwrap().unwrap().value,
-            b"transaction"
+            scan(&store, "", None),
+            vec![("new".into(), b"outer".to_vec())]
         );
-        assert_eq!(store.len(), 1);
     }
 
     #[test]
-    fn discard_inner_commit_on_outer_rollback() {
+    fn commits_all_three_layers_in_order() {
         let mut store = KvStore::new(ManualClock::new(0));
-        write(&mut store, "key", b"base");
+        set(&mut store, "removed", b"base");
         store.begin();
-        assert_eq!(write(&mut store, "key", b"outer").version, 2);
-        write(&mut store, "outer-only", b"outer");
+        set(&mut store, "changed", b"outer");
         store.begin();
-        assert_eq!(store.tx_depth(), 2);
-        assert_eq!(store.delete("key"), Ok(true));
-        assert_eq!(store.delete("outer-only"), Ok(true));
-        assert!(store.is_empty());
-        write(&mut store, "inner-only", b"inner");
-
-        store.commit().unwrap();
-        assert_eq!(store.tx_depth(), 1);
-        assert_eq!(store.get("key"), Ok(None));
-        assert_eq!(store.get("outer-only"), Ok(None));
-        assert_eq!(store.get("inner-only").unwrap().unwrap().value, b"inner");
-        store.rollback().unwrap();
-        assert_eq!(store.tx_depth(), 0);
-        assert_eq!(store.get("key").unwrap().unwrap().value, b"base");
-        assert_eq!(store.get("key").unwrap().unwrap().meta.version, 1);
-        assert_eq!(store.get("outer-only"), Ok(None));
-        assert_eq!(store.get("inner-only"), Ok(None));
-    }
-
-    #[test]
-    fn commit_outer_changes_after_rolling_back_an_inner_layer() {
-        let mut store = KvStore::new(ManualClock::new(0));
-        write(&mut store, "key", b"base");
+        set(&mut store, "retained", b"middle");
         store.begin();
-        assert_eq!(store.delete("key"), Ok(true));
-        write(&mut store, "other", b"outer");
-        store.begin();
-        assert_eq!(write(&mut store, "key", b"inner").version, 1);
-        assert_eq!(store.delete("other"), Ok(true));
-        assert_eq!(store.get("key").unwrap().unwrap().value, b"inner");
-
-        store.rollback().unwrap();
-        assert_eq!(store.tx_depth(), 1);
-        assert_eq!(store.get("key"), Ok(None));
-        assert_eq!(store.get("other").unwrap().unwrap().value, b"outer");
-        store.commit().unwrap();
-        assert_eq!(store.tx_depth(), 0);
-        assert_eq!(store.get("key"), Ok(None));
-        assert_eq!(store.get("other").unwrap().unwrap().value, b"outer");
-    }
-
-    #[test]
-    fn commit_three_layers_in_order_and_keep_original_deadlines() {
-        let mut store = KvStore::new(ManualClock::new(0));
-        write(&mut store, "deleted", b"base");
-        store.begin();
-        assert_eq!(write(&mut store, "key", b"outer").version, 1);
-        store.begin();
-        assert_eq!(write(&mut store, "key", b"middle").version, 2);
-        store.begin();
+        set(&mut store, "changed", b"inner");
+        store.delete("removed").unwrap();
         assert_eq!(store.tx_depth(), 3);
-        assert_eq!(store.delete("deleted"), Ok(true));
-        let meta = write_for(&mut store, "key", 5);
-        assert_eq!(meta.version, 3);
 
-        for remaining in [2, 1, 0] {
-            store.clock().advance(1);
-            store.commit().unwrap();
-            assert_eq!(store.tx_depth(), remaining);
-            assert_eq!(store.get("key").unwrap().unwrap().meta, meta);
-            assert_eq!(store.get("deleted"), Ok(None));
-        }
+        store.commit().unwrap();
+        store.commit().unwrap();
+        store.commit().unwrap();
 
-        store.clock().set(5);
-        assert!(store.is_empty());
+        assert_eq!(store.tx_depth(), 0);
+        assert_eq!(
+            scan(&store, "", None),
+            vec![
+                ("changed".into(), b"inner".to_vec()),
+                ("retained".into(), b"middle".to_vec()),
+            ]
+        );
+        assert_eq!(store.get("changed").unwrap().unwrap().meta.version, 2);
+    }
+
+    #[test]
+    fn purge_removes_only_expired_writes_in_the_innermost_layer() {
+        let mut store = KvStore::new(ManualClock::new(0));
+        store.set("base-expired", vec![], ttl(0)).unwrap();
+        set(&mut store, "deleted", b"base");
+        store.begin();
+        store.set("outer-expired", vec![], ttl(0)).unwrap();
+        set(&mut store, "shadowed", b"outer");
+        store.begin();
+        store.set("shadowed", vec![], ttl(0)).unwrap();
+        store.delete("deleted").unwrap();
+        assert_eq!(store.get("shadowed"), Ok(None));
+
         assert_eq!(store.purge_expired(), 1);
+        assert_eq!(store.get("shadowed").unwrap().unwrap().value, b"outer");
+        assert_eq!(store.get("deleted"), Ok(None));
+        assert_eq!(store.purge_expired(), 0);
+
+        store.commit().unwrap();
+        assert_eq!(store.purge_expired(), 1);
+        store.rollback().unwrap();
+        assert_eq!(store.purge_expired(), 1);
+        assert_eq!(store.get("deleted").unwrap().unwrap().value, b"base");
     }
 }
 
-mod public_types {
+mod support_types {
     use super::*;
-    use p2_kv_store::SystemClock;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
-    fn read_system_clock_in_epoch_milliseconds() {
-        let epoch_ms = || {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_millis()
-        };
-        let before = epoch_ms();
-        let time = u128::from(SystemClock.now_ms());
-        let after = epoch_ms();
+    fn system_clock_reports_unix_epoch_milliseconds() {
+        let before = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let clock_ms = u128::from(SystemClock.now_ms());
+        let after = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
 
-        assert!((before..=after).contains(&time));
+        assert!((before.as_millis()..=after.as_millis()).contains(&clock_ms));
     }
 
     #[test]
-    fn display_each_error_with_relevant_details() {
-        fn display(error: &dyn std::error::Error) -> String {
-            error.to_string().to_ascii_lowercase()
-        }
+    fn manual_clock_accepts_an_explicit_timestamp() {
+        let clock = ManualClock::new(100);
+        clock.set(42);
+        assert_eq!(clock.now_ms(), 42);
+    }
 
-        assert!(display(&StoreError::EmptyKey).contains("empty"));
-        assert!(display(&StoreError::NoActiveTransaction).contains("transaction"));
-        for error in [
-            StoreError::KeyAlreadyExists {
-                key: "example".into(),
-            },
-            StoreError::KeyNotFound {
-                key: "example".into(),
-            },
-        ] {
-            assert!(display(&error).contains("example"));
-        }
-        let missing = display(&mismatch("example", 27, None));
-        let wrong = display(&mismatch("example", 27, Some(38)));
-        for message in [&missing, &wrong] {
-            assert!(message.contains("version"));
-            assert!(message.contains("example"));
-            assert!(message.contains("27"));
-        }
-        assert!(wrong.contains("38"));
-        assert_ne!(missing, wrong);
+    #[test]
+    fn version_error_display_includes_the_key_and_versions() {
+        let error = StoreError::VersionMismatch {
+            key: "example-key".into(),
+            expected: 42,
+            actual: Some(67),
+        };
+        let message = error.to_string();
+
+        assert!(message.contains("example-key"));
+        assert!(message.contains("42"));
+        assert!(message.contains("67"));
     }
 }

@@ -1,48 +1,52 @@
 use std::error::Error;
 use std::fmt;
 
-/// Errors returned by `KvStore` operations.
+/// Structured errors returned by [`crate::KvStore`] operations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KvError {
-    /// An empty key (`""`) was supplied where a non-empty key is required.
+    /// An operation received an empty key (`""`).
     EmptyKey,
-    /// Commit or rollback was called with no active transaction.
+    /// A transaction commit or rollback was requested with no active transaction.
     NoActiveTransaction,
-    /// A conditional write or delete observed a different version than expected.
+    /// A conditional write or delete failed because the live version did not match.
     VersionMismatch {
         key: String,
         expected: u64,
         actual: Option<u64>,
     },
-    /// A write with `only_if_absent` targeted a key that already has a live entry.
+    /// An only-if-absent write targeted a key that already has a live entry.
     KeyAlreadyExists { key: String },
-    /// A write with `only_if_present` targeted a key with no live entry.
+    /// An only-if-present write targeted a key with no live entry.
     KeyNotFound { key: String },
 }
 
 impl fmt::Display for KvError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            KvError::EmptyKey => write!(f, "key must not be empty"),
-            KvError::NoActiveTransaction => write!(f, "no active transaction"),
-            KvError::VersionMismatch {
+            Self::EmptyKey => write!(formatter, "key must not be empty"),
+            Self::NoActiveTransaction => write!(formatter, "no active transaction"),
+            Self::VersionMismatch {
                 key,
                 expected,
-                actual: Some(actual),
+                actual: Some(live_version),
             } => write!(
-                f,
-                "version mismatch for key '{key}': expected {expected}, found {actual}"
+                formatter,
+                "version mismatch for key '{key}': expected {expected}, found {live_version}"
             ),
-            KvError::VersionMismatch {
+            Self::VersionMismatch {
                 key,
                 expected,
                 actual: None,
             } => write!(
-                f,
-                "version mismatch for key '{key}': expected {expected}, key does not exist"
+                formatter,
+                "version mismatch for key '{key}': expected {expected}, but key is absent"
             ),
-            KvError::KeyAlreadyExists { key } => write!(f, "key already exists: '{key}'"),
-            KvError::KeyNotFound { key } => write!(f, "key not found: '{key}'"),
+            Self::KeyAlreadyExists { key } => {
+                write!(formatter, "key '{key}' already exists")
+            }
+            Self::KeyNotFound { key } => {
+                write!(formatter, "key '{key}' not found")
+            }
         }
     }
 }

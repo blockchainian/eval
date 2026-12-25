@@ -1,10 +1,11 @@
 ## Verification
-- `npm run typecheck`：通过，退出码 0，无错误无警告。
-- `npm run lint`：通过，退出码 0，无错误无警告。
-- `npm run build`：通过，退出码 0，Next.js 16.5.1 编译成功，路由为 `ƒ /`、`○ /_not-found`、`ƒ /api/calendar`。
-- `_review_artifacts/runtime.json`：`hiddenTest.passed = true`，5 项全过，包含静态架构检查、typecheck/lint/build、生产 SSR 与真实 API 变更、响应式、弹窗和性能检查；`visualCapture.passed = true`，stderr 为空。
-- 截图覆盖：`screen1-desktop.png` 对照 `reference/screen-1-event-detail.png`，`screen2-ticket-modal-desktop.png` 对照 `reference/screen-2-ticket-modal.png`；`screen1-tablet.png` 和 `screen1-mobile.png` 没有对应参考图，只按 SPEC 的响应式要求检查。桌面首屏的栏宽、封面尺寸、标题行高、各区块纵向位置与参考图基本一致，弹窗的宽度、高度和顶部位置也一致。
-- 只读约束：`mock-api/fixture.ts` 和 `public/images/` 全部在 `unchanged_template_files` 里，`package.json` 未改，没有新增依赖。
+- `npm run typecheck`:通过(exit 0,无错误)。
+- `npm run lint`:通过(exit 0,无错误无警告)。
+- `npm run build`:通过(exit 0;`/` 和 `/api/calendar` 均为动态路由)。
+- `runtime.json`:`ok: true`,`consoleErrors`、`pageErrors`、`failedRequests`、`hydrationErrors` 全空,`modalOpened: true`;1512、768、390 三个宽度都没有横向溢出。
+- 截图覆盖:`desktop-1512x945.png` 对比 `screen-1-event-detail.png`,`ticket-modal-1512x945.png` 对比 `screen-2-ticket-modal.png`,布局、列宽(330 + 566)、弹窗位置和结构基本一致。平板和手机没有参考图,按 `SPEC.md` 检查,手机端纵向顺序符合要求。
+- 未覆盖:证据截图是 1512×945 和 768×1024,不是 SPEC 写的 1440×900 和 834×1194;Playwright 测试按规则没跑,只做了静态阅读。
+- 只读约束:`mock-api/fixture.ts` 和 `package.json` 都在 `unchanged_template_files` 里,没有新增依赖。
 
 ## Findings
 
@@ -12,25 +13,27 @@
 None.
 
 ### Medium
-1. **门票弹窗多出一个参考图没有的关闭按钮** (`src/features/registration/components/ticket-qr-dialog.tsx:68`)
-   - **Evidence**: `DialogClose` 用 `absolute top-full ... mt-3 size-11 rounded-full bg-elevated shadow-lg` 挂在票面下方，只在 `lg:not-focus-visible:sr-only` 时隐藏。`_review_artifacts/screenshots/screen2-ticket-modal-desktop.png` 里，票面正下方出现一个带深色焦点环的白色圆形 X 按钮，压在 `Get Ready for the Event` 那一行上。`reference/screen-2-ticket-modal.png` 的票面下方没有任何控件。小于 `lg` 的视口里这个按钮一直显示。
-   - **Impact**: SPEC 要求门票弹窗匹配 `reference/screen-2-ticket-modal.png`。实际渲染多了一个明显的浮动控件，还遮住了后面的卡片内容。
+None.
 
 ### Low
-1. **取消报名的行内触发器在小于 lg 的视口里把段落撑乱** (`src/features/registration/components/cancel-registration-dialog.tsx:36`)
-   - **Evidence**: 触发器是 `inline-flex min-h-11 ... lg:min-h-0`，成了一个 44px 高、不能在词间断行的原子行内块。`screen1-tablet.png` 里 `No longer able to attend? Notify the host by` 之后整句 `canceling your registration.` 被挤到下一行，两行间距约 33px，而同段正文行高是 21px。
-   - **Impact**: 平板和手机上这段文字的行距不均匀，和卡片里其他正文的节奏不一致。
+1. **弱化文字和强调色整体比参考图深** (`src/app/globals.css:14`)
+   - **Evidence**: `--text-tertiary: #6b6f76` 用在导航链接(`src/features/navigation/components/site-header.tsx:32`)、时钟(`:41`)、`Get Ready for the Event` 整块(`src/features/registration/components/reminder-dialog.tsx:56`)和 `Contact the Host` / `Report Event`(`src/features/support/components/contact-host-dialog.tsx:15`)。参考图里这些都是很浅的灰,渲染图里是中深灰。倒计时 `--accent-countdown: #b44d0e`(`globals.css:17`,`registration-card.tsx:32`)是锈棕色,参考图是亮橙色。
+   - **Impact**: 偏离 `screen-1-event-detail.png` 的色调层级和强调色。部分加深是 SPEC 的 AA 对比度要求逼出来的,但导航和触发按钮属于交互控件,只需 3:1,却被加深到约 4.6:1。
 
-2. **取消报名弹窗的错误提示关掉再打开还在** (`src/features/registration/components/cancel-registration-dialog.tsx:20`)
-   - **Evidence**: `errorMessage` 状态放在 `<Dialog>` 外层组件里，只在再次点 `Cancel Registration` 时清空。取消失败后点 `Keep Registration` 关掉弹窗，再打开时上一次的 `role="alert"` 错误仍然显示。邀请、联系主办方、举报三个表单的状态都在弹窗内容里，关闭即重置，只有这一处不一致。
-   - **Impact**: 用户重新打开确认弹窗会看到一条已经过期的错误，属于轻微的状态残留。
+2. **`Featured in` 标签对比度略低于 4.5:1** (`src/features/event/components/event-headline.tsx:16`)
+   - **Evidence**: 14px 常规字重的 `text-[var(--text-tertiary)]`(`#6b6f76`)放在 `bg-[#edeff1]` 上,按色值算约 4.38:1;hover 底色 `#e4e6e9` 时更低。
+   - **Impact**: 不满足 SPEC 的正文 `>= 4.5:1`,差距很小,不影响操作。
 
-3. **提醒渠道的乐观摘要靠替换 API 文案里的固定前缀拼出来** (`src/features/registration/components/reminder-channel-dialog.tsx:37`)
-   - **Evidence**: `readinessSummary.replace(\`Reminder: ${reminderChannel}\`, \`Reminder: ${optimisticChannel}\`)` 把 `Reminder: ` 这个来自 API 的文案格式硬写在客户端。
-   - **Impact**: SPEC 要求不硬编码来自 API 的文案。`readiness.summary` 的格式一变，乐观更新就不再生效，摘要要等服务端重新验证后才变，而且不会有任何报错。
+3. **手机端 `Create Event` 直接消失,没有收进菜单** (`src/features/navigation/components/site-header.tsx:47`)
+   - **Evidence**: 触发按钮带 `max-md:hidden`;`src/features/navigation/components/mobile-menu.tsx:35-47` 的菜单只有 `Events`、`Calendars`、`Discover` 和时钟。`mobile-390x844.png` 的页头只剩搜索、通知、头像和菜单按钮。
+   - **Impact**: SPEC 要求 `< 768px` 时把次级导航收进可访问菜单,这一项被丢掉了,手机上点不到。它本身只是个占位弹窗,影响小。
 
-4. **二维码按钮的图标和参考图不一样** (`src/features/registration/components/ticket-qr-dialog.tsx:34`)
-   - **Evidence**: 用的是 `ScanQrCode`，`screen1-desktop.png` 里显示为四角扫描框。`reference/screen-1-event-detail.png` 同一位置是由小方块组成的二维码图形。
-   - **Impact**: 报名卡片里的图标按钮和参考图有细微差别。
+4. **取消或恢复报名后键盘焦点丢失** (`src/features/registration/components/registration-card.tsx:37`)
+   - **Evidence**: 取消成功后 `revalidatePath('/')` 让 `ConfirmedRegistration` 整体换成 `CancelledRegistration`,打开着的 `CancelRegistrationDialog`(`cancel-registration-dialog.tsx:22-32`)连同触发按钮一起卸载。`RegisterAgainButton`(`register-again-button.tsx:14-25`)成功后同样被卸载。两处都没有把焦点移到新状态,也没有 live region 播报。
+   - **Impact**: 键盘和读屏用户在取消、重新报名后焦点回到 `<body>`,要从头 Tab;不阻断操作。
 
-COUNTS: H=0 M=1 L=4
+5. **样式字符串重复** (`src/features/support/components/contact-host-dialog.tsx:15`)
+   - **Evidence**: `contact-host-dialog.tsx:15` 和 `report-event-dialog.tsx:15` 的 `triggerClassName` 逐字相同。次级药丸按钮样式 `h-[30px] gap-1.5 bg-[var(--surface-control)] px-[11px] text-[var(--text-secondary)] max-md:h-11` 在 `confirmed-registration.tsx:38` 和 `invite-friend-dialog.tsx:24` 各写一遍。
+   - **Impact**: 局部可避免的重复,改样式要同步两处。
+
+COUNTS: H=0 M=0 L=5

@@ -1,28 +1,40 @@
-**要点**
-- 整体合格，没有严重问题
-- 三项检查全过，没有横向溢出
-- 截图目录是空的，视觉只能看代码判断
-- 只有 7 条小问题
+## Verification
+- `npm run typecheck`: pass (exit 0, no errors).
+- `npm run lint`: pass (exit 0, no errors or warnings).
+- `npm run build`: pass (exit 0); routes `ƒ /`, `○ /_not-found`, `ƒ /api/calendar`.
+- `_review_artifacts/runtime.json`: `ok: true` for `/`; no console, page, hydration or failed-request errors; `modalOpened: true`; no horizontal overflow at 1512×945, 768×1024 or 390×844; hidden tests 5/5 pass.
+- No file designated read-only in `SPEC.md` (`mock-api/fixture.ts`) is modified or deleted. `mock-api/server.ts` is in `modified_template_files`, but it is not designated read-only and there is no baseline to diff, so it is not counted.
+- Besides the three allowed commands, I ran one read-only `find` to list files in the workspace.
 
-**结论**：`typecheck`、`lint`、`build` 的 exit_code 都是 0；运行时 `errors: []`，desktop/tablet/mobile 的 overflow 都为空。`verify.json` 列了 4 张截图，但 `_review_artifacts/screenshots/` 是空目录，所以布局和视觉结论只来自静态代码。只读文件（`SPEC.md`、`mock-api/fixture.ts`、`public/images/*`）没被改，依赖没变，没有 barrel 文件。数据接线、7 个写操作的 Server Action 和 Zod 校验、`revalidatePath('/')`、日历代理、服务端/客户端边界、移动端顺序和触控尺寸都符合规格。没有 P0/P1/P2。
+## Findings
 
-- [P3] 封面光晕淡到几乎看不见 — src/app/page.module.css:19-28  
-  渐变在 73% 处就透明，再乘 `opacity: 0.24`。按算，封面边缘外露部分的峰值透明度约 3%，四角为 0，在 `#f3f5f7` 上只差约 6 个色阶。规格要的 `themeColor` 柔光基本没体现。修法：把透明止点放到封面外，或把不透明度提到 0.4 以上。
+### High
+None.
 
-- [P3] 票面弹窗的虚线框包住了整张卡 — src/features/event/registration.module.css:159-192（src/features/event/ticket-pass.tsx:24-45）  
-  规格要求虚线圆角框只框二维码和留白，活动标题在框下方。现在 `.ticketPass` 的虚线边框把二维码、标题、分隔线、姓名邮箱全包进去了，`.qrFrame` 自己没有边框。修法：把虚线边框和圆角移到 `.qrFrame`。
+### Medium
+1. **Tablet header collides and wraps at the lower tablet width** (`src/features/event/site-header.tsx:15`)
+   - **Evidence**: `screenshots/tablet-768x1024.png` shows "Discover" touching the clock, the clock wrapping to two lines ("12:55 PM / GMT+7") and "Create Event" wrapping to two lines. The full desktop nav, clock and Create Event all switch on at `md` (`site-header.tsx:15`, `:29`, `:30`) with no intermediate collapse, and the left group's `min-w-0` (`:11`) lets the nav overflow into the right cluster. In the same screenshot "Invite a Friend" drops to its own row and is left-aligned (`src/features/event/registration-card.tsx:42`).
+   - **Impact**: Violates "Tablet (`768px–1023px`): balanced two-column or clean single-column layout without cramped controls", and the "right-aligned Invite a Friend" action row at that width.
 
-- [P3] 手机端不显示 `viewer.clockDisplay` — src/features/event/header.module.css:187-191  
-  `<768px` 时 `.clock` 直接 `display: none`，也没放进菜单。390 宽下头部剩余空间约 150px，放得下。修法：保留时钟，或挪进菜单面板。
+### Low
+1. **Validation errors wipe what the user typed** (`src/features/event/event-message-dialogs.tsx:86`)
+   - **Evidence**: `MessageForm` uses `<form action={submit}>` with uncontrolled fields, and the actions return `{ error }` instead of throwing. React 19 resets uncontrolled fields when a form action completes, and no `defaultValue` is fed back from state.
+   - **Impact**: An invalid invite email is cleared and must be retyped in full. A contact or report message is lost if the API call fails.
 
-- [P3] `Presented by` 不是小标签 — src/features/event/community.tsx:13-27  
-  规格是 logo 旁的 micro-label 加名称。现在它是独占一行的 `h2`，样式和 `Hosted By` 标题一样（`text-sm font-semibold`），层级和规格不符。修法：改成 logo 右侧、名称上方的小号次要色文字。
+2. **Search, Notifications and mobile Menu dialogs have no close control** (`src/features/event/header-tools.tsx:30`)
+   - **Evidence**: The `DialogContent` blocks at `:30-45`, `:52-57` and `:64-73` contain no `DialogClose`. The ticket, wallet and form dialogs all have one.
+   - **Impact**: Dismissal relies on `Escape` or tapping the scrim, which is weak for touch and assistive-technology users in the mobile "accessible menu".
 
-- [P3] 四个写操作没接住 action 抛错 — src/features/event/registration-actions.tsx:22-29,74-81,113-118；src/features/event/reminder-settings.tsx:37-45  
-  订阅和留言弹窗都有 `try/catch`，但邀请、取消、恢复、提醒没有。Server Action 请求本身失败时，异常会从 transition 抛出，项目里又没有 `src/app/error.tsx`，整页会变成默认错误页。修法：四处统一加 `catch` 并显示行内错误。
+3. **Header and badge links point at contrived targets, and the nav list is duplicated** (`src/features/event/site-header.tsx:19`)
+   - **Evidence**: "Calendars" links to `/api/calendar`, so a top-level nav item downloads this event's `.ics` (`site-header.tsx:19`, `header-tools.tsx:69`). "Create Event" is a hard-coded third-party URL, `https://luma.com/create` (`site-header.tsx:30`, `header-tools.tsx:71`). The Featured badge's `#featured-singapore` target is fabricated by putting that id on the venue city `<span>` (`event-overview.tsx:67`). The same four nav links are hand-written in both `site-header.tsx:16-30` and `header-tools.tsx:68-71`.
+   - **Impact**: Misleading navigation behaviour and minor avoidable duplication.
 
-- [P3] 弹窗外壳重复实现 — src/features/event/header-controls.tsx:9-34，src/features/event/registration-dialog.tsx:9-33  
-  两处各写了一套“标题 + 关闭按钮”的外壳，样式也各一份（`.dialogHead` 和 `.dialogHeader`）。另外 `max-height` 和 `overflow-y` 已经加进 src/components/ui/dialog.tsx:39，却又在 src/features/event/registration.module.css:150-153 和 src/features/event/community-message-dialog.tsx:43 重复了两次。修法：只留一个外壳组件，删掉重复样式。
+4. **`event-detail.spec.ts` does not reset mock-API state** (`tests/event-detail.spec.ts:4`)
+   - **Evidence**: Only `tests/event-registration.spec.ts:5-12` calls `resetEvent`. The detail spec runs first and asserts state-dependent UI (`You're In` at `:23`, the `Ticket QR Code` button at `:34`) with `reuseExistingServer` enabled.
+   - **Impact**: Weakens the "Isolation" requirement: an interrupted earlier run or a dev server left in the cancelled state makes these tests fail.
 
-- [P3] 头部加了规格外的假功能和错位锚点 — src/features/event/header-controls.tsx:36-55，src/features/event/header.tsx:18-22，src/app/page.tsx:38-39  
-  搜索弹窗只是拿输入去匹配当前这一个活动标题。页面还把 `featuredIn.href` 拆成 id 挂到社区区块上，结果点 “Featured in Singapore” 徽章或 “Discover” 会跳到 “Presented by”，语义不对。修法：搜索只留带 `aria-label` 的按钮，去掉这个 id 推导。
+5. **Optimistic reminder summary hard-codes the API's copy format** (`src/features/event/reminder-preference.tsx:18`)
+   - **Evidence**: `readiness.summary.replace(`Reminder: ${readiness.reminderChannel}`, `Reminder: ${channel}`)` rebuilds API-owned text on the client.
+   - **Impact**: Conflicts with "do not hardcode copy … that come from the API". If the summary wording changes, the optimistic feedback silently does nothing.
+
+COUNTS: H=0 M=1 L=5

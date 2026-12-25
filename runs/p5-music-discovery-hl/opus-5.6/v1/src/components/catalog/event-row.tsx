@@ -3,52 +3,33 @@ import { SaveButton } from '@/components/catalog/save-button';
 import { colors, radius, spacing, typography } from '@/theme';
 import type { ArtistEventItem } from '@/types/music';
 
-export interface EventRowProps {
-  event: ArtistEventItem;
-}
-
-export function EventRow({ event }: EventRowProps) {
+export function EventRow({ event }: { event: ArtistEventItem }) {
   return (
-    <View style={styles.row}>
-      <View
-        accessible
-        accessibilityLabel={`${event.title}, ${event.subtitle}, ${event.monthShort} ${event.dayOfMonth}`}
-        style={styles.details}
-      >
-        <View style={styles.dateBadge}>
-          <Text style={styles.month}>{event.monthShort}</Text>
-          <Text style={styles.day}>{event.dayOfMonth}</Text>
-        </View>
-
-        <View style={styles.text}>
-          <Text numberOfLines={1} style={styles.title}>
-            {event.title}
-          </Text>
-          <Text numberOfLines={1} style={styles.subtitle}>
-            {event.subtitle}
-          </Text>
-        </View>
+    <View testID={`event-${event.id}`} style={styles.row}>
+      <View style={styles.dateBadge}>
+        <Text style={styles.month}>{event.monthShort}</Text>
+        <Text style={styles.day}>{event.dayOfMonth}</Text>
       </View>
 
-      <SaveButton
-        itemId={event.id}
-        itemTitle={`${event.title}, ${event.venue}`}
-        isSaved={event.isSaved}
-      />
+      <View style={styles.details}>
+        <Text numberOfLines={1} style={styles.title}>
+          {event.title}
+        </Text>
+        <Text numberOfLines={1} style={styles.subtitle}>
+          {event.subtitle}
+        </Text>
+      </View>
+
+      <SaveButton itemId={event.id} itemTitle={event.venue} isSaved={event.isSaved} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingLeft: spacing.lg,
-    paddingRight: 3,
+    minHeight: 64,
+    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
-  },
-  details: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
@@ -56,30 +37,31 @@ const styles = StyleSheet.create({
   dateBadge: {
     minWidth: 48,
     minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
     borderRadius: radius.xs,
     borderCurve: 'continuous',
     backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   month: {
     fontSize: 10,
-    fontWeight: '700',
+    lineHeight: 12,
+    fontWeight: '600',
     color: colors.textPrimary,
   },
   day: {
-    fontSize: 16,
-    lineHeight: 18,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
+    fontSize: 17,
+    lineHeight: 20,
+    fontWeight: '700',
     color: colors.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
-  text: {
+  details: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
   title: {
-    ...typography.body,
+    ...typography.rowTitle,
     color: colors.textPrimary,
   },
   subtitle: {

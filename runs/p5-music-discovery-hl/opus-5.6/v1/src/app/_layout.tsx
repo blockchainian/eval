@@ -5,7 +5,13 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ApiRequestError } from '@/lib/api/client';
 import { colors } from '@/theme';
+
+function shouldRetryQuery(failureCount: number, error: Error): boolean {
+  const isRejectedRequest = error instanceof ApiRequestError && error.status < 500;
+  return failureCount < 1 && !isRejectedRequest;
+}
 
 export default function RootLayout() {
   const [queryClient] = useState(
@@ -13,7 +19,7 @@ export default function RootLayout() {
       new QueryClient({
         defaultOptions: {
           queries: {
-            retry: 1,
+            retry: shouldRetryQuery,
           },
         },
       }),

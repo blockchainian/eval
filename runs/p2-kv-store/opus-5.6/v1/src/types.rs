@@ -1,8 +1,8 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntryMeta {
-    /// Starts at 1 and grows by 1 on each overwrite of a live key.
+    /// Starts at 1 when the key is created and grows by 1 on each overwrite.
     pub version: u64,
-    /// The entry is expired once the clock reaches this timestamp; `None` never expires.
+    /// Timestamp from which the entry counts as absent; `None` never expires.
     pub expires_at_ms: Option<u64>,
 }
 
@@ -13,7 +13,8 @@ pub struct Entry {
     pub meta: EntryMeta,
 }
 
-/// Expiration and preconditions for a `set`; the default writes unconditionally, without a TTL.
+/// Expiration and preconditions for a `set`; the default is an unconditional
+/// write that never expires.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SetOptions {
     pub ttl_ms: Option<u64>,

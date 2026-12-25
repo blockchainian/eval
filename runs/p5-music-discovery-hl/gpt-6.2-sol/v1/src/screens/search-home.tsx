@@ -1,119 +1,144 @@
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
-import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
-import { Control, Icon, IconButton } from '@/components/ui/controls';
-import { FeedState } from '@/components/ui/feed-state';
+import { SymbolView } from 'expo-symbols';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { IconButton } from '@/components/ui/icon-button';
+import { LoadStatus } from '@/components/ui/load-status';
+import { TouchButton } from '@/components/ui/touch-button';
 import { fetchDiscover } from '@/lib/api/client';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
 import { colors } from '@/theme';
 import type { BrowseCategoryTile } from '@/types/music';
 
-function openResults(q?: string) {
-  router.push({ pathname: '/search/results', params: q === undefined ? {} : { q } });
-}
-
-function BrowseGrid({ tiles, tall = false }: { tiles: BrowseCategoryTile[]; tall?: boolean }) {
-  return (
-    <View style={styles.grid}>
-      {tiles.map((tile) => (
-        <Control
-          key={tile.id}
-          onPress={() => openResults(tile.query)}
-          style={[styles.tile, { backgroundColor: tile.backgroundColor }, tall && styles.tallTile]}
-        >
-          <Image source={IMAGE_ASSETS[tile.imageKey]} style={[styles.tileArt, tall && styles.tallArt]} />
-          <Text style={styles.tileTitle}>{tile.title}</Text>
-        </Control>
-      ))}
-    </View>
-  );
-}
-
-export default function SearchHome() {
-  const query = useQuery({ queryKey: ['discover'], queryFn: fetchDiscover });
-  const data = query.data;
+export function SearchHome({ openSearch }: { openSearch: (query?: string) => void }) {
+  const discover = useQuery({ queryKey: ['discover'], queryFn: fetchDiscover });
+  const content = discover.data;
 
   return (
-    <FlatList
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      contentInsetAdjustmentBehavior="automatic"
-      showsVerticalScrollIndicator={false}
-      data={data ? ['browse', 'discover', 'all'] : []}
-      keyExtractor={(section) => section}
-      ListHeaderComponent={
-        <>
-          <View style={styles.header}>
-            {data && (
-              <View accessible accessibilityLabel={data.viewer.displayName} style={[styles.avatar, { backgroundColor: data.viewer.avatarBgColor }]}>
-                <Text style={styles.initial}>{data.viewer.initial}</Text>
-              </View>
-            )}
-            <Text accessibilityRole="header" style={styles.title}>Search</Text>
-            <IconButton name="camera" size={29} label="Camera" onPress={() => Alert.alert('Camera', 'Scan a music code.')} />
-          </View>
-          {data && (
-            <Control style={styles.search} onPress={() => openResults()}>
-              <Icon name="magnifyingglass" size={26} color="#080808" />
-              <Text style={styles.placeholder}>{data.searchPlaceholder}</Text>
-            </Control>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.header}>
+          {content && (
+            <View
+              accessible
+              accessibilityLabel={content.viewer.displayName}
+              style={[styles.avatar, { backgroundColor: content.viewer.avatarBgColor }]}
+            >
+              <Text style={styles.initial}>{content.viewer.initial}</Text>
+            </View>
           )}
-        </>
-      }
-      ListEmptyComponent={<FeedState loading={query.isPending} message="Unable to load discovery." retry={() => void query.refetch()} />}
-      renderItem={({ item }) => {
-        if (!data) {
-          return null;
-        }
-        if (item === 'discover') {
-          return (
+          <Text accessibilityRole="header" style={styles.title}>Search</Text>
+          <IconButton
+            name="camera" label="Camera" size={26}
+            onPress={() => Alert.alert('Camera', 'Camera search is unavailable in this preview.')}
+          />
+        </View>
+
+        {content ? (
+          <>
+            <TouchButton onPress={() => openSearch()} style={styles.search}>
+              <SymbolView name="magnifyingglass" size={23} tintColor="#080808" />
+              <Text style={styles.searchText}>{content.searchPlaceholder}</Text>
+            </TouchButton>
+
+            <BrowseGrid title="Start browsing" tiles={content.startBrowsing} openSearch={openSearch} />
+
             <View style={styles.section}>
               <Text accessibilityRole="header" style={styles.heading}>Discover something new</Text>
-              <View style={[styles.grid, styles.discover]}>
-                {data.discoverSomethingNew.map((card) => (
-                  <Control key={card.id} style={styles.card} onPress={() => openResults(card.query)}>
+              <View style={styles.discoverCards}>
+                {content.discoverSomethingNew.map((card) => (
+                  <TouchButton
+                    key={card.id}
+                    accessibilityLabel={card.title}
+                    style={styles.discoverCard}
+                    onPress={() => openSearch(card.query)}
+                  >
                     <Image source={IMAGE_ASSETS[card.imageKey]} style={StyleSheet.absoluteFill} />
                     <LinearGradient colors={['transparent', '#0009']} style={styles.cardShade} />
-                    <Text style={styles.cardTitle}>{card.title}</Text>
-                  </Control>
+                    <Text style={styles.discoverLabel}>{card.title}</Text>
+                  </TouchButton>
                 ))}
               </View>
             </View>
-          );
-        }
 
-        return (
-          <View style={styles.section}>
-            <Text accessibilityRole="header" style={styles.heading}>{item === 'browse' ? 'Start browsing' : 'Browse all'}</Text>
-            <BrowseGrid tiles={item === 'browse' ? data.startBrowsing : data.browseAll} tall={item === 'all'} />
-          </View>
-        );
-      }}
-    />
+            <BrowseGrid title="Browse all" tiles={content.browseAll} openSearch={openSearch} tall />
+          </>
+        ) : (
+          <LoadStatus
+            message={discover.isError ? 'Unable to load discovery.' : undefined}
+            retry={() => void discover.refetch()}
+          />
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function BrowseGrid({
+  title, tiles, openSearch, tall,
+}: {
+  title: string;
+  tiles: BrowseCategoryTile[];
+  openSearch: (query: string) => void;
+  tall?: boolean;
+}) {
+  return (
+    <View style={styles.section}>
+      <Text accessibilityRole="header" style={styles.heading}>{title}</Text>
+      <View style={styles.browseGrid}>
+        {tiles.map((tile) => (
+          <TouchButton
+            key={tile.id}
+            accessibilityLabel={tile.title}
+            onPress={() => openSearch(tile.query)}
+            style={[styles.tile, tall && styles.tallTile, { backgroundColor: tile.backgroundColor }]}
+          >
+            <Image
+              source={IMAGE_ASSETS[tile.imageKey]}
+              style={[styles.tileImage, tall && styles.tallTileImage]}
+            />
+            <Text style={styles.tileLabel}>{tile.title}</Text>
+          </TouchButton>
+        ))}
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 100 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, marginBottom: 14 },
-  avatar: { minWidth: 32, minHeight: 32, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
-  initial: { fontSize: 18, color: '#080808' },
-  title: { flex: 1, fontSize: 24, fontWeight: '700', letterSpacing: -0.6, color: colors.textPrimary },
-  search: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 8, borderCurve: 'continuous', borderRadius: 7, backgroundColor: colors.textPrimary, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  placeholder: { fontSize: 16, color: '#080808', flex: 1 },
-  section: { marginTop: 16 },
-  heading: { fontSize: 20, fontWeight: '700', letterSpacing: -0.5, color: colors.textPrimary, marginBottom: 16 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
-  tile: { flexBasis: '47%', flexGrow: 1, minHeight: 64, borderRadius: 5, borderCurve: 'continuous', overflow: 'hidden', padding: 8, paddingTop: 10 },
-  tileArt: { position: 'absolute', right: -10, top: 7, width: 55, height: 55, borderRadius: 3, transform: [{ rotate: '25deg' }] },
+  content: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 104 },
+  header: { minHeight: 44, flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 14 },
+  avatar: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  initial: { color: '#111', fontSize: 18, fontWeight: '500' },
+  title: { flex: 1, color: colors.textPrimary, fontSize: 24, fontWeight: '700', letterSpacing: -0.5 },
+  search: {
+    minHeight: 48, paddingHorizontal: 16, paddingVertical: 8, gap: 10,
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#FCFCFC',
+    borderRadius: 7, borderCurve: 'continuous',
+  },
+  searchText: { color: '#080808', flex: 1, fontSize: 16 },
+  section: { marginTop: 16, gap: 16 },
+  heading: { color: colors.textPrimary, fontSize: 20, fontWeight: '700', letterSpacing: -0.35 },
+  browseGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
+  tile: { flexBasis: '47%', flexGrow: 1, minHeight: 64, overflow: 'hidden', borderRadius: 5, borderCurve: 'continuous' },
   tallTile: { minHeight: 106 },
-  tallArt: { top: 24, width: 60, height: 76 },
-  tileTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '700', maxWidth: '76%' },
-  discover: { marginTop: 4, flexWrap: 'nowrap' },
-  card: { flex: 1, aspectRatio: 330 / 574, minHeight: 150, borderRadius: 10, borderCurve: 'continuous', overflow: 'hidden', justifyContent: 'flex-end', paddingLeft: 12, paddingRight: 4, paddingBottom: 14 },
-  cardShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '45%' },
-  cardTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: '700' },
+  tileLabel: { color: colors.textPrimary, fontSize: 16, fontWeight: '700', padding: 8, paddingTop: 10, marginRight: 42 },
+  tileImage: {
+    position: 'absolute', width: 56, height: 56, right: -8, bottom: -1,
+    borderRadius: 4, borderCurve: 'continuous', transform: [{ rotate: '25deg' }],
+  },
+  tallTileImage: { bottom: 17 },
+  discoverCards: { flexDirection: 'row', gap: 16, marginTop: 4 },
+  discoverCard: {
+    flex: 1, aspectRatio: 330 / 574, justifyContent: 'flex-end',
+    borderRadius: 9, borderCurve: 'continuous', overflow: 'hidden',
+  },
+  cardShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '52%' },
+  discoverLabel: {
+    color: colors.textPrimary, fontSize: 13, fontWeight: '700',
+    paddingLeft: 12, paddingRight: 5, paddingBottom: 14,
+  },
 });

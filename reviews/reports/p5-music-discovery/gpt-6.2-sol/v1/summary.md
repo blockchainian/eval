@@ -1,23 +1,24 @@
-# 评审汇总：p5-music-discovery / gpt-6.2-sol (v1)
+# Calibrated Review Summary — `p5-music-discovery` / `gpt-6.2-sol` / `v1`
 
-- **去重校准后问题数**：`0/3/6`
-- **原始报告**：[astra.md](astra.md) · [fable.md](fable.md)
+- **Astra (high)**: H=3, M=1, L=2
+- **Fable (high)**: H=0, M=0, L=4
+- **Calibrated**: **H=0, M=3, L=5**
 
-## High
+## Findings
 
+### High
 None.
 
-## Medium
+### Medium
+1. **写入成功后若二次刷新失败，界面会停留在旧状态且再次点击会反转操作** (`src/hooks/use-music.ts:33-63`, `src/screens/artist-profile.tsx:68-80`, `src/screens/search-results.tsx:57-74,97-100,129`) — Astra H2（校准为 Medium：常规写入与刷新正常，仅在 POST 成功但后续 GET 失败的边界下失步且无错误提示）。
+2. **写入请求失败无错误提示，艺人页加载失败也缺少重试入口** (`src/hooks/use-music.ts:36-63`, `src/screens/artist-profile.tsx:76`, `src/screens/search-results.tsx:87,105-137`) — Astra H3、Fable L2（校准为 Medium：关注、收藏、播放失败时静默恢复可点无反馈；艺人页加载失败无重试按钮；首屏搜索失败时筛选条整排消失）。
+3. **保存请求进行中打开歌曲操作菜单，闭包捕获旧 `isPending` 导致后续保存被静默丢弃** (`src/screens/search-results.tsx:39-49`, `src/screens/search-results/result-rows.tsx:65-68`) — Astra H1（校准为 Medium：仅在并发竞态窗口下触发，常规顺序操作不受影响）。
 
-1. 搜索错误反馈仅挂在 `ListEmptyComponent`，已有缓存结果时重拉失败会静默保留旧数据 (`src/screens/search-results.tsx:109-111`) (astra)
-2. 搜索输入框仅 32pt 高且外层 44pt 行未转发点击，未满足 44×44pt 最小触控目标 (`src/screens/search-results.tsx:137-140`) (astra)
-3. 艺人操作栏为不可折行固定横排，放大 Dynamic Type 下 `Following` 变宽会将播放按钮挤出右边界 (`src/screens/artist-profile.tsx:150-153`) (astra)
+### Low
+1. **VoiceOver 标签漏读热门曲目排名与视频标记** (`src/screens/artist/profile-rows.tsx:21-39`) — Astra M1（校准为 Low：曲目可正常触发播放，仅缺少可见排名与视频属性朗读）。
+2. **实时搜索无防抖，且丢弃 `placeholderData` 导致每次输入或切换筛选时整块结果闪成加载态** (`src/hooks/use-music.ts:16`, `src/screens/search-results.tsx:29,58-59`) — Fable L1。
+3. **底部标签栏渐变遮罩偏淡，滚动内容与底栏图标文字叠映** (`src/screens/discovery-tabs.tsx:13`) — Fable L3。
+4. **搜索重试成功后未同步重试失败的 `/api/discover` 输入提示** (`src/screens/search-results.tsx:25,67,84`) — Astra L1。
+5. **`IconButton` 保留未使用的 `testID` 属性，且调用处重复传入默认 `size={22}`** (`src/components/ui/music-actions.tsx:17,28,38`) — Astra L2、Fable L4。
 
-## Low
-
-1. Events 页两场同名演出共用 `Save Laufey event to Library` 标签，VoiceOver 无法区分场次 (`src/components/ui/catalog-row.tsx:83-84`) (astra)
-2. 搜索输入无防抖且 `isPlaceholderData` 时置空结果列表，每次按键和切换筛选都会卸载列表并闪转圈 (`src/screens/search-results.tsx:58-64`) (fable)
-3. 播放变更已用响应直接更新缓存却仍 `invalidateQueries` 触发整页重拉，期间控件保持禁用 (`src/screens/catalog-actions.ts:32-35`) (astra)
-4. 三屏底部留白写死为 `92` 魔法数未关联 tab bar 高度或安全区，且右侧纯图标按钮相对 16pt 页边距多缩进约 10pt (`src/screens/search-home.tsx:84`, `src/screens/search-results.tsx:149`, `src/screens/artist-profile.tsx:145`, `src/components/ui/music-ui.tsx:73`) (fable)
-5. 艺人内容分区靠硬编码标签字符串 `'Clips'`/`'Events'`/`'Merch'`/`'Music'` 分发，依赖 API 标签名不变 (`src/screens/artist-profile.tsx:19,84`) (fable)
-6. 筛选集成测试仅断言首条标题未验证过滤排除无关区块 (`tests/music-discovery.test.tsx:144-149`) (astra)
+COUNTS: H=0 M=3 L=5

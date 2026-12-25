@@ -1,88 +1,77 @@
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from decimal import Decimal
-from typing import TypeAlias
 
 from .errors import FilterSyntaxError
 
-Scalar: TypeAlias = str | int | float | bool | None
+
+_KEYWORDS = {"AND", "OR", "NOT", "IN", "CONTAINS", "TRUE", "FALSE", "NULL"}
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_NUMBER = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
+_ESCAPES = {"\\": "\\", '"': '"', "'": "'", "n": "\n", "t": "\t"}
 
 
 @dataclass(frozen=True, slots=True)
 class Token:
     kind: str
-    offset: int
-    value: Scalar = None
+    text: str
+    position: int
 
 
-_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_NUMBER = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
-_KEYWORDS = {"and", "or", "not", "in", "contains"}
-_CONSTANTS = {"true": True, "false": False, "null": None}
-_ESCAPES = {"\\": "\\", '"': '"', "'": "'", "n": "\n", "t": "\t"}
+def _read_string(expression: str, start: int) -> tuple[str, int]:
+    quote = expression[start]
+    cursor = start + 1
+    characters: list[str] = []
+    while cursor < len(expression):
+        character = expression[cursor]
+        if character == quote:
+            return "".join(characters), cursor + 1
+        if character == "\\":
+            cursor += 1
+            if cursor == len(expression):
+                break
+            escape = expression[cursor]
+            if escape not in _ESCAPES:
+                raise FilterSyntaxError("Invalid escape sequence", cursor - 1)
+            character = _ESCAPES[escape]
+        characters.append(character)
+        cursor += 1
+
+    raise FilterSyntaxError("Unterminated string", len(expression))
 
 
-def _read_string(source: str, start: int) -> tuple[str, int]:
-    quote = source[start]
-    chars: list[str] = []
-    pos = start + 1
-    while pos < len(source):
-        char = source[pos]
-        if char == quote:
-            return "".join(chars), pos + 1
+def tokenize(expression: str) -> Iterator[Token]:
+    cursor = 0
+    while cursor < len(expression):
+        start = cursor
+        character = expression[start]
+        if character in " \t\n\r":
+            cursor += 1
+            continue
 
-        if char == "\\":
-            pos += 1
-            if pos == len(source):
-                raise FilterSyntaxError("Incomplete escape", pos)
-            if source[pos] not in _ESCAPES:
-                raise FilterSyntaxError("Invalid escape", pos - 1)
-            char = _ESCAPES[source[pos]]
-
-        chars.append(char)
-        pos += 1
-
-    raise FilterSyntaxError("Unterminated string", pos)
-
-
-def tokenize(source: str) -> Iterator[Token]:
-    pos = 0
-    while pos < len(source):
-        start = pos
-        char = source[pos]
-        if char in " \t\n\r":
-            pos += 1
-        elif char in "'\"":
-            value, pos = _read_string(source, start)
-            yield Token("scalar", start, value)
-        elif word := _WORD.match(source, pos):
-            pos = word.end()
-            name = word.group()
-            lower = name.lower()
-            if lower in _CONSTANTS:
-                yield Token("scalar", start, _CONSTANTS[lower])
-            elif lower in _KEYWORDS:
-                yield Token(lower, start)
-            else:
-                yield Token("identifier", start, name)
-        elif number := _NUMBER.match(source, pos):
-            pos = number.end()
-            raw = number.group()
-            if "." in raw:
-                yield Token("scalar", start, float(raw))
-            else:
-                if source.startswith(".", pos):
-                    raise FilterSyntaxError("Expected fractional digits", pos)
-                # Decimal avoids the interpreter's decimal string length limit.
-                yield Token("scalar", start, int(Decimal(raw)))
-        elif source.startswith(("==", "!=", "<=", ">="), pos):
-            pos += 2
-            yield Token(source[start:pos], start)
-        elif char in "()[],.<>":
-            pos += 1
-            yield Token(char, start)
+        if character in "\"'":
+            text, cursor = _read_string(expression, start)
+            kind = "STRING"
+        elif identifier := _IDENTIFIER.match(expression, start):
+            text = identifier.group()
+            keyword = text.upper()
+            kind = keyword if keyword in _KEYWORDS else "IDENT"
+            cursor = identifier.end()
+        elif number := _NUMBER.match(expression, start):
+            text = number.group()
+            kind = "NUMBER"
+            cursor = number.end()
+            if expression.startswith(".", cursor):
+                raise FilterSyntaxError("Unexpected decimal point", cursor)
+        elif expression.startswith(("==", "!=", "<=", ">="), start):
+            kind = text = expression[start : start + 2]
+            cursor += 2
+        elif character in "()[],.<>":
+            kind = text = character
+            cursor += 1
         else:
-            raise FilterSyntaxError(f"Unexpected character {char!r}", start)
+            raise FilterSyntaxError(f"Unexpected character {character!r}", start)
 
-    yield Token("end", pos)
+        yield Token(kind, text, start)
+
+    yield Token("EOF", "", cursor)

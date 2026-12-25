@@ -1,35 +1,46 @@
 import Image from 'next/image';
 import { fetchEventDetail, fetchEventTicket, fetchViewer } from '@/lib/api/client';
 import { Navigation } from '@/features/event/navigation';
+import { EventHeader, AboutEvent } from '@/features/event/event-details';
 import { Community } from '@/features/event/community';
-import { EventHeader, About } from '@/features/event/details';
 import { Registration } from '@/features/event/registration';
-import '@/features/event/event.css';
 
 export const dynamic = 'force-dynamic';
 
+export async function generateMetadata() {
+  const { title } = await fetchEventDetail();
+  return { title };
+}
+
 export default async function HomePage() {
   const [viewer, event, ticket] = await Promise.all([
-    fetchViewer(), fetchEventDetail(), fetchEventTicket(),
+    fetchViewer(),
+    fetchEventDetail(),
+    fetchEventTicket(),
   ]);
 
   return (
     <>
-      <title>{event.title}</title>
       <Navigation viewer={viewer} />
-      <main className="event-layout">
-        <div className="sidebar">
-          <Image className="cover" src={event.coverImageUrl} alt={event.title}
-            style={{ boxShadow: `0 14px 52px -8px ${event.themeColor}55` }}
-            width={330} height={330} unoptimized preload />
-          <Community event={event} />
+      <main className="mx-auto grid max-w-[968px] grid-cols-1 gap-6 px-5 pt-4 pb-16 wrap-anywhere md:grid-cols-[minmax(0,330fr)_minmax(0,566fr)] md:grid-rows-[auto_1fr] md:gap-x-8">
+        <Image
+          src={event.coverImageUrl}
+          alt=""
+          width={658}
+          height={658}
+          preload
+          unoptimized
+          className="aspect-square w-full rounded-xl"
+          style={{ boxShadow: `0 16px 48px ${event.themeColor}47` }}
+        />
+
+        <div className="min-w-0 space-y-6 md:row-span-2">
+          <EventHeader featuredIn={event.featuredIn} title={event.title} schedule={event.schedule} venue={event.venue} />
+          <Registration registration={event.registration} startsIn={event.schedule.startsInLabel} ticket={ticket} />
+          <AboutEvent about={event.about} />
         </div>
-        <article>
-          <EventHeader event={event} />
-          <Registration registration={event.registration} ticket={ticket}
-            startsIn={event.schedule.startsInLabel} />
-          <About about={event.about} />
-        </article>
+
+        <Community community={event.presentedBy} hosts={event.hostedBy} going={event.going} />
       </main>
     </>
   );

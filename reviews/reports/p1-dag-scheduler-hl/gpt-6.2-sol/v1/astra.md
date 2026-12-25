@@ -1,9 +1,28 @@
-No runtime correctness defects were identified. `npm run typecheck && npm test` passed with exit code 0: 25 tests across 8 suites, 0 failed, 0 cancelled, and 0 skipped. Two non-blocking test coverage gaps remain.
+## Verification
+- `npm run typecheck` 通过，退出码 0。
+- `npm test` 通过，6 组共 39 个测试，失败、取消、跳过均为 0。
 
-Full review comments:
+## Findings
 
-- [P2] Test skipping a strictly transitive dependent — /tmp/review-v1/ws/p1-dag-scheduler-hl/gpt-6.2-sol/tests/cancellation.test.ts:89-90
-  Both `b` and `c` directly depend on the failed task `a`, so this test would pass even if `skipDependents` stopped after processing immediate dependents. Add a task that depends only on `b` and verify that it is skipped with zero attempts and exactly one completion event. This would exercise the transitive propagation required by `SPEC.md:77`.
+### High
+1. **开始事件触发取消后仍会调用任务** (`src/scheduler.ts:169`)
+   - **Evidence**: `invoke()` 在第 168 行先增加尝试次数，再同步发送 `task:start`。如果监听器调用 `controller.abort()`，第 173 行仍会执行 `run()`，没有重新检查取消状态。重试也走这条路径。
+   - **Impact**: 违反 `SPEC.md:46,58,62`。取消发生在实际调用之前，任务仍会产生副作用。若任务只监听后续的 `abort` 事件，还可能错过取消通知，导致整个执行无法结束。
 
-- [P3] Verify cancellation interrupts the retry delay promptly — /tmp/review-v1/ws/p1-dag-scheduler-hl/gpt-6.2-sol/tests/cancellation.test.ts:202-206
-  The test would still pass after waiting the full 60 seconds if the retry timer ignored cancellation and the scheduler checked the signal only before the next attempt. Assert that the run settles well before the configured delay, using a bounded deadline or controlled timers, to verify the immediate interruption required by `SPEC.md:46`.
+2. **取消前已经拒绝的 Promise 可能被误记为取消** (`src/scheduler.ts:143`)
+   - **Evidence**: 第 176 行通过 Promise 回调处理拒绝，第 143 行以回调执行时的 `signal.aborted` 判断结果。若先拒绝一个没有剩余重试次数的任务，再在同一调用栈内触发外部取消，拒绝回调执行时信号已经取消，第 144 行会丢弃原始错误。
+   - **Impact**: 违反 `SPEC.md:37–38,51,58`。取消前发生的失败被记为 `cancelled`，错误和完成顺序记录均丢失。
+
+### Medium
+None.
+
+### Low
+1. **重试取消测试没有验证是否立即结束等待** (`tests/scheduler.test.ts:311`)
+   - **Evidence**: 测试设置了 60 秒重试延迟，取消后直接等待执行结束，只断言最终状态和尝试次数，没有验证结束时间。
+   - **Impact**: 即使实现等满 60 秒才处理取消，测试仍能通过，无法检出 `SPEC.md:46,75` 要求的立即中断等待出现回归。
+
+2. **依赖输出测试没有验证只读性和已完成的无关任务隔离** (`tests/scheduler.test.ts:138`)
+   - **Evidence**: 线性测试中的 `unrelated` 按字典序排在 `a`、`b`、`c` 之后，检查依赖输出时它尚未执行。第 138–227 行的图执行测试也没有尝试修改输出视图。
+   - **Impact**: `SPEC.md:34,72` 要求的两项限制缺少有效回归覆盖。允许修改视图或泄露已完成的无关任务输出，都可能通过现有测试。
+
+COUNTS: H=2 M=0 L=2

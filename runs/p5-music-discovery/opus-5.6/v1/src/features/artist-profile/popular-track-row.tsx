@@ -1,63 +1,57 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
-import { FeedbackPressable } from '@/components/ui/feedback-pressable';
 import { IconButton } from '@/components/ui/icon-button';
+import { PressableScale } from '@/components/ui/pressable-scale';
+import { showActionMenu } from '@/lib/action-menu';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { showActionMenu } from '@/lib/show-action-menu';
-import { colors, layout, spacing, typography } from '@/theme';
+import { colors, spacing } from '@/theme';
 import type { ArtistPopularTrack } from '@/types/music';
 
 export interface PopularTrackRowProps {
   track: ArtistPopularTrack;
-  isPlaying: boolean;
-  onTogglePlay: () => void;
-  onToggleSaved: () => void;
+  isNowPlaying: boolean;
+  onTogglePlayback: () => void;
+  onToggleSave: () => void;
 }
 
 export function PopularTrackRow({
   track,
-  isPlaying,
-  onTogglePlay,
-  onToggleSaved,
+  isNowPlaying,
+  onTogglePlayback,
+  onToggleSave,
 }: PopularTrackRowProps) {
-  const playCountLabel = track.hasVideo
-    ? `Video • ${track.playCountDisplay}`
-    : track.playCountDisplay;
-
-  function showTrackMenu() {
+  function openTrackMenu() {
     showActionMenu(track.title, [
       {
         label: track.isSaved ? 'Remove from Library' : 'Save to Library',
-        onSelect: onToggleSaved,
+        onSelect: onToggleSave,
       },
     ]);
   }
 
   return (
     <View style={styles.row}>
-      <FeedbackPressable
-        accessibilityLabel={`${track.rank}, ${track.title}, ${playCountLabel} plays`}
-        accessibilityHint={isPlaying ? 'Pauses this track' : 'Plays this track'}
-        accessibilityState={{ selected: isPlaying }}
-        hapticFeedback="impact"
-        onPress={onTogglePlay}
-        style={styles.trackLink}
-        testID={`popular-track-${track.id}`}
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={`${track.title}, ${track.hasVideo ? 'video, ' : ''}${track.playCountDisplay} plays`}
+        accessibilityHint={isNowPlaying ? 'Pauses this track' : 'Plays this track'}
+        accessibilityState={{ selected: isNowPlaying }}
+        onPress={onTogglePlayback}
+        style={styles.playArea}
       >
-        <Text maxFontSizeMultiplier={1.4} style={styles.rank}>
-          {track.rank}
-        </Text>
+        <Text style={styles.rank}>{track.rank}</Text>
         <Image
           source={IMAGE_ASSETS[track.imageKey]}
-          style={styles.cover}
           contentFit="cover"
+          accessible={false}
+          style={styles.cover}
         />
 
-        <View style={styles.labels}>
+        <View style={styles.details}>
           <Text
             numberOfLines={1}
-            style={[styles.title, isPlaying && styles.playingTitle]}
+            style={[styles.title, isNowPlaying && styles.nowPlayingTitle]}
           >
             {track.title}
           </Text>
@@ -67,22 +61,24 @@ export function PopularTrackRow({
                 name="play.rectangle"
                 size={14}
                 tintColor={colors.textSecondary}
+                resizeMode="scaleAspectFit"
               />
             ) : null}
             <Text numberOfLines={1} style={styles.playCount}>
-              {playCountLabel}
+              {track.hasVideo
+                ? `Video • ${track.playCountDisplay}`
+                : track.playCountDisplay}
             </Text>
           </View>
         </View>
-      </FeedbackPressable>
+      </PressableScale>
 
       <IconButton
-        accessibilityLabel={`More options for ${track.title}`}
-        hapticFeedback="selection"
-        onPress={showTrackMenu}
         symbolName="ellipsis"
-        symbolSize={20}
+        iconSize={20}
         tintColor={colors.textSecondary}
+        accessibilityLabel={`More options for ${track.title}`}
+        onPress={openTrackMenu}
       />
     </View>
   );
@@ -95,22 +91,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingRight: spacing.sm,
   },
-  trackLink: {
+  playArea: {
     flex: 1,
     minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    paddingLeft: layout.screenGutter,
-    paddingVertical: spacing.sm,
+    paddingLeft: spacing.lg,
   },
   rank: {
-    minWidth: 20,
-    color: colors.textPrimary,
+    minWidth: 16,
     fontSize: 15,
-    fontWeight: '500',
     fontVariant: ['tabular-nums'],
     textAlign: 'center',
+    color: colors.textPrimary,
   },
   cover: {
     width: 48,
@@ -118,15 +112,16 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     borderCurve: 'continuous',
   },
-  labels: {
+  details: {
     flex: 1,
     gap: 2,
   },
   title: {
-    ...typography.body,
+    fontSize: 16,
+    fontWeight: '500',
     color: colors.textPrimary,
   },
-  playingTitle: {
+  nowPlayingTitle: {
     color: colors.accent,
   },
   playCountLine: {
@@ -135,9 +130,9 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   playCount: {
-    ...typography.caption,
     flexShrink: 1,
-    color: colors.textSecondary,
+    fontSize: 13,
     fontVariant: ['tabular-nums'],
+    color: colors.textSecondary,
   },
 });

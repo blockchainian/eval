@@ -71,7 +71,7 @@ export const fetchEventTicket = cache(
 
 export async function fetchEventCalendar(
   slug: string = DEFAULT_EVENT_SLUG,
-): Promise<{ icsContent: string; contentDisposition: string }> {
+): Promise<string> {
   const path = `/api/events/${encodeURIComponent(slug)}/calendar.ics`;
   const response = await fetch(`${getMockApiBaseUrl()}${path}`, { cache: 'no-store' });
 
@@ -82,11 +82,7 @@ export async function fetchEventCalendar(
     );
   }
 
-  return {
-    icsContent: await response.text(),
-    contentDisposition:
-      response.headers.get('Content-Disposition') ?? 'attachment; filename="event.ics"',
-  };
+  return response.text();
 }
 
 export async function toggleCommunitySubscription(

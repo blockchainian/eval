@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import './globals.css';
@@ -8,6 +9,11 @@ const inter = localFont({
   weight: '100 900',
   variable: '--font-inter',
 });
+
+export const metadata: Metadata = {
+  title: 'Event',
+  description: 'Event detail and ticket pass.',
+};
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

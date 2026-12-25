@@ -1,9 +1,11 @@
 import { useLocalSearchParams } from 'expo-router';
-import { ArtistProfileScreen } from '@/screens/artist-profile-screen';
+import { ArtistProfileScreen } from '@/features/artist-profile/artist-profile-screen';
 
 export default function ArtistProfileRoute() {
-  const { slug } = useLocalSearchParams<{ slug?: string }>();
-  const artistSlug = typeof slug === 'string' && slug.length > 0 ? slug : 'laufey';
+  const { slug } = useLocalSearchParams<{ slug?: string | string[] }>();
+  const artistSlug = Array.isArray(slug)
+    ? (slug[0] ?? 'laufey')
+    : (slug ?? 'laufey');
 
-  return <ArtistProfileScreen slug={artistSlug} />;
+  return <ArtistProfileScreen artistSlug={artistSlug} />;
 }

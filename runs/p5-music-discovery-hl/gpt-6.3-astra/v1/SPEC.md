@@ -2,7 +2,7 @@
 
 Implement the three-screen iOS music discovery flow shown in the reference screenshots using the provided Expo SDK 58 + Expo Router boilerplate, pre-extracted artwork via `src/lib/assets/media.ts` (`assets/images/*`), and local mock API via `src/lib/api/client.ts`.
 
-Do not modify or delete `mock-api/fixture.ts`, `assets/images/*`, or `src/lib/assets/media.ts`, do not generate replacement images, and do not hardcode copy, counts, or colors that come from the mock API.
+Do not modify or delete `mock-api/fixture.ts`, `assets/images/*`, or `src/lib/assets/media.ts`, do not generate replacement images, do not hardcode copy, counts, or colors that come from the mock API, and do not hand off work to other AI providers.
 
 ## Reference Screens
 

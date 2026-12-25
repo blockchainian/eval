@@ -1,305 +1,210 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { TaskScheduler } from '../src/index.ts';
-import type { TaskContext, TaskDefinition } from '../src/index.ts';
-import { createDeferred, describeOutcomes, recordEvents, sleep } from './helpers.ts';
 
-describe('execution summary', () => {
-  it('succeeds with nothing to report for an empty graph', async () => {
-    const summary = await new TaskScheduler([]).run();
+import { DagScheduler } from '../src/index.ts';
+import type { TaskContext } from '../src/index.ts';
+import { createChain, createDeferred, flushPromises } from './support.ts';
 
-    assert.equal(summary.success, true);
-    assert.deepEqual(Object.keys(summary.outcomes), []);
-    assert.deepEqual(summary.completionOrder, []);
+describe('execution', () => {
+  describe('summary', () => {
+    it('is successful and empty for an empty graph', async () => {
+      const summary = await new DagScheduler([]).run();
+
+      assert.deepEqual(summary, { success: true, outcomes: new Map(), completionOrder: [] });
+    });
+
+    it('reports the outputs of synchronous and asynchronous tasks', async () => {
+      const scheduler = new DagScheduler([
+        { id: 'async', run: async () => 'later' },
+        { id: 'sync', run: () => 'now' },
+      ]);
+
+      const { success, outcomes } = await scheduler.run();
+
+      assert.equal(success, true);
+      assert.deepEqual([...outcomes.values()], [
+        { taskId: 'async', status: 'succeeded', attempts: 1, output: 'later' },
+        { taskId: 'sync', status: 'succeeded', attempts: 1, output: 'now' },
+      ]);
+    });
+
+    it('lists completions chronologically', async () => {
+      const slowTask = createDeferred();
+      const scheduler = new DagScheduler([
+        { id: 'a', run: () => slowTask.promise },
+        { id: 'b', run: () => {} },
+        { id: 'c', dependencies: ['a'], run: () => {} },
+      ]);
+
+      const running = scheduler.run();
+      await flushPromises();
+      slowTask.resolve();
+      const { completionOrder } = await running;
+
+      assert.deepEqual(completionOrder, ['b', 'a', 'c']);
+    });
   });
 
-  it('reports the output of synchronous and asynchronous tasks', async () => {
-    const summary = await new TaskScheduler([
-      { id: 'sync', run: () => 1 },
-      { id: 'async', run: async () => 2 },
-    ]).run();
+  describe('task context', () => {
+    it('provides the task ID, attempt number and an active signal', async () => {
+      const contexts: TaskContext[] = [];
+      const scheduler = new DagScheduler([
+        { id: 'a', run: (context) => contexts.push(context) },
+      ]);
 
-    assert.equal(summary.success, true);
-    assert.deepEqual(
-      { ...summary.outcomes },
-      {
-        sync: { taskId: 'sync', status: 'succeeded', attempts: 1, output: 1 },
-        async: { taskId: 'async', status: 'succeeded', attempts: 1, output: 2 },
-      },
-    );
-  });
+      await scheduler.run();
 
-  it('lists tasks in the order they finished', async () => {
-    const summary = await new TaskScheduler([
-      { id: 'a', run: () => sleep(5) },
-      { id: 'b', run: async () => undefined },
-    ]).run();
+      const [context] = contexts;
+      assert.equal(context?.taskId, 'a');
+      assert.equal(context?.attempt, 1);
+      assert.equal(context?.signal.aborted, false);
+    });
 
-    assert.deepEqual(summary.completionOrder, ['b', 'a']);
-  });
-
-  it('treats IDs matching Object.prototype members as ordinary IDs', async () => {
-    const summary = await new TaskScheduler([
-      { id: '__proto__', run: () => 'output' },
-      {
-        id: 'constructor',
-        dependencies: ['__proto__'],
-        run: ({ dependencyOutputs }) => dependencyOutputs['__proto__'],
-      },
-    ]).run();
-
-    assert.equal(describeOutcomes(summary)['constructor'], 'succeeded:1');
-    const outcome = summary.outcomes['constructor'];
-    assert.ok(outcome?.status === 'succeeded');
-    assert.equal(outcome.output, 'output');
-  });
-});
-
-describe('dependency outputs', () => {
-  function sumDependencies({ dependencyOutputs }: TaskContext): number {
-    return Object.values(dependencyOutputs).reduce<number>(
-      (total, output) => total + (output as number),
-      1,
-    );
-  }
-
-  it('passes only direct dependencies along a linear graph', async () => {
-    const outputKeys: string[] = [];
-    const summary = await new TaskScheduler([
-      { id: 'a', run: () => 1 },
-      { id: 'b', dependencies: ['a'], run: () => 2 },
-      {
-        id: 'c',
-        dependencies: ['b'],
-        run: ({ dependencyOutputs }) => outputKeys.push(...Object.keys(dependencyOutputs)),
-      },
-      { id: 'unrelated', run: () => 3 },
-    ]).run();
-
-    assert.equal(summary.success, true);
-    assert.deepEqual(outputKeys, ['b']);
-  });
-
-  it('joins both branches of a diamond', async () => {
-    const summary = await new TaskScheduler([
-      { id: 'top', run: async () => 10 },
-      { id: 'left', dependencies: ['top'], run: async (context) => sumDependencies(context) },
-      { id: 'right', dependencies: ['top'], run: async (context) => sumDependencies(context) },
-      { id: 'bottom', dependencies: ['left', 'right'], run: sumDependencies },
-    ]).run();
-
-    const bottomOutcome = summary.outcomes['bottom'];
-    assert.ok(bottomOutcome?.status === 'succeeded');
-    assert.equal(bottomOutcome.output, 23);
-  });
-
-  it('waits for every branch of a fan-out before fanning in', async () => {
-    const branchIds = ['b1', 'b2', 'b3', 'b4'];
-    const branches = branchIds.map(
-      (id, index): TaskDefinition => ({
-        id,
-        dependencies: ['source'],
-        run: () => sleep((4 - index) * 2).then(() => id),
-      }),
-    );
-    let sinkInputs: Record<string, unknown> = {};
-
-    await new TaskScheduler([
-      { id: 'source', run: () => 'source' },
-      ...branches,
-      {
-        id: 'sink',
-        dependencies: branchIds,
-        run: ({ dependencyOutputs }) => {
-          sinkInputs = { ...dependencyOutputs };
-        },
-      },
-    ]).run();
-
-    assert.deepEqual(sinkInputs, { b1: 'b1', b2: 'b2', b3: 'b3', b4: 'b4' });
-  });
-
-  it('treats repeated dependencies as one', async () => {
-    const summary = await new TaskScheduler([
-      { id: 'a', run: async () => 1 },
-      { id: 'b', dependencies: ['a', 'a'], run: sumDependencies },
-    ]).run();
-
-    assert.deepEqual(describeOutcomes(summary), { a: 'succeeded:1', b: 'succeeded:1' });
-    const outcome = summary.outcomes['b'];
-    assert.ok(outcome?.status === 'succeeded');
-    assert.equal(outcome.output, 2);
-  });
-
-  it('cannot be modified by a task', async () => {
-    const summary = await new TaskScheduler([
-      { id: 'a', run: () => 1 },
-      {
-        id: 'b',
-        dependencies: ['a'],
-        run: ({ dependencyOutputs }) => {
-          (dependencyOutputs as Record<string, unknown>)['a'] = 2;
-        },
-      },
-    ]).run();
-
-    const outcome = summary.outcomes['b'];
-    assert.ok(outcome?.status === 'failed');
-    assert.ok(outcome.error instanceof TypeError);
-  });
-});
-
-describe('concurrency', () => {
-  it('starts every ready task at once by default', async () => {
-    const taskIds = ['a', 'b', 'c', 'd', 'e'];
-    const allStarted = createDeferred();
-    let startedCount = 0;
-
-    const summary = await new TaskScheduler(
-      taskIds.map((id) => ({
-        id,
-        run: () => {
-          startedCount += 1;
-
-          if (startedCount === taskIds.length) {
-            allStarted.resolve();
-          }
-
-          return allStarted.promise;
-        },
-      })),
-    ).run();
-
-    assert.equal(summary.success, true);
-  });
-
-  it('reaches but never exceeds the limit', async () => {
-    let activeCount = 0;
-    let peakActiveCount = 0;
-
-    await new TaskScheduler(
-      ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({
-        id,
-        run: async () => {
-          activeCount += 1;
-          peakActiveCount = Math.max(peakActiveCount, activeCount);
-          await sleep(2);
-          activeCount -= 1;
-        },
-      })),
-      { concurrency: 2 },
-    ).run();
-
-    assert.equal(peakActiveCount, 2);
-  });
-
-  it('keeps the slot of a task waiting to retry', async () => {
-    const scheduler = new TaskScheduler(
-      [
+    it('exposes dependency outputs as read-only', async () => {
+      const scheduler = new DagScheduler([
+        { id: 'a', run: () => 1 },
         {
-          id: 'a',
-          retry: { maxRetries: 1, delayMs: 10 },
-          run: async ({ attempt }) => {
-            if (attempt === 1) {
-              throw new Error('first attempt');
-            }
+          id: 'b',
+          dependencies: ['a'],
+          run: ({ dependencyOutputs }) => Object.isFrozen(dependencyOutputs),
+        },
+      ]);
+
+      const { outcomes } = await scheduler.run();
+
+      const outcome = outcomes.get('b');
+      assert.ok(outcome?.status === 'succeeded');
+      assert.equal(outcome.output, true);
+    });
+  });
+
+  describe('dependencies', () => {
+    it('starts a task only after all of its dependencies have succeeded', async () => {
+      const firstDependency = createDeferred();
+      const secondDependency = createDeferred();
+      let started = false;
+      const scheduler = new DagScheduler([
+        { id: 'a', run: () => firstDependency.promise },
+        { id: 'b', run: () => secondDependency.promise },
+        {
+          id: 'c',
+          dependencies: ['a', 'b'],
+          run: () => {
+            started = true;
           },
         },
-        { id: 'b', run: () => undefined },
-      ],
-      { concurrency: 1 },
-    );
-    const events = recordEvents(scheduler);
+      ]);
 
-    await scheduler.run();
+      const running = scheduler.run();
+      firstDependency.resolve();
+      await flushPromises();
+      const startedEarly = started;
+      secondDependency.resolve();
+      await running;
 
-    assert.deepEqual(
-      events.map((event) => `${event.type} ${event.taskId}`),
-      ['start a', 'retry a', 'start a', 'complete a', 'start b', 'complete b'],
-    );
-  });
-
-  it('starts ready tasks in ID order, including newly released ones', async () => {
-    const startedTaskIds: string[] = [];
-    const run = async ({ taskId }: TaskContext): Promise<void> => {
-      startedTaskIds.push(taskId);
-    };
-
-    await new TaskScheduler(
-      [
-        { id: 'd', run },
-        { id: 'c', run },
-        { id: 'b', dependencies: ['a'], run },
-        { id: 'a', run },
-        { id: 'B', run },
-      ],
-      { concurrency: 1 },
-    ).run();
-
-    assert.deepEqual(startedTaskIds, ['B', 'a', 'b', 'c', 'd']);
-  });
-
-  it('runs a long chain of synchronous tasks', async () => {
-    const chainLength = 20_000;
-    const definitions = Array.from(
-      { length: chainLength },
-      (_, index): TaskDefinition => ({
-        id: `task-${index}`,
-        dependencies: index === 0 ? [] : [`task-${index - 1}`],
-        run: () => index,
-      }),
-    );
-
-    const summary = await new TaskScheduler(definitions).run();
-
-    assert.equal(summary.success, true);
-    assert.equal(summary.completionOrder.length, chainLength);
-  });
-});
-
-describe('repeated runs', () => {
-  it('runs independently, even concurrently, without changing frozen definitions', async () => {
-    let invocationCount = 0;
-    const definitions: readonly TaskDefinition[] = Object.freeze([
-      Object.freeze({
-        id: 'b',
-        dependencies: Object.freeze(['a', 'a']),
-        run: ({ dependencyOutputs }: TaskContext) => dependencyOutputs['a'],
-      }),
-      Object.freeze({
-        id: 'a',
-        retry: Object.freeze({ maxRetries: 1 }),
-        run: async ({ attempt }: TaskContext) => {
-          if (attempt === 1) {
-            throw new Error('first attempt');
-          }
-
-          invocationCount += 1;
-          return invocationCount;
-        },
-      }),
-    ]);
-    const scheduler = new TaskScheduler(definitions);
-
-    const concurrentSummaries = await Promise.all([scheduler.run(), scheduler.run()]);
-    const laterSummary = await scheduler.run();
-
-    const outputs = [...concurrentSummaries, laterSummary].map((summary) => {
-      assert.deepEqual(describeOutcomes(summary), { a: 'succeeded:2', b: 'succeeded:1' });
-      const outcome = summary.outcomes['b'];
-      assert.ok(outcome?.status === 'succeeded');
-      return outcome.output;
+      assert.equal(startedEarly, false);
+      assert.equal(started, true);
     });
-    assert.deepEqual(outputs, [1, 2, 3]);
+
+    it('passes only direct outputs along a linear graph', async () => {
+      const received: Record<string, unknown>[] = [];
+      const scheduler = new DagScheduler([
+        { id: 'a', run: () => 1 },
+        { id: 'b', dependencies: ['a'], run: () => 2 },
+        {
+          id: 'c',
+          dependencies: ['b'],
+          run: ({ dependencyOutputs }) => received.push({ ...dependencyOutputs }),
+        },
+      ]);
+
+      await scheduler.run();
+
+      assert.deepEqual(received, [{ b: 2 }]);
+    });
+
+    it('passes only direct outputs through a diamond', async () => {
+      const received: Record<string, unknown>[] = [];
+      const scheduler = new DagScheduler([
+        { id: 'top', run: () => 'top' },
+        { id: 'left', dependencies: ['top'], run: () => 'left' },
+        { id: 'right', dependencies: ['top'], run: () => 'right' },
+        {
+          id: 'bottom',
+          dependencies: ['left', 'right'],
+          run: ({ dependencyOutputs }) => received.push({ ...dependencyOutputs }),
+        },
+      ]);
+
+      await scheduler.run();
+
+      assert.deepEqual(received, [{ left: 'left', right: 'right' }]);
+    });
+
+    it('fans out one output and fans in the results', async () => {
+      const labelSource = ({ dependencyOutputs, taskId }: TaskContext): string =>
+        `${taskId}:${dependencyOutputs['source']}`;
+      const received: Record<string, unknown>[] = [];
+      const scheduler = new DagScheduler([
+        { id: 'source', run: () => 7 },
+        { id: 'unrelated', run: () => 'unrelated' },
+        { id: 'worker1', dependencies: ['source'], run: labelSource },
+        { id: 'worker2', dependencies: ['source'], run: labelSource },
+        { id: 'worker3', dependencies: ['source'], run: labelSource },
+        {
+          id: 'sink',
+          dependencies: ['worker1', 'worker2', 'worker3'],
+          run: ({ dependencyOutputs }) => received.push({ ...dependencyOutputs }),
+        },
+      ]);
+
+      await scheduler.run();
+
+      assert.deepEqual(received, [
+        { worker1: 'worker1:7', worker2: 'worker2:7', worker3: 'worker3:7' },
+      ]);
+    });
+
+    it('treats repeated dependency IDs as one dependency', async () => {
+      const received: Record<string, unknown>[] = [];
+      const scheduler = new DagScheduler([
+        { id: 'a', run: () => 1 },
+        {
+          id: 'b',
+          dependencies: ['a', 'a', 'a'],
+          run: ({ dependencyOutputs }) => received.push({ ...dependencyOutputs }),
+        },
+      ]);
+
+      const { success } = await scheduler.run();
+
+      assert.equal(success, true);
+      assert.deepEqual(received, [{ a: 1 }]);
+    });
+
+    it('supports "__proto__" as a dependency ID', async () => {
+      const received: [string, unknown][] = [];
+      const scheduler = new DagScheduler([
+        { id: '__proto__', run: () => 1 },
+        {
+          id: 'b',
+          dependencies: ['__proto__'],
+          run: ({ dependencyOutputs }) => received.push(...Object.entries(dependencyOutputs)),
+        },
+      ]);
+
+      await scheduler.run();
+
+      assert.deepEqual(received, [['__proto__', 1]]);
+    });
   });
 
-  it('ignores changes made to the definitions after construction', async () => {
-    const dependencies: string[] = [];
-    const scheduler = new TaskScheduler([{ id: 'a', dependencies, run: () => 1 }]);
+  it('runs a 20,000-task chain', async () => {
+    const chain = createChain(20_000);
 
-    dependencies.push('missing');
-    const summary = await scheduler.run();
+    const { success, completionOrder } = await new DagScheduler(chain).run();
 
-    assert.equal(summary.success, true);
+    assert.equal(success, true);
+    assert.deepEqual(completionOrder, chain.map(({ id }) => id));
   });
 });

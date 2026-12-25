@@ -1,137 +1,138 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { router } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { LoadingIndicator } from '@/components/ui/loading-indicator';
 import { StatusMessage } from '@/components/ui/status-message';
-import { SearchFilterChips } from '@/features/search-results/search-filter-chips';
-import { SearchInputBar } from '@/features/search-results/search-input-bar';
-import { SearchResultsList } from '@/features/search-results/search-results-list';
+import { SearchFilterChips } from '@/features/search-results/components/search-filter-chips';
+import { SearchInputBar } from '@/features/search-results/components/search-input-bar';
+import { SearchResultRow } from '@/features/search-results/components/search-result-row';
+import { SearchResultsHeader } from '@/features/search-results/components/search-results-header';
 import { useDebouncedText } from '@/hooks/use-debounced-text';
-import { fetchDiscover, searchCatalog } from '@/lib/api/client';
+import { useTabBarInset } from '@/hooks/use-tab-bar-inset';
+import { searchCatalog } from '@/lib/api/client';
 import { queryKeys } from '@/lib/api/query-keys';
-import { colors } from '@/theme';
+import { colors, spacing } from '@/theme';
 import type { SearchFilterKey, SearchResponse } from '@/types/music';
 
-const SEARCH_DEBOUNCE_MS = 200;
+const TYPING_PAUSE_MS = 200;
+
+function hasMatches(search: SearchResponse): boolean {
+  return Boolean(
+    search.topArtist || search.upcomingEvent || search.featuring || search.results.length > 0,
+  );
+}
 
 export interface SearchResultsScreenProps {
   initialQuery: string;
 }
 
-function hasMatches(search: SearchResponse): boolean {
-  return (
-    search.topArtist !== null ||
-    search.upcomingEvent !== null ||
-    search.featuring !== null ||
-    search.results.length > 0
-  );
-}
-
-export function SearchResultsScreen({
-  initialQuery,
-}: SearchResultsScreenProps) {
+export function SearchResultsScreen({ initialQuery }: SearchResultsScreenProps) {
+  const tabBarInset = useTabBarInset();
   const [searchText, setSearchText] = useState(initialQuery);
   const [activeFilter, setActiveFilter] = useState<SearchFilterKey>('all');
 
+  // Clearing applies at once; typing waits for a pause.
   const typedQuery = searchText.trim();
-  const debouncedQuery = useDebouncedText(typedQuery, SEARCH_DEBOUNCE_MS);
-  // Clearing the field takes effect at once instead of after the debounce.
-  const submittedQuery = typedQuery === '' ? '' : debouncedQuery;
+  const debouncedQuery = useDebouncedText(typedQuery, TYPING_PAUSE_MS);
+  const query = typedQuery === '' ? '' : debouncedQuery;
 
-  const { data: discover } = useQuery({
-    queryKey: queryKeys.discover,
-    queryFn: fetchDiscover,
-  });
-
-  // An empty query still loads, because the filter chips come from the API.
   const {
     data: search,
-    isError,
+    error,
     isPlaceholderData,
     refetch,
   } = useQuery({
-    queryKey: queryKeys.search(submittedQuery, activeFilter),
-    queryFn: () => searchCatalog(submittedQuery, activeFilter),
+    queryKey: queryKeys.search(query, activeFilter),
+    queryFn: () => searchCatalog(query, activeFilter),
     placeholderData: keepPreviousData,
   });
 
-  const isWaitingForMatches =
-    isPlaceholderData || typedQuery !== submittedQuery;
-
-  function toggleFilter(filter: SearchFilterKey) {
-    setActiveFilter(filter === activeFilter ? 'all' : filter);
-  }
-
-  function renderSearchBody() {
-    if (typedQuery === '') {
+  function renderResults() {
+    if (error) {
       return (
         <StatusMessage
-          title="Find what you love"
-          description="Search for artists, songs, albums and playlists."
-        />
-      );
-    }
-
-    if (search && hasMatches(search)) {
-      return <SearchResultsList search={search} />;
-    }
-
-    if (isError && !isWaitingForMatches) {
-      return (
-        <StatusMessage
-          title="Couldn’t load results"
+          title="Couldn't load results"
           description="Check your connection and try again."
           onRetry={() => void refetch()}
         />
       );
     }
 
-    if (!search || isWaitingForMatches) {
-      return <LoadingIndicator />;
+    if (typedQuery === '') {
+      return (
+        <StatusMessage
+          title="Play what you love"
+          description="Search for artists, songs, playlists and more."
+        />
+      );
+    }
+
+    // An empty previous answer says nothing about the query still loading.
+    const isAwaitingAnswer = isPlaceholderData || query !== typedQuery;
+    if (!search || (isAwaitingAnswer && !hasMatches(search))) {
+      return <ActivityIndicator accessibilityLabel="Loading results" style={styles.spinner} />;
+    }
+
+    if (!hasMatches(search)) {
+      return (
+        <StatusMessage
+          title={`No results found for "${search.query}"`}
+          description="Check the spelling, or try another search or filter."
+        />
+      );
     }
 
     return (
-      <StatusMessage
-        title={`No results found for “${search.query}”`}
-        description="Check the spelling, or try another search or filter."
+      <FlatList
+        data={search.results}
+        keyExtractor={(result) => result.id}
+        renderItem={({ item: result }) => <SearchResultRow result={result} />}
+        ListHeaderComponent={<SearchResultsHeader search={search} />}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        indicatorStyle="white"
+        contentContainerStyle={{
+          paddingTop: spacing.sm,
+          paddingBottom: tabBarInset + spacing.lg,
+        }}
+        scrollIndicatorInsets={{ bottom: tabBarInset }}
       />
     );
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.header}>
+    <View style={styles.screen}>
+      <View style={styles.searchControls}>
         <SearchInputBar
           searchText={searchText}
-          placeholder={discover?.searchPlaceholder}
-          shouldAutoFocus={initialQuery === ''}
+          autoFocus={initialQuery === ''}
           onChangeSearchText={setSearchText}
-          onCancel={() => router.dismissTo('/search')}
         />
         <SearchFilterChips
           filters={search?.filters ?? []}
           activeFilter={activeFilter}
-          onPressFilter={toggleFilter}
+          onChangeFilter={setActiveFilter}
         />
       </View>
 
-      <View style={styles.body}>{renderSearchBody()}</View>
-    </SafeAreaView>
+      <View style={styles.results}>{renderResults()}</View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.surface,
-  },
-  header: {
-    backgroundColor: colors.surface,
-  },
-  body: {
+  screen: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  searchControls: {
+    backgroundColor: colors.header,
+    gap: spacing.lg,
+    paddingBottom: spacing.sm,
+  },
+  results: {
+    flex: 1,
+  },
+  spinner: {
+    marginTop: 96,
   },
 });

@@ -1,39 +1,36 @@
-"""Public entry points for compiling and evaluating filter expressions."""
+"""Reusable filters compiled from expressions."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, TypeVar
+from typing import TypeVar
 
-from .parser import parse_expression
-from .predicates import Predicate
+from .parser import parse_filter
+from .program import Program, run_program
 
-RecordT = TypeVar("RecordT", bound=Mapping[str, Any])
+RecordT = TypeVar("RecordT", bound=Mapping[str, object])
 
 
 @dataclass(frozen=True, slots=True)
 class CompiledFilter:
-    """An immutable filter, parsed once from `expression` and reusable."""
+    """An immutable filter; create one with `compile_filter`."""
 
     expression: str
-    _predicate: Predicate = field(init=False, repr=False, compare=False)
+    _program: Program = field(repr=False, compare=False)
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "_predicate", parse_expression(self.expression))
+    def matches(self, record: Mapping[str, object]) -> bool:
+        """Raise `FilterEvaluationError` if a field has an unsupported type."""
+        return run_program(self._program, record)
 
-    def matches(self, record: Mapping[str, Any]) -> bool:
-        """Return whether the record satisfies the expression."""
-        return self._predicate.matches(record)
-
-    def filter(self, records: Iterable[RecordT]) -> list[RecordT]:
+    def filter_records(self, records: Iterable[RecordT]) -> list[RecordT]:
         """Return the matching records in their original order."""
         return [record for record in records if self.matches(record)]
 
 
 def compile_filter(expression: str) -> CompiledFilter:
-    """Compile an expression, raising FilterSyntaxError when it is invalid."""
-    return CompiledFilter(expression)
+    """Raise `FilterSyntaxError` if the expression is not valid."""
+    return CompiledFilter(expression, parse_filter(expression))
 
 
-def evaluate(expression: str, record: Mapping[str, Any]) -> bool:
-    """Compile an expression and test it against one record."""
+def evaluate_filter(expression: str, record: Mapping[str, object]) -> bool:
+    """Compile the expression and test one record against it."""
     return compile_filter(expression).matches(record)

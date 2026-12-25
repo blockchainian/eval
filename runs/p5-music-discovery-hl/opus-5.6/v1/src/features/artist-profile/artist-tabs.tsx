@@ -1,67 +1,66 @@
-import { ScrollView, StyleSheet, Text } from 'react-native';
-import { FeedbackPressable } from '@/components/ui/feedback-pressable';
+import { StyleSheet, Text, View } from 'react-native';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
 import { colors, spacing, typography } from '@/theme';
 
 export interface ArtistTabsProps {
-  tabs: string[];
-  activeTab: string | undefined;
-  onSelectTab: (tab: string) => void;
+  tabLabels: string[];
+  activeTab: string;
+  onSelectTab: (tabLabel: string) => void;
 }
 
-export function ArtistTabs({ tabs, activeTab, onSelectTab }: ArtistTabsProps) {
+export function ArtistTabs({ tabLabels, activeTab, onSelectTab }: ArtistTabsProps) {
   return (
-    <ScrollView
-      horizontal
-      accessibilityRole="tablist"
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.tabs}
-    >
-      {tabs.map((tab) => {
-        const isActive = tab === activeTab;
+    <View accessibilityRole="tablist" style={styles.tabList}>
+      {tabLabels.map((tabLabel) => {
+        const isActive = tabLabel === activeTab;
 
         return (
-          <FeedbackPressable
-            key={tab}
-            testID={`artist-tab-${tab.toLowerCase()}`}
+          <HapticPressable
+            key={tabLabel}
+            testID={`artist-tab-${tabLabel}`}
             accessibilityRole="tab"
-            accessibilityLabel={tab}
+            accessibilityLabel={tabLabel}
             accessibilityState={{ selected: isActive }}
-            hitSlop={{ left: 12, right: 12 }}
-            onPress={() => onSelectTab(tab)}
-            style={[styles.tab, isActive && styles.activeTab]}
+            hitSlop={{ bottom: 8, left: 12, right: 12 }}
+            onPress={() => onSelectTab(tabLabel)}
+            style={styles.tab}
           >
-            <Text style={[styles.label, isActive && styles.activeLabel]}>
-              {tab}
-            </Text>
-          </FeedbackPressable>
+            <Text style={[styles.label, isActive && styles.activeLabel]}>{tabLabel}</Text>
+            {isActive ? <View style={styles.underline} /> : null}
+          </HapticPressable>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  tabs: {
-    gap: spacing.xxl,
+  tabList: {
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: spacing.xxl,
   },
   tab: {
     minHeight: 40,
-    paddingTop: spacing.xs,
-    justifyContent: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  activeTab: {
-    borderBottomColor: colors.accent,
+    paddingTop: 11,
+    paddingRight: 1,
+    paddingBottom: 9,
   },
   label: {
-    ...typography.body,
+    ...typography.rowTitle,
     color: colors.textSecondary,
   },
   activeLabel: {
-    ...typography.bodyStrong,
+    fontWeight: '700',
     color: colors.textPrimary,
+  },
+  underline: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    left: 0,
+    height: 2,
+    backgroundColor: colors.accent,
   },
 });

@@ -1,17 +1,21 @@
+export type FailureMode = 'fail-fast' | 'continue-on-error';
+
+export type TaskStatus = 'succeeded' | 'failed' | 'skipped' | 'cancelled';
+
 export interface RetryPolicy {
-  /** Retries allowed after the initial attempt. */
+  /** Retries allowed after the initial attempt; a finite integer >= 0. */
   readonly maxRetries: number;
-  /** Wait before each retry. Defaults to 0. */
+  /** Wait before each retry in milliseconds; a finite number >= 0. Defaults to 0. */
   readonly delayMs?: number;
 }
 
 export interface TaskContext {
   readonly taskId: string;
-  /** Starts at 1. */
+  /** 1-based attempt number. */
   readonly attempt: number;
   /** Aborted when the run is cancelled. */
   readonly signal: AbortSignal;
-  /** Outputs of the direct dependencies, keyed by task ID. Frozen. */
+  /** Frozen, prototype-less record of direct dependency outputs, keyed by task ID. */
   readonly dependencyOutputs: Readonly<Record<string, unknown>>;
 }
 
@@ -19,16 +23,14 @@ export interface TaskDefinition {
   readonly id: string;
   readonly dependencies?: readonly string[];
   readonly retry?: RetryPolicy;
-  /** Does the work, returning the output or a promise of it. */
-  readonly run: (context: TaskContext) => unknown;
+  /** Performs the task, returning its output directly or through a promise. */
+  run(context: TaskContext): unknown;
 }
 
-export type FailureMode = 'fail-fast' | 'continue-on-error';
-
 export interface SchedulerOptions {
-  /** Maximum number of active tasks. Defaults to Infinity. */
+  /** Maximum number of active tasks: `Infinity` (default) or an integer >= 1. */
   readonly concurrency?: number;
-  /** Defaults to 'fail-fast'. */
+  /** Defaults to `fail-fast`. */
   readonly failureMode?: FailureMode;
   /** Cancels every run of the scheduler. */
   readonly signal?: AbortSignal;
@@ -39,11 +41,8 @@ export interface RunOptions {
   readonly signal?: AbortSignal;
 }
 
-export type TaskStatus = 'succeeded' | 'failed' | 'skipped' | 'cancelled';
-
 interface TaskOutcomeBase {
   readonly taskId: string;
-  readonly status: TaskStatus;
   /** Number of times the task function was invoked. */
   readonly attempts: number;
 }
@@ -64,31 +63,29 @@ export interface UnfinishedTaskOutcome extends TaskOutcomeBase {
 
 export type TaskOutcome = SucceededTaskOutcome | FailedTaskOutcome | UnfinishedTaskOutcome;
 
-export interface ExecutionSummary {
+export interface RunSummary {
   /** True if and only if every task succeeded. */
   readonly success: boolean;
-  /** Final outcomes keyed by task ID. */
-  readonly outcomes: Readonly<Record<string, TaskOutcome>>;
-  /** Task IDs in the order they succeeded or failed. */
+  /** Outcome of every task by ID, iterated in topological order. */
+  readonly outcomes: ReadonlyMap<string, TaskOutcome>;
+  /** IDs of succeeded and failed tasks in the order they settled. */
   readonly completionOrder: readonly string[];
 }
 
-/** Emitted before each invocation. */
 export interface TaskStartEvent {
   readonly type: 'start';
   readonly taskId: string;
   readonly attempt: number;
 }
 
-/** Emitted after a failed attempt that will be retried. */
 export interface TaskRetryEvent {
   readonly type: 'retry';
   readonly taskId: string;
-  readonly failedAttempt: number;
+  /** The attempt that failed. */
+  readonly attempt: number;
   readonly error: unknown;
 }
 
-/** Emitted exactly once per task, when it reaches its terminal status. */
 export interface TaskCompleteEvent {
   readonly type: 'complete';
   readonly taskId: string;

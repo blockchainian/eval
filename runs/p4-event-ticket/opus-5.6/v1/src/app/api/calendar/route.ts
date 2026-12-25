@@ -1,21 +1,19 @@
+import { DEFAULT_EVENT_SLUG } from '@/config/env';
 import { fetchEventCalendar } from '@/lib/api/client';
 
-export const dynamic = 'force-dynamic';
-
-export async function GET(): Promise<Response> {
+export async function GET() {
   try {
-    const { icsContent, contentDisposition } = await fetchEventCalendar();
+    const calendar = await fetchEventCalendar();
 
-    return new Response(icsContent, {
+    return new Response(calendar, {
       headers: {
         'Content-Type': 'text/calendar; charset=utf-8',
-        'Content-Disposition': contentDisposition,
+        'Content-Disposition': `attachment; filename="${DEFAULT_EVENT_SLUG}.ics"`,
         'Cache-Control': 'no-store',
       },
     });
-  } catch (error) {
-    console.error(error);
-    return new Response('The calendar file is unavailable. Please try again.', {
+  } catch {
+    return new Response('The calendar file is unavailable. Please try again later.', {
       status: 502,
     });
   }

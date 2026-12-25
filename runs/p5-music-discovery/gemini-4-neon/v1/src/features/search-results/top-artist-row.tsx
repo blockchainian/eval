@@ -3,7 +3,6 @@ import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { FollowPillButton } from '@/components/ui/follow-pill-button';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { triggerSelectionHaptic } from '@/lib/haptics';
 import { colors, spacing, typography } from '@/theme';
 import type { TopArtistSummary } from '@/types/music';
 
@@ -21,36 +20,38 @@ export function TopArtistRow({
   isFollowPending = false,
 }: TopArtistRowProps) {
   return (
-    <View style={styles.row}>
+    <View style={styles.container}>
       <Pressable
-        testID={`top-artist-row-${artist.slug}`}
+        testID="top-artist-row"
         accessibilityRole="button"
         accessibilityLabel={`${artist.name}, ${artist.subtitle}`}
-        onPress={() => {
-          triggerSelectionHaptic();
-          onPressArtist(artist.slug);
-        }}
-        style={({ pressed }) => [styles.mainArea, pressed && styles.pressed]}
+        onPress={() => onPressArtist(artist.slug)}
+        style={({ pressed }) => [styles.artistButton, pressed && styles.pressed]}
       >
-        <Image
-          source={IMAGE_ASSETS[artist.imageKey]}
-          style={styles.avatar}
-          contentFit="cover"
-          transition={120}
-        />
-        <View style={styles.textColumn}>
+        <View style={styles.avatarFrame}>
+          <Image
+            source={IMAGE_ASSETS[artist.imageKey]}
+            style={styles.avatarImage}
+            contentFit="cover"
+            accessible={false}
+          />
+        </View>
+
+        <View style={styles.metaColumn}>
           <View style={styles.nameRow}>
-            <Text style={styles.name} numberOfLines={1}>
+            <Text style={styles.artistName} numberOfLines={1}>
               {artist.name}
             </Text>
+
             {artist.verified ? (
               <SymbolView
                 name="checkmark.seal.fill"
-                tintColor={colors.verifiedBlue}
                 size={15}
+                tintColor={colors.verifiedBlue}
               />
             ) : null}
           </View>
+
           <Text style={styles.subtitle} numberOfLines={1}>
             {artist.subtitle}
           </Text>
@@ -58,9 +59,10 @@ export function TopArtistRow({
       </Pressable>
 
       <FollowPillButton
-        testID={`top-artist-follow-${artist.slug}`}
+        testID="top-artist-follow-button"
         isFollowing={artist.isFollowing}
         artistName={artist.name}
+        compact
         disabled={isFollowPending}
         onPress={() => onToggleFollow(artist.slug)}
       />
@@ -69,38 +71,44 @@ export function TopArtistRow({
 }
 
 const styles = StyleSheet.create({
-  row: {
+  container: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    minHeight: 68,
     paddingHorizontal: spacing.lg,
-    minHeight: 64,
-    paddingVertical: 8,
+    paddingVertical: spacing.sm,
     gap: spacing.md,
   },
-  mainArea: {
+  artistButton: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
   },
-  avatar: {
+  avatarFrame: {
     width: 48,
     height: 48,
     borderRadius: 24,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
     backgroundColor: colors.surface,
   },
-  textColumn: {
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  metaColumn: {
     flex: 1,
     gap: 2,
   },
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
   },
-  name: {
+  artistName: {
     ...typography.rowTitle,
+    fontWeight: '700',
     color: colors.textPrimary,
     flexShrink: 1,
   },

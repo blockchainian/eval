@@ -1,7 +1,9 @@
-use crate::{Clock, Error, SystemClock};
-use std::collections::BTreeMap;
+use crate::write::check_version;
+use crate::{Clock, Error, Metadata, SystemClock, WriteOptions};
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::{Included, Unbounded};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub key: String,
     pub value: Vec<u8>,
@@ -10,44 +12,19 @@ pub struct Entry {
 }
 
 impl Entry {
-    fn is_live(&self, now: u64) -> bool {
-        self.expires_at_ms.is_none_or(|deadline| now < deadline)
+    fn expired(&self, now: u64) -> bool {
+        self.expires_at_ms.is_some_and(|deadline| deadline <= now)
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Metadata {
-    pub version: u64,
-    pub expires_at_ms: Option<u64>,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub struct WriteOptions {
-    pub ttl_ms: Option<u64>,
-    pub only_if_absent: bool,
-    pub only_if_present: bool,
-    pub expected_version: Option<u64>,
-}
-
-fn check_version(key: &str, expected: u64, actual: Option<u64>) -> Result<(), Error> {
-    if actual != Some(expected) {
-        return Err(Error::VersionMismatch {
-            key: key.into(),
-            expected,
-            actual,
-        });
-    }
-
-    Ok(())
-}
-
-// Each scope saves the original value once, including absence and expired values.
+// Each scope owns the original state of every key it has changed.
 type UndoLog = BTreeMap<String, Option<Entry>>;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Store<C = SystemClock> {
     clock: C,
     entries: BTreeMap<String, Entry>,
+    expirations: BTreeMap<u64, BTreeSet<String>>,
     transactions: Vec<UndoLog>,
 }
 
@@ -57,11 +34,19 @@ impl Store<SystemClock> {
     }
 }
 
+fn validate_key(key: &str) -> Result<(), Error> {
+    if key.is_empty() {
+        return Err(Error::EmptyKey);
+    }
+    Ok(())
+}
+
 impl<C: Clock> Store<C> {
     pub fn with_clock(clock: C) -> Self {
         Self {
             clock,
             entries: BTreeMap::new(),
+            expirations: BTreeMap::new(),
             transactions: Vec::new(),
         }
     }
@@ -70,170 +55,161 @@ impl<C: Clock> Store<C> {
         &self.clock
     }
 
-    pub fn get(&self, key: &str) -> Result<Option<&Entry>, Error> {
-        self.get_at(key, self.clock.now_ms())
+    fn live_entry(&self, key: &str, now: u64) -> Option<&Entry> {
+        self.entries.get(key).filter(|entry| !entry.expired(now))
     }
 
-    fn get_at(&self, key: &str, now: u64) -> Result<Option<&Entry>, Error> {
-        if key.is_empty() {
-            return Err(Error::EmptyKey);
-        }
-
-        Ok(self.entries.get(key).filter(|entry| entry.is_live(now)))
-    }
-
-    pub fn put(&mut self, key: &str, value: impl Into<Vec<u8>>) -> Result<Metadata, Error> {
-        self.put_with_options(key, value, WriteOptions::default())
-    }
-
-    pub fn put_with_options(
-        &mut self,
-        key: &str,
-        value: impl Into<Vec<u8>>,
-        options: WriteOptions,
-    ) -> Result<Metadata, Error> {
-        let now = self.clock.now_ms();
-        let actual = self.get_at(key, now)?.map(|entry| entry.version);
-
-        if options.only_if_absent && actual.is_some() {
-            return Err(Error::KeyAlreadyExists { key: key.into() });
-        }
-        if options.only_if_present && actual.is_none() {
-            return Err(Error::KeyNotFound { key: key.into() });
-        }
-        if let Some(expected) = options.expected_version {
-            check_version(key, expected, actual)?;
-        }
-
-        let version = actual.unwrap_or(0) + 1;
-        let expires_at_ms = options.ttl_ms.map(|ttl| now.saturating_add(ttl));
-        let entry = Entry {
-            key: key.into(),
-            value: value.into(),
-            version,
-            expires_at_ms,
-        };
-        let previous = self.entries.insert(key.into(), entry);
-        self.record_change(key, previous);
-
-        Ok(Metadata {
-            version,
-            expires_at_ms,
-        })
-    }
-
-    pub fn delete(&mut self, key: &str) -> Result<bool, Error> {
-        self.delete_checked(key, None)
-    }
-
-    pub fn delete_if_version(&mut self, key: &str, expected: u64) -> Result<bool, Error> {
-        self.delete_checked(key, Some(expected))
-    }
-
-    fn delete_checked(&mut self, key: &str, expected: Option<u64>) -> Result<bool, Error> {
-        let actual = self.get(key)?.map(|entry| entry.version);
-        if let Some(version) = expected {
-            check_version(key, version, actual)?;
-        }
-        if actual.is_none() {
-            return Ok(false);
-        }
-
-        let previous = self.entries.remove(key);
-        self.record_change(key, previous);
-        Ok(true)
-    }
-
-    fn record_change(&mut self, key: &str, previous: Option<Entry>) {
-        if let Some(log) = self.transactions.last_mut() {
-            log.entry(key.into()).or_insert(previous);
-        }
+    pub fn get(&self, key: &str) -> Result<Option<Entry>, Error> {
+        validate_key(key)?;
+        Ok(self.live_entry(key, self.clock.now_ms()).cloned())
     }
 
     pub fn scan_prefix(&self, prefix: &str, limit: Option<usize>) -> Vec<Entry> {
         let now = self.clock.now_ms();
         self.entries
-            .range::<str, _>((
-                std::ops::Bound::Included(prefix),
-                std::ops::Bound::Unbounded,
-            ))
+            .range::<str, _>((Included(prefix), Unbounded))
             .take_while(|(key, _)| key.starts_with(prefix))
-            .map(|(_, entry)| entry)
-            .filter(|entry| entry.is_live(now))
+            .filter(|(_, entry)| !entry.expired(now))
             .take(limit.unwrap_or(usize::MAX))
-            .cloned()
+            .map(|(_, entry)| entry.clone())
             .collect()
     }
 
-    fn live_entries(&self) -> impl Iterator<Item = &Entry> {
-        let now = self.clock.now_ms();
-        self.entries
-            .values()
-            .filter(move |entry| entry.is_live(now))
-    }
-
     pub fn len(&self) -> usize {
-        self.live_entries().count()
+        let now = self.clock.now_ms();
+        let expired: usize = self
+            .expirations
+            .range(..=now)
+            .map(|(_, keys)| keys.len())
+            .sum();
+        self.entries.len() - expired
     }
 
     pub fn is_empty(&self) -> bool {
-        self.live_entries().next().is_none()
+        self.len() == 0
     }
 
-    /// Remove expired values written in this scope, preserving rollback history.
-    pub fn cleanup_expired(&mut self) -> usize {
+    pub fn put(
+        &mut self,
+        key: &str,
+        value: impl Into<Vec<u8>>,
+        options: WriteOptions,
+    ) -> Result<Metadata, Error> {
+        validate_key(key)?;
         let now = self.clock.now_ms();
-        let before = self.entries.len();
+        let current = self.live_entry(key, now).map(|entry| entry.version);
+        let metadata = options.prepare(key, current, now)?;
 
-        if let Some(log) = self.transactions.last() {
-            for key in log.keys() {
-                if self
-                    .entries
-                    .get(key)
-                    .is_some_and(|entry| !entry.is_live(now))
-                {
-                    self.entries.remove(key);
-                }
+        let entry = Entry {
+            key: key.to_owned(),
+            value: value.into(),
+            version: metadata.version,
+            expires_at_ms: metadata.expires_at_ms,
+        };
+        self.change(key, Some(entry));
+        Ok(metadata)
+    }
+
+    pub fn delete(&mut self, key: &str) -> Result<bool, Error> {
+        validate_key(key)?;
+        if self.live_entry(key, self.clock.now_ms()).is_none() {
+            return Ok(false);
+        }
+        self.change(key, None);
+        Ok(true)
+    }
+
+    pub fn delete_if_version(&mut self, key: &str, expected: u64) -> Result<bool, Error> {
+        validate_key(key)?;
+        let current = self
+            .live_entry(key, self.clock.now_ms())
+            .map(|entry| entry.version);
+        check_version(key, expected, current)?;
+        self.change(key, None);
+        Ok(true)
+    }
+
+    fn change(&mut self, key: &str, replacement: Option<Entry>) {
+        let previous = self.replace(key, replacement);
+        if let Some(scope) = self.transactions.last_mut() {
+            scope.entry(key.to_owned()).or_insert(previous);
+        }
+    }
+
+    // Rollback also updates the deadline index, but must not log another change.
+    fn replace(&mut self, key: &str, replacement: Option<Entry>) -> Option<Entry> {
+        let previous = self.entries.remove(key);
+        if let Some(deadline) = previous.as_ref().and_then(|entry| entry.expires_at_ms) {
+            let keys = self
+                .expirations
+                .get_mut(&deadline)
+                .expect("missing deadline");
+            keys.remove(key);
+            if keys.is_empty() {
+                self.expirations.remove(&deadline);
             }
-        } else {
-            self.entries.retain(|_, entry| entry.is_live(now));
         }
 
-        before - self.entries.len()
+        if let Some(entry) = replacement {
+            if let Some(deadline) = entry.expires_at_ms {
+                self.expirations
+                    .entry(deadline)
+                    .or_default()
+                    .insert(key.to_owned());
+            }
+            self.entries.insert(key.to_owned(), entry);
+        }
+        previous
+    }
+
+    /// Purge only entries written in the current scope, leaving rollback intact.
+    pub fn purge_expired(&mut self) -> usize {
+        let now = self.clock.now_ms();
+        let expired: Vec<String> = match self.transactions.last() {
+            Some(scope) => scope
+                .keys()
+                .filter(|key| {
+                    self.entries
+                        .get(*key)
+                        .is_some_and(|entry| entry.expired(now))
+                })
+                .cloned()
+                .collect(),
+            None => self
+                .expirations
+                .range(..=now)
+                .flat_map(|(_, keys)| keys.iter().cloned())
+                .collect(),
+        };
+        for key in &expired {
+            self.replace(key, None);
+        }
+        expired.len()
+    }
+
+    pub fn depth(&self) -> usize {
+        self.transactions.len()
     }
 
     pub fn begin(&mut self) {
         self.transactions.push(UndoLog::new());
     }
 
-    pub fn transaction_depth(&self) -> usize {
-        self.transactions.len()
-    }
-
     pub fn commit(&mut self) -> Result<(), Error> {
-        let log = self.transactions.pop().ok_or(Error::NoActiveTransaction)?;
+        let changes = self.transactions.pop().ok_or(Error::NoActiveTransaction)?;
         if let Some(parent) = self.transactions.last_mut() {
-            for (key, original) in log {
+            for (key, original) in changes {
                 parent.entry(key).or_insert(original);
             }
         }
-
         Ok(())
     }
 
     pub fn rollback(&mut self) -> Result<(), Error> {
-        let log = self.transactions.pop().ok_or(Error::NoActiveTransaction)?;
-        for (key, original) in log {
-            match original {
-                Some(entry) => {
-                    self.entries.insert(key, entry);
-                }
-                None => {
-                    self.entries.remove(&key);
-                }
-            }
+        let changes = self.transactions.pop().ok_or(Error::NoActiveTransaction)?;
+        for (key, original) in changes {
+            self.replace(&key, original);
         }
-
         Ok(())
     }
 }

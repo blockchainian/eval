@@ -8,7 +8,7 @@ interface Subscription {
 export class LifecycleNotifier {
   readonly #subscriptions = new Set<Subscription>();
 
-  /** Returns a function that removes this subscription; calling it again does nothing. */
+  /** Returns an idempotent function that removes only this subscription. */
   subscribe(listener: LifecycleListener): () => void {
     const subscription: Subscription = { listener };
     this.#subscriptions.add(subscription);
@@ -19,16 +19,15 @@ export class LifecycleNotifier {
   }
 
   notify(event: LifecycleEvent): void {
-    // The copy keeps listeners subscribed during delivery from receiving this event.
+    // Iterate over a copy so that listeners added by a listener wait for the next event.
     for (const subscription of [...this.#subscriptions]) {
       if (!this.#subscriptions.has(subscription)) {
         continue;
       }
-
       try {
         subscription.listener(event);
       } catch {
-        // An observer's failure must not change the outcome of the run.
+        // Listeners only observe: a failing one must not affect the run or other listeners.
       }
     }
   }

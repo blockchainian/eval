@@ -1,21 +1,48 @@
-The recorded typecheck, lint, and build gates passed, and the protected fixture and assets are unchanged. However, the implementation has responsive, accessibility, and mutation-feedback defects. The screenshots directory was empty, so visual findings are based on static inspection and font measurements rather than rendered screenshots.
+## Verification
 
-Full review comments:
+- `npm run typecheck` — PASS，退出码 0。
+- `npm run lint` — PASS，退出码 0，无警告。
+- `npm run build` — PASS，退出码 0，成功生成 `/` 和 `/api/calendar`。
+- `_review_artifacts/runtime.json` — `/` 渲染成功，票券弹窗正常打开，控制台错误、页面异常、请求失败和 hydration 错误均为 0。1512×945、768×1024、390×844 均无横向溢出。隐藏测试 5/5 通过。
+- 预录证据未覆盖指定的 1440×900、834×1194，也未提供 CLS 实测值。按要求未运行 `npm test`。
+- `manifest.json` 确认只读 fixture、原始图片和依赖清单均未修改。
 
-- [P2] Collapse navigation before the header overflows on narrow tablets — /tmp/review-v1/ws/p4-event-ticket/gpt-6.2-sol/src/features/event/header.module.css:172-182
-  At 768px, the desktop navigation, clock, Create Event button, icons, avatar, gaps, and padding require approximately 811px using the supplied Inter font and fixture text. The non-shrinking controls and nowrap labels therefore extend beyond the viewport. The 834px verification viewport does not expose this problem. Collapse secondary navigation earlier or reduce the header's minimum content width across the full tablet range required by `SPEC.md:15`.
+## Findings
 
-- [P2] Increase contrast of dialog input boundaries — /tmp/review-v1/ws/p4-event-ticket/gpt-6.2-sol/src/features/event/registration.module.css:222-226
-  The invitation input uses `#b5b7bb` against white, giving approximately 2.01:1 contrast. The contact and report textareas similarly use `border-neutral-400` on white (`community-message-dialog.tsx:89`), approximately 2.6:1. These borders are the only visible boundaries of the empty fields and fall below the explicit 3:1 interactive-control requirement in `SPEC.md:11`. Use a darker border for these controls.
+### High
 
-- [P2] Handle rejected Server Action requests in registration flows — /tmp/review-v1/ws/p4-event-ticket/gpt-6.2-sol/src/features/event/registration-actions.tsx:22-28
-  If the browser loses connectivity while submitting an invitation, the Server Action request rejects before `mutateEvent` can return its structured error. The async transition then propagates the exception to React's error boundary instead of displaying the form's retryable error. Cancellation and restoration have the same omission at `registration-actions.tsx:75,114`, as does reminder saving at `reminder-settings.tsx:39`. Catch transport failures consistently with the subscription and community-message flows.
+None.
 
-- [P2] Disable Keep Registration while cancellation is pending — /tmp/review-v1/ws/p4-event-ticket/gpt-6.2-sol/src/features/event/registration-actions.tsx:95-99
-  After the user confirms cancellation, only the destructive button is disabled. On a slow request, the user can still select Keep Registration, which dismisses the dialog without stopping the cancellation; the subsequent revalidation changes the registration to canceled despite that choice. Disable the Keep Registration action while the cancellation is in flight so it cannot promise an outcome it no longer controls.
+### Medium
 
-- [P3] Guarantee a 44px mobile target for About Event links — /tmp/review-v1/ws/p4-event-ticket/gpt-6.2-sol/src/features/event/event-details.module.css:160-162
-  The About Event anchor remains a non-replaced inline element. With the supplied 15px Inter font, its approximately 18px content box plus 24px vertical padding produces a roughly 42px target, not the 44px minimum required by `SPEC.md:17`. The paragraph's larger line-height does not enlarge the inline anchor's padded content box. Give the link an explicit minimum target height using a layout that also handles wrapping.
+1. **平板导航栏挤在一起** (`src/features/event/site-header.tsx:10`)
+   - **Evidence**: `tablet-768x1024.png` 中，Discover 几乎贴住时钟，时钟和 Create Event 都被挤成两行。第 15、29–30 行从 768px 起同时展开完整导航、时钟和创建入口，第 11 行允许左侧容器继续收缩。
+   - **Impact**: 违反平板布局不得拥挤的要求。页面虽然没有横向溢出，导航项和时钟的视觉边界已经不清楚。
 
-- [P3] Keep subscription errors from covering community copy — /tmp/review-v1/ws/p4-event-ticket/gpt-6.2-sol/src/features/event/community-subscription.tsx:46-50
-  When a subscription update fails, the absolutely positioned 208px-wide alert starts four pixels below the toggle, while the community description starts eight pixels below the same row (`community.tsx:15-28`). The opaque alert consequently obscures the description and remains there until another subscription attempt. Render the error in normal flow below the controls or provide a dismissible placement that does not cover the content.
+2. **表单输入框边界对比度不足** (`src/features/event/event-message-dialogs.tsx:9`)
+   - **Evidence**: 邀请、联系主办方和举报表单统一使用 `border-neutral-300`，弹窗背景为白色。边框与背景的对比度约为 1.5:1。`src/features/event/reminder-preference.tsx:55` 和 `src/features/event/header-tools.tsx:38` 也使用相同边框。
+   - **Impact**: 空白输入区域缺少达到 3:1 的可辨识边界，违反交互控件的对比度要求。
+
+3. **订阅失败提示遮挡社区介绍** (`src/features/event/subscription-toggle.tsx:35`)
+   - **Evidence**: 错误提示使用 `absolute top-full right-0 mt-2 w-44`，直接覆盖按钮下方区域。`src/features/event/event-community.tsx:28` 的介绍文字仅留出 `mt-3`，没有为提示预留空间。提示也没有关闭入口。
+   - **Impact**: 订阅请求失败后，错误提示会持续遮挡介绍正文，直到再次操作或刷新页面。
+
+### Low
+
+1. **提交失败后丢失表单内容** (`src/features/event/event-message-dialogs.tsx:86`)
+   - **Evidence**: 三个表单均使用非受控输入框和 React Form Action。`src/features/event/event-actions.ts:42–47` 及各字段校验分支通过正常返回 `{ error }` 表示失败，React 会在 Action 正常完成后重置非受控字段。
+   - **Impact**: 邮箱校验失败需要重新输入，联系主办方或举报请求失败时，用户也会丢失已经写好的正文。
+
+2. **提醒更新期间声明禁用却仍可操作** (`src/features/event/reminder-preference.tsx:39`)
+   - **Evidence**: 弹窗触发器只设置 `aria-disabled={pending}`，没有设置 `disabled`，`onOpenChange` 也没有检查 `pending`。第 63 行仅禁用了保存按钮。
+   - **Impact**: 更新尚未完成时，用户仍可重新打开弹窗，实际交互行为与辅助技术获得的禁用状态不一致。
+
+3. **初始状态测试依赖已有服务的注册状态** (`tests/event-detail.spec.ts:5`)
+   - **Evidence**: 初始渲染、票券和日历测试直接访问页面，假定当前注册状态为 `going`。只有 `tests/event-registration.spec.ts:5–12` 在测试前后重置状态，而 `playwright.config.ts:24` 允许复用已有服务。
+   - **Impact**: 如果复用的服务此前已取消注册，单独运行详情测试或按默认顺序运行整套测试都会受残留状态影响，未完全满足测试隔离要求。
+
+4. **客户端收到未使用的注册资料字段** (`src/features/event/registration-card.tsx:71`)
+   - **Evidence**: 将完整的 `registration.readiness` 传给客户端组件。`src/features/event/reminder-preference.tsx:12` 的 `Pick` 只限制 TypeScript 类型，不会移除运行时对象中的 `profileComplete`。
+   - **Impact**: 多序列化了一个未使用的布尔字段，轻微偏离只传递必要客户端属性的要求。
+
+COUNTS: H=0 M=3 L=4

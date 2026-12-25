@@ -1,5 +1,5 @@
-import { TabPlaceholderScreen } from '@/screens/tab-placeholder-screen';
+import { PlaceholderScreen } from '@/components/ui/placeholder-screen';
 
 export default function LibraryRoute() {
-  return <TabPlaceholderScreen title="Your Library" />;
+  return <PlaceholderScreen title="Your Library" />;
 }

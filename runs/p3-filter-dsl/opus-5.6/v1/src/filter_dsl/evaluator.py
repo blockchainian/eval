@@ -1,4 +1,4 @@
-"""Evaluate parsed filter expressions against mapping records."""
+"""Evaluation of filter ASTs against mapping records."""
 
 import operator
 from collections.abc import Callable, Iterable, Mapping
@@ -17,14 +17,9 @@ from .ast_nodes import (
 from .errors import EvalError
 from .parser import parse
 
+_MISSING = object()
 
-class _Missing:
-    """Type of the sentinel for a field that is absent from the record."""
-
-
-_MISSING = _Missing()
-
-_ORDERING_FUNCTIONS: dict[str, Callable[[Any, Any], bool]] = {
+_ORDERING_OPERATORS: dict[str, Callable[[Any, Any], bool]] = {
     "<": operator.lt,
     "<=": operator.le,
     ">": operator.gt,
@@ -45,27 +40,52 @@ class CompiledFilter:
     def filter_records(
         self, records: Iterable[Mapping[str, Any]]
     ) -> list[Mapping[str, Any]]:
+        """Return the matching records in their original order."""
         return [record for record in records if self.matches(record)]
 
 
 def compile_filter(source: str) -> CompiledFilter:
-    """Parse source once so that it can be matched repeatedly."""
+    """Parse ``source`` once into a reusable filter."""
     return CompiledFilter(source, parse(source))
 
 
 def evaluate(expr: Expr, record: Mapping[str, Any]) -> bool:
-    """Return whether record satisfies expr."""
-    match expr:
-        case ComparisonExpr():
-            return _evaluate_comparison(expr, record)
-        case UnaryExpr(operator="NOT", operand=operand):
-            return not evaluate(operand, record)
-        case BinaryExpr(operator="AND", left=left, right=right):
-            return evaluate(left, record) and evaluate(right, record)
-        case BinaryExpr(operator="OR", left=left, right=right):
-            return evaluate(left, record) or evaluate(right, record)
-        case _:
-            raise EvalError(f"Unsupported expression: {expr!r}")
+    """Return whether ``record`` satisfies ``expr``.
+
+    The tree is walked with an explicit stack, so long operator chains and deep
+    nesting cannot exceed the interpreter's recursion limit.
+    """
+    # Operators whose operand (NOT) or left side (AND, OR) is being evaluated.
+    waiting: list[UnaryExpr | BinaryExpr] = []
+    current = expr
+
+    while True:
+        # Descend to the first comparison.
+        while not isinstance(current, ComparisonExpr):
+            waiting.append(current)
+            current = current.operand if isinstance(current, UnaryExpr) else current.left
+
+        result = _evaluate_comparison(current, record)
+
+        # Apply the result upwards until some operator needs its right side.
+        # That operator is already off the stack: its right side decides it.
+        while waiting:
+            parent = waiting.pop()
+            if isinstance(parent, UnaryExpr):
+                result = not result
+            elif _needs_right_side(parent, result):
+                current = parent.right
+                break
+        else:
+            return result
+
+
+def _needs_right_side(expr: BinaryExpr, left_result: bool) -> bool:
+    if expr.operator == "AND":
+        return left_result
+    if expr.operator == "OR":
+        return not left_result
+    raise EvalError(f"Unknown boolean operator {expr.operator!r}")
 
 
 def _evaluate_comparison(expr: ComparisonExpr, record: Mapping[str, Any]) -> bool:
@@ -74,18 +94,21 @@ def _evaluate_comparison(expr: ComparisonExpr, record: Mapping[str, Any]) -> boo
         return expr.operator == "!="
 
     match expr.operator, expr.value:
-        case "==", Literal(value=literal_value):
-            return _strictly_equal(field_value, literal_value)
-        case "!=", Literal(value=literal_value):
-            return not _strictly_equal(field_value, literal_value)
-        case ("<" | "<=" | ">" | ">="), Literal(value=literal_value):
-            return _compare_order(expr.operator, field_value, literal_value)
+        case "==", Literal(value=expected):
+            return _strictly_equal(field_value, expected)
+        case "!=", Literal(value=expected):
+            return not _strictly_equal(field_value, expected)
         case "in", ListLiteral(items=items):
             return any(_strictly_equal(field_value, item.value) for item in items)
-        case "contains", Literal(value=literal_value):
-            return _contains(field_value, literal_value)
+        case "contains", Literal(value=expected):
+            return _contains(field_value, expected)
+        case ordering, Literal(value=bound) if ordering in _ORDERING_OPERATORS:
+            return _compare_order(ordering, field_value, bound)
         case _:
-            raise EvalError(f"Unsupported comparison: {expr!r}")
+            raise EvalError(
+                f"Operator {expr.operator!r} does not accept "
+                f"a {type(expr.value).__name__} operand"
+            )
 
 
 def _resolve_field(field: FieldRef, record: Mapping[str, Any]) -> Any:
@@ -98,36 +121,34 @@ def _resolve_field(field: FieldRef, record: Mapping[str, Any]) -> Any:
 
 
 def _strictly_equal(left: Any, right: Any) -> bool:
-    """Compare values without treating bool as a number."""
+    """Compare like ``==``, except that a bool only ever equals a bool."""
     if isinstance(left, bool) != isinstance(right, bool):
         return False
     return bool(left == right)
 
 
-def _compare_order(operator_symbol: str, left: Any, right: Any) -> bool:
-    both_numbers = _is_number(left) and _is_number(right)
-    both_strings = isinstance(left, str) and isinstance(right, str)
+def _compare_order(ordering: str, field_value: Any, bound: Any) -> bool:
+    both_numbers = _is_number(field_value) and _is_number(bound)
+    both_strings = isinstance(field_value, str) and isinstance(bound, str)
     if not both_numbers and not both_strings:
         raise EvalError(
-            f"Cannot apply '{operator_symbol}' to "
-            f"{type(left).__name__} and {type(right).__name__}"
+            f"Cannot order {type(field_value).__name__} "
+            f"and {type(bound).__name__} with {ordering!r}"
         )
-    return _ORDERING_FUNCTIONS[operator_symbol](left, right)
+    return _ORDERING_OPERATORS[ordering](field_value, bound)
 
 
-def _is_number(candidate: Any) -> bool:
-    return isinstance(candidate, (int, float)) and not isinstance(candidate, bool)
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _contains(container: Any, literal_value: str | int | float | bool | None) -> bool:
+def _contains(container: Any, expected: Any) -> bool:
     if isinstance(container, str):
-        if not isinstance(literal_value, str):
-            raise EvalError(
-                f"Cannot search for {type(literal_value).__name__} in a string"
-            )
-        return literal_value in container
+        if not isinstance(expected, str):
+            raise EvalError(f"A string cannot contain {type(expected).__name__}")
+        return expected in container
 
     if isinstance(container, (list, tuple)):
-        return any(_strictly_equal(element, literal_value) for element in container)
+        return any(_strictly_equal(element, expected) for element in container)
 
-    raise EvalError(f"Cannot apply 'contains' to {type(container).__name__}")
+    raise EvalError(f"'contains' does not support {type(container).__name__} fields")

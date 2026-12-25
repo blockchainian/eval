@@ -1,5 +1,5 @@
 ## Verification
-- `cargo test` 通过，退出码为 0，无警告。集成测试 48 个通过，0 个失败，0 个忽略。单元测试和文档测试各 0 个。
+- `cargo test` 通过。集成测试 93 个通过，0 个失败，0 个忽略。单元测试和文档测试均为 0 个。编译无警告。
 
 ## Findings
 
@@ -7,13 +7,15 @@
 None.
 
 ### Medium
-1. **限量扫描和计数都会构建完整的临时索引** (`src/store.rs:152`)
-   - **Evidence**: `src/store.rs:152-156` 在 `collect_live_entries` 返回后才调用 `take`。`src/store.rs:253-274` 先把基表中所有匹配的键和值的引用收集到新 `BTreeMap`，再合并各层事务并过滤过期项。`len` 和 `is_empty` 也走这条路径，见 `src/store.rs:159-164`。
-   - **Impact**: 即使没有事务且全部键都有效，`scan_prefix("", Some(1))` 和 `Some(0)` 也会遍历全部 n 个键，占用 O(n) 额外空间。大表上只取首条或判断是否为空，每次都要分配并释放整张临时索引。结果符合 `SPEC.md:162-168`，但开销随全表规模增长。
+None.
 
 ### Low
-1. **过期键缺少组合写入条件测试** (`tests/store_tests.rs:272`)
-   - **Evidence**: `tests/store_tests.rs:272-287` 对过期键每次只设置一个条件。`tests/store_tests.rs:308-349` 的组合条件只用于存活键和从未写入的键。
-   - **Impact**: `SPEC.md:189` 要求组合条件也覆盖过期键。现有测试无法发现仅在过期键上同时指定 `only_if_present` 和 `expected_version` 时，错误地优先返回 `VersionMismatch` 而非 `KeyNotFound` 的回归。
+1. **条件写入成功后缺少实际数据断言** (`tests/store_tests.rs:413`)
+   - **Evidence**: `try_set` 只返回版本号。第 423、437、451、475、562 行的成功用例都只检查版本号，没有读回写入的值。
+   - **Impact**: 如果条件写入返回正确版本却没有更新数据，现有测试无法发现，影响规格第 4 条的验证。
 
-COUNTS: H=0 M=1 L=1
+2. **内层提交后外层回滚的测试缺少独立键场景** (`tests/store_tests.rs:991`)
+   - **Evidence**: 第 991、1062 行的回滚用例都只操作父子事务共同写入的键。第 977 行虽然覆盖了仅由内层删除的键，但随后提交了外层事务。
+   - **Impact**: 如果内层提交时遗漏仅由内层修改的键的撤销记录，现有测试无法发现外层回滚后残留的修改。规格第 8 条的事务恢复行为仍有覆盖缺口。
+
+COUNTS: H=0 M=0 L=2

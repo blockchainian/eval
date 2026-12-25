@@ -1,7 +1,5 @@
-"""Parse and evaluate query filters against mapping records."""
-
-from .api import CompiledFilter, compile_filter, evaluate
 from .errors import FilterError, FilterEvaluationError, FilterSyntaxError
+from .filters import CompiledFilter, compile_filter, evaluate
 
 __all__ = [
     "CompiledFilter",

@@ -1,4 +1,6 @@
 class FilterError(Exception):
+    """Base class for filter compilation and evaluation errors."""
+
     message: str
 
     def __init__(self, message: str) -> None:
@@ -7,15 +9,18 @@ class FilterError(Exception):
 
 
 class FilterSyntaxError(FilterError):
+    """Invalid expression at a zero-based character offset."""
+
+    position: int
     offset: int
 
-    def __init__(self, message: str, offset: int) -> None:
+    def __init__(self, message: str, position: int) -> None:
         super().__init__(message)
-        self.offset = offset
+        self.position = self.offset = position
 
     def __str__(self) -> str:
-        return f"{self.message} at offset {self.offset}"
+        return f"{self.message} at offset {self.position}"
 
 
 class FilterEvaluationError(FilterError):
-    """An operator received incompatible values."""
+    """An operand has an invalid type for the requested comparison."""

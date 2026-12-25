@@ -3,13 +3,13 @@ use std::fmt;
 
 /// Reasons a store operation can fail. A failed operation never changes the store.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StoreError {
+pub enum KvError {
     EmptyKey,
     NoActiveTransaction,
     VersionMismatch {
         key: String,
         expected: u64,
-        /// Version of the live entry, or `None` when the key has no live entry.
+        /// Version of the live entry, or `None` if the key has no live entry.
         actual: Option<u64>,
     },
     KeyAlreadyExists {
@@ -20,7 +20,7 @@ pub enum StoreError {
     },
 }
 
-impl fmt::Display for StoreError {
+impl fmt::Display for KvError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyKey => write!(formatter, "key must not be empty"),
@@ -47,4 +47,4 @@ impl fmt::Display for StoreError {
     }
 }
 
-impl Error for StoreError {}
+impl Error for KvError {}

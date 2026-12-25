@@ -1,64 +1,56 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { FeedbackPressable } from '@/components/ui/feedback-pressable';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
+import { showClipPreview } from '@/features/artist-profile/show-clip-preview';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
 import { colors, radius, spacing, typography } from '@/theme';
 import type { ArtistClip } from '@/types/music';
 
-export interface ClipRowProps {
-  clip: ArtistClip;
-  onPress: () => void;
-}
-
-export function ClipRow({ clip, onPress }: ClipRowProps) {
+export function ClipRow({ clip }: { clip: ArtistClip }) {
   return (
-    <FeedbackPressable
+    <HapticPressable
       testID={`clip-${clip.id}`}
       accessibilityLabel={`${clip.title}, ${clip.durationLabel}`}
-      onPress={onPress}
+      onPress={() => showClipPreview(clip)}
       style={styles.row}
     >
-      <Image
-        accessible={false}
-        source={IMAGE_ASSETS[clip.imageKey]}
-        contentFit="cover"
-        style={styles.thumbnail}
-      />
+      <Image source={IMAGE_ASSETS[clip.imageKey]} style={styles.thumbnail} contentFit="cover" />
 
-      <View style={styles.text}>
-        <Text numberOfLines={1} style={styles.title}>
+      <View style={styles.details}>
+        <Text numberOfLines={2} style={styles.title}>
           {clip.title}
         </Text>
         <Text style={styles.duration}>{clip.durationLabel}</Text>
       </View>
-    </FeedbackPressable>
+    </HapticPressable>
   );
 }
 
 const styles = StyleSheet.create({
   row: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
   },
   thumbnail: {
     width: 48,
-    height: 64,
+    height: 60,
     borderRadius: radius.xs,
+    borderCurve: 'continuous',
   },
-  text: {
+  details: {
     flex: 1,
-    gap: 2,
+    gap: spacing.xs,
   },
   title: {
-    ...typography.body,
+    ...typography.rowTitle,
     color: colors.textPrimary,
   },
   duration: {
     ...typography.caption,
-    fontVariant: ['tabular-nums'],
     color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
 });

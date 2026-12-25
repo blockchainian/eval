@@ -1,102 +1,109 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-
 import {
-  CyclicDependencyError,
+  CycleDetectedError,
   DagScheduler,
   DuplicateTaskError,
-  InvalidConfigError,
+  getTopologicalOrder,
+  InvalidConfigurationError,
+  runTaskGraph,
   SchedulerValidationError,
   UnknownDependencyError,
-  sortTasksTopologically,
   validateTaskGraph,
+  type FailureMode,
+  type TaskDefinition,
 } from '../src/index.ts';
-import type { FailureMode, TaskDefinition } from '../src/index.ts';
 
-const noop = () => undefined;
+function noopTask(id: string, dependencies?: readonly string[]): TaskDefinition<string> {
+  return {
+    id,
+    dependencies,
+    run: () => id,
+  };
+}
 
-describe('Task graph validation', () => {
-  describe('invalid configuration', () => {
-    it('rejects empty and whitespace-only task IDs', () => {
-      for (const id of ['', ' ', '   ', '\t\n']) {
+describe('Graph validation and topological ordering', () => {
+  describe('configuration validation', () => {
+    it('rejects empty and whitespace-only task identifiers', () => {
+      for (const invalidId of ['', '   ', '\t\n']) {
         assert.throws(
-          () => validateTaskGraph([{ id, run: noop }]),
-          (err: unknown) => {
-            assert.ok(err instanceof InvalidConfigError);
-            assert.ok(err instanceof SchedulerValidationError);
-            assert.equal(err.code, 'INVALID_CONFIG');
-            assert.equal(err.setting, 'taskId');
+          () => validateTaskGraph([noopTask(invalidId)]),
+          (error: unknown) => {
+            assert.ok(error instanceof InvalidConfigurationError);
+            assert.ok(error instanceof SchedulerValidationError);
+            assert.equal(error.code, 'INVALID_CONFIGURATION');
+            assert.equal(error.setting, 'task.id');
             return true;
           }
         );
       }
     });
 
-    it('rejects invalid concurrency limits', () => {
-      for (const concurrency of [0, -1, 1.5, Number.NaN, -Infinity]) {
+    it('rejects invalid concurrency limits and accepts Infinity or positive integers', () => {
+      for (const invalidConcurrency of [0, -1, 1.5, Number.NaN, -Infinity]) {
         assert.throws(
-          () => validateTaskGraph([], { concurrency }),
-          (err: unknown) => {
-            assert.ok(err instanceof InvalidConfigError);
-            assert.equal(err.code, 'INVALID_CONFIG');
-            assert.equal(err.setting, 'concurrency');
+          () => validateTaskGraph([noopTask('a')], { concurrency: invalidConcurrency }),
+          (error: unknown) => {
+            assert.ok(error instanceof InvalidConfigurationError);
+            assert.equal(error.setting, 'concurrency');
             return true;
           }
         );
       }
+
+      const summaryInfinity = validateTaskGraph([noopTask('a')], { concurrency: Infinity });
+      assert.deepEqual(summaryInfinity.topologicalOrder, ['a']);
+
+      const summaryFinite = validateTaskGraph([noopTask('a')], { concurrency: 2 });
+      assert.deepEqual(summaryFinite.topologicalOrder, ['a']);
     });
 
-    it('accepts Infinity and positive integer concurrency limits', () => {
-      validateTaskGraph([], { concurrency: Infinity });
-      validateTaskGraph([], { concurrency: 1 });
-      validateTaskGraph([], { concurrency: 8 });
-    });
-
-    it('rejects invalid failureMode values', () => {
+    it('rejects invalid failure modes', () => {
       assert.throws(
         () =>
-          validateTaskGraph([], {
-            failureMode: 'invalid-mode' as FailureMode,
+          validateTaskGraph([noopTask('a')], {
+            failureMode: 'ignore-all' as FailureMode,
           }),
-        (err: unknown) => {
-          assert.ok(err instanceof InvalidConfigError);
-          assert.equal(err.code, 'INVALID_CONFIG');
-          assert.equal(err.setting, 'failureMode');
+        (error: unknown) => {
+          assert.ok(error instanceof InvalidConfigurationError);
+          assert.equal(error.setting, 'failureMode');
           return true;
         }
       );
     });
 
-    it('rejects invalid retry.maxRetries values', () => {
-      for (const maxRetries of [-1, 0.5, Number.NaN, Infinity, -Infinity]) {
+    it('rejects invalid retry maxRetries values', () => {
+      for (const maxRetries of [-1, 1.5, Infinity, Number.NaN]) {
+        const task: TaskDefinition = {
+          id: 'a',
+          retry: { maxRetries },
+          run: () => 'ok',
+        };
+
         assert.throws(
-          () =>
-            validateTaskGraph([
-              { id: 'a', retry: { maxRetries }, run: noop },
-            ]),
-          (err: unknown) => {
-            assert.ok(err instanceof InvalidConfigError);
-            assert.equal(err.code, 'INVALID_CONFIG');
-            assert.equal(err.setting, 'retry.maxRetries');
-            assert.equal(err.taskId, 'a');
+          () => validateTaskGraph([task]),
+          (error: unknown) => {
+            assert.ok(error instanceof InvalidConfigurationError);
+            assert.equal(error.setting, 'retry.maxRetries');
             return true;
           }
         );
       }
     });
 
-    it('rejects invalid retry.delayMs values', () => {
-      for (const delayMs of [-1, -0.1, Number.NaN, Infinity, -Infinity]) {
+    it('rejects invalid retry delayMs values', () => {
+      for (const delayMs of [-1, Infinity, -Infinity, Number.NaN]) {
+        const task: TaskDefinition = {
+          id: 'a',
+          retry: { maxRetries: 1, delayMs },
+          run: () => 'ok',
+        };
+
         assert.throws(
-          () =>
-            validateTaskGraph([
-              { id: 'a', retry: { maxRetries: 1, delayMs }, run: noop },
-            ]),
-          (err: unknown) => {
-            assert.ok(err instanceof InvalidConfigError);
-            assert.equal(err.code, 'INVALID_CONFIG');
-            assert.equal(err.setting, 'retry.delayMs');
-            assert.equal(err.taskId, 'a');
+          () => validateTaskGraph([task]),
+          (error: unknown) => {
+            assert.ok(error instanceof InvalidConfigurationError);
+            assert.equal(error.setting, 'retry.delayMs');
             return true;
           }
         );
@@ -104,153 +111,126 @@ describe('Task graph validation', () => {
     });
   });
 
-  describe('graph structure errors', () => {
-    it('rejects duplicate task IDs and identifies the duplicate', () => {
-      const tasks: TaskDefinition[] = [
-        { id: 'a', run: noop },
-        { id: 'b', run: noop },
-        { id: 'a', run: noop },
-      ];
-
+  describe('structural graph validation', () => {
+    it('rejects duplicate task identifiers with the duplicated task ID', () => {
       assert.throws(
-        () => validateTaskGraph(tasks),
-        (err: unknown) => {
-          assert.ok(err instanceof DuplicateTaskError);
-          assert.equal(err.code, 'DUPLICATE_TASK');
-          assert.equal(err.taskId, 'a');
+        () => validateTaskGraph([noopTask('build'), noopTask('test'), noopTask('build')]),
+        (error: unknown) => {
+          assert.ok(error instanceof DuplicateTaskError);
+          assert.equal(error.code, 'DUPLICATE_TASK');
+          assert.equal(error.taskId, 'build');
           return true;
         }
       );
     });
 
-    it('rejects unknown dependencies and identifies task and missing dependency', () => {
-      const tasks: TaskDefinition[] = [
-        { id: 'build', dependencies: ['missing-dep'], run: noop },
-      ];
-
+    it('rejects unknown dependencies with both task ID and missing dependency ID', () => {
       assert.throws(
-        () => validateTaskGraph(tasks),
-        (err: unknown) => {
-          assert.ok(err instanceof UnknownDependencyError);
-          assert.equal(err.code, 'UNKNOWN_DEPENDENCY');
-          assert.equal(err.taskId, 'build');
-          assert.equal(err.dependencyId, 'missing-dep');
+        () => validateTaskGraph([noopTask('deploy', ['missing-build'])]),
+        (error: unknown) => {
+          assert.ok(error instanceof UnknownDependencyError);
+          assert.equal(error.code, 'UNKNOWN_DEPENDENCY');
+          assert.equal(error.taskId, 'deploy');
+          assert.equal(error.dependencyId, 'missing-build');
           return true;
         }
       );
     });
 
-    it('rejects self-dependencies and reports the self cycle', () => {
-      const tasks: TaskDefinition[] = [
-        { id: 'self', dependencies: ['self'], run: noop },
-      ];
-
+    it('detects a self-dependency cycle and reports [id, id]', () => {
       assert.throws(
-        () => validateTaskGraph(tasks),
-        (err: unknown) => {
-          assert.ok(err instanceof CyclicDependencyError);
-          assert.equal(err.code, 'CYCLIC_DEPENDENCY');
-          assert.deepEqual(err.cycle, ['self', 'self']);
+        () => validateTaskGraph([noopTask('self', ['self'])]),
+        (error: unknown) => {
+          assert.ok(error instanceof CycleDetectedError);
+          assert.equal(error.code, 'CYCLE_DETECTED');
+          assert.deepEqual(error.cycle, ['self', 'self']);
           return true;
         }
       );
     });
 
-    it('rejects multi-node cycles and reports an ordered closed cycle', () => {
+    it('detects a multi-node cycle and reports an ordered closed loop without lead-in nodes', () => {
       const tasks: TaskDefinition[] = [
-        { id: 'root', run: noop },
-        { id: 'a', dependencies: ['root', 'b'], run: noop },
-        { id: 'b', dependencies: ['c'], run: noop },
-        { id: 'c', dependencies: ['a'], run: noop },
+        noopTask('entry', ['a']),
+        noopTask('a', ['b']),
+        noopTask('b', ['c']),
+        noopTask('c', ['a']),
       ];
 
       assert.throws(
         () => validateTaskGraph(tasks),
-        (err: unknown) => {
-          assert.ok(err instanceof CyclicDependencyError);
-          assert.equal(err.code, 'CYCLIC_DEPENDENCY');
-          assert.equal(err.cycle[0], err.cycle[err.cycle.length - 1]);
-          assert.deepEqual(err.cycle, ['a', 'b', 'c', 'a']);
+        (error: unknown) => {
+          assert.ok(error instanceof CycleDetectedError);
+          assert.equal(error.cycle[0], error.cycle[error.cycle.length - 1]);
+          assert.equal(error.cycle.length, 4);
+          assert.deepEqual(error.cycle, ['a', 'b', 'c', 'a']);
           return true;
         }
       );
     });
-  });
 
-  describe('validation precedence over cancellation', () => {
-    it('fails with validation error before running any task even when pre-aborted', async () => {
-      let ran = false;
+    it('fails with validation error before running any task even when pre-cancelled', async () => {
       const controller = new AbortController();
       controller.abort();
 
-      const scheduler = new DagScheduler(
-        [
-          {
-            id: 'a',
-            dependencies: ['b'],
-            run: () => {
-              ran = true;
-            },
+      let invoked = false;
+      const invalidTasks: TaskDefinition[] = [
+        {
+          id: 'a',
+          dependencies: ['missing'],
+          run: () => {
+            invoked = true;
+            return 'a';
           },
-          {
-            id: 'b',
-            dependencies: ['a'],
-            run: () => {
-              ran = true;
-            },
-          },
-        ],
-        { signal: controller.signal }
-      );
+        },
+      ];
 
       await assert.rejects(
-        () => scheduler.run({ signal: controller.signal }),
-        (err: unknown) => {
-          assert.ok(err instanceof CyclicDependencyError);
-          assert.deepEqual(err.cycle, ['a', 'b', 'a']);
+        () => runTaskGraph(invalidTasks, { signal: controller.signal }),
+        (error: unknown) => {
+          assert.ok(error instanceof UnknownDependencyError);
+          assert.equal(error.taskId, 'a');
+          assert.equal(error.dependencyId, 'missing');
           return true;
         }
       );
-      assert.equal(ran, false);
+
+      assert.equal(invoked, false);
     });
   });
-});
 
-describe('Deterministic topological ordering', () => {
-  it('returns an empty list for an empty graph', () => {
-    assert.deepEqual(sortTasksTopologically([]), []);
-  });
+  describe('deterministic topological ordering', () => {
+    it('breaks ties lexicographically whenever multiple tasks are ready', () => {
+      const tasks: TaskDefinition[] = [
+        noopTask('d', ['b', 'c']),
+        noopTask('c', ['a']),
+        noopTask('b', ['a']),
+        noopTask('e'),
+        noopTask('a'),
+      ];
 
-  it('breaks ties by standard JavaScript lexicographical order', () => {
-    const tasks: TaskDefinition[] = [
-      { id: 'task-10', run: noop },
-      { id: 'task-2', run: noop },
-      { id: 'Alpha', run: noop },
-      { id: 'alpha', run: noop },
-      { id: 'z', dependencies: ['task-2'], run: noop },
-      { id: 'a', dependencies: ['Alpha'], run: noop },
-    ];
+      const order = getTopologicalOrder(tasks);
+      assert.deepEqual(order, ['a', 'b', 'c', 'd', 'e']);
 
-    const order = sortTasksTopologically(tasks);
-    assert.deepEqual(order, [
-      'Alpha',
-      'a',
-      'alpha',
-      'task-10',
-      'task-2',
-      'z',
-    ]);
+      const scheduler = new DagScheduler(tasks);
+      assert.deepEqual(scheduler.getTopologicalOrder(), ['a', 'b', 'c', 'd', 'e']);
+    });
 
-    const scheduler = new DagScheduler(tasks);
-    assert.deepEqual(scheduler.getTopologicalOrder(), order);
-  });
+    it('handles deep dependency chains without exhausting the call stack', () => {
+      const chainLength = 2500;
+      const tasks: TaskDefinition[] = [];
 
-  it('deduplicates repeated dependencies when computing topological order', () => {
-    const tasks: TaskDefinition[] = [
-      { id: 'b', dependencies: ['a', 'a', 'a'], run: noop },
-      { id: 'a', run: noop },
-    ];
+      for (let index = 0; index < chainLength; index += 1) {
+        const id = `task-${String(index).padStart(4, '0')}`;
+        const dependencies =
+          index > 0 ? [`task-${String(index - 1).padStart(4, '0')}`] : undefined;
+        tasks.push(noopTask(id, dependencies));
+      }
 
-    assert.deepEqual(sortTasksTopologically(tasks), ['a', 'b']);
+      const order = getTopologicalOrder(tasks);
+      assert.equal(order.length, chainLength);
+      assert.equal(order[0], 'task-0000');
+      assert.equal(order[chainLength - 1], `task-${String(chainLength - 1).padStart(4, '0')}`);
+    });
   });
 });

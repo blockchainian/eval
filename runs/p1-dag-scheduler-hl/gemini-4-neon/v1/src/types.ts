@@ -1,12 +1,6 @@
-export type TaskStatus = 'succeeded' | 'failed' | 'skipped' | 'cancelled';
-
 export type FailureMode = 'fail-fast' | 'continue-on-error';
 
-export type ValidationErrorCode =
-  | 'INVALID_CONFIG'
-  | 'DUPLICATE_TASK'
-  | 'UNKNOWN_DEPENDENCY'
-  | 'CYCLIC_DEPENDENCY';
+export type TaskStatus = 'succeeded' | 'failed' | 'skipped' | 'cancelled';
 
 export interface RetryPolicy {
   readonly maxRetries: number;
@@ -17,16 +11,14 @@ export interface TaskContext {
   readonly taskId: string;
   readonly attempt: number;
   readonly signal: AbortSignal;
-  readonly dependencies: Readonly<Record<string, unknown>>;
+  readonly dependencyOutputs: ReadonlyMap<string, unknown>;
 }
 
-export type TaskFunction<T = unknown> = (context: TaskContext) => T | Promise<T>;
-
-export interface TaskDefinition<T = unknown> {
+export interface TaskDefinition<TOutput = unknown> {
   readonly id: string;
   readonly dependencies?: readonly string[];
   readonly retry?: RetryPolicy;
-  readonly run: TaskFunction<T>;
+  readonly run: (context: TaskContext) => TOutput | Promise<TOutput>;
 }
 
 export interface SchedulerOptions {
@@ -39,39 +31,70 @@ export interface RunOptions {
   readonly signal?: AbortSignal;
 }
 
-export interface TaskResult<T = unknown> {
+export interface SucceededTaskOutcome<TOutput = unknown> {
   readonly taskId: string;
-  readonly status: TaskStatus;
+  readonly status: 'succeeded';
   readonly attempts: number;
-  readonly output?: T;
-  readonly error?: unknown;
+  readonly output: TOutput;
 }
 
-export interface ExecutionSummary {
+export interface FailedTaskOutcome {
+  readonly taskId: string;
+  readonly status: 'failed';
+  readonly attempts: number;
+  readonly error: unknown;
+}
+
+export interface SkippedTaskOutcome {
+  readonly taskId: string;
+  readonly status: 'skipped';
+  readonly attempts: 0;
+}
+
+export interface CancelledTaskOutcome {
+  readonly taskId: string;
+  readonly status: 'cancelled';
+  readonly attempts: number;
+}
+
+export type TaskOutcome<TOutput = unknown> =
+  | SucceededTaskOutcome<TOutput>
+  | FailedTaskOutcome
+  | SkippedTaskOutcome
+  | CancelledTaskOutcome;
+
+export interface ExecutionResult {
   readonly succeeded: boolean;
-  readonly results: ReadonlyMap<string, TaskResult>;
+  readonly outcomes: ReadonlyMap<string, TaskOutcome>;
   readonly completionOrder: readonly string[];
 }
 
-export type TaskLifecycleEvent =
-  | {
-      readonly type: 'task:start';
-      readonly taskId: string;
-      readonly attempt: number;
-    }
-  | {
-      readonly type: 'task:retry';
-      readonly taskId: string;
-      readonly attempt: number;
-      readonly error: unknown;
-    }
-  | {
-      readonly type: 'task:complete';
-      readonly taskId: string;
-      readonly status: TaskStatus;
-      readonly attempts: number;
-    };
+export interface TaskStartEvent {
+  readonly type: 'task-start';
+  readonly taskId: string;
+  readonly attempt: number;
+}
 
-export type TaskLifecycleListener = (event: TaskLifecycleEvent) => void;
+export interface TaskRetryEvent {
+  readonly type: 'task-retry';
+  readonly taskId: string;
+  readonly attempt: number;
+  readonly error: unknown;
+}
+
+export interface TaskCompleteEvent {
+  readonly type: 'task-complete';
+  readonly taskId: string;
+  readonly status: TaskStatus;
+  readonly attempts: number;
+}
+
+export type TaskLifecycleEvent = TaskStartEvent | TaskRetryEvent | TaskCompleteEvent;
+
+export type LifecycleListener = (event: TaskLifecycleEvent) => void;
 
 export type Unsubscribe = () => void;
+
+export interface ValidatedGraphSummary {
+  readonly topologicalOrder: readonly string[];
+}

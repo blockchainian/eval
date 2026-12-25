@@ -1,13 +1,19 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { ActionSheetIOS } from 'react-native';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import type { ArtistProfileResponse, SearchResponse } from '@/types/music';
-import { observeActionMenus } from './support/action-menu';
 import {
   startMockApiServer,
   type MockApiServer,
 } from './support/mock-api-server';
-import { getSearchInput, renderApp } from './support/render-app';
+import { renderApp } from './support/render-app';
 
-const LAUFEY_RESULTS = '/search/results?q=laufey';
+const LAUFEY_RESULTS_URL = '/search/results?q=laufey';
 
 describe('Search Results', () => {
   let mockApi: MockApiServer;
@@ -29,232 +35,187 @@ describe('Search Results', () => {
   });
 
   describe('initial render', () => {
-    it('renders each section of the search payload', async () => {
-      const search = await mockApi.readJson<SearchResponse>(
+    it('binds every section of the live response for a deep-linked query', async () => {
+      await renderApp(LAUFEY_RESULTS_URL);
+      expect(screen.queryByText(/No results found/)).toBeNull();
+
+      await screen.findByTestId('top-artist-row');
+      const search = await mockApi.getJson<SearchResponse>(
         '/api/search?q=laufey',
       );
 
-      await renderApp(LAUFEY_RESULTS);
-
-      expect(await screen.findByText(search.featuring!.heading)).toBeTruthy();
-      expect(screen.getByLabelText('Laufey, Verified, Artist')).toBeTruthy();
-      expect(screen.getByText(search.upcomingEvent!.subtitle)).toBeTruthy();
+      expect(screen.getByTestId('search-input').props.value).toBe('laufey');
+      expect(screen.getByText(search.upcomingEvent!.subtitle)).toBeOnTheScreen();
+      expect(screen.getByText(search.featuring!.heading)).toBeOnTheScreen();
+      for (const filter of search.filters) {
+        expect(
+          screen.getByRole('button', { name: filter.label }),
+        ).toBeOnTheScreen();
+      }
       for (const result of search.results) {
-        expect(screen.getByText(result.title)).toBeTruthy();
+        const resultRow = screen.getByTestId(`search-result-${result.id}`);
+        expect(within(resultRow).getByText(result.title)).toBeOnTheScreen();
       }
     });
 
-    it('pre-fills the query without raising the keyboard', async () => {
-      await renderApp(LAUFEY_RESULTS);
+    it('focuses the field when opened without a query', async () => {
+      await renderApp('/search/results');
 
-      expect(getSearchInput()).toHaveProp('value', 'laufey');
-      expect(getSearchInput()).toHaveProp('autoFocus', false);
-    });
+      const searchInput = await screen.findByTestId('search-input');
 
-    it('shows loading instead of an empty state while the request is in flight', async () => {
-      await renderApp(LAUFEY_RESULTS);
-
-      expect(screen.queryByText(/No results found/)).toBeNull();
-      expect(await screen.findByText('Featuring Laufey')).toBeTruthy();
+      expect(searchInput.props.autoFocus).toBe(true);
     });
   });
 
-  describe('live query', () => {
-    it('replaces results as the query changes', async () => {
-      await renderApp(LAUFEY_RESULTS);
-      await screen.findByText('Santa Baby');
+  describe('live search', () => {
+    it('shows matches for the typed query and clears them with the clear button', async () => {
+      await renderApp(LAUFEY_RESULTS_URL);
+      await screen.findByTestId('top-artist-row');
 
-      await fireEvent.changeText(getSearchInput(), 'falling behind');
-
-      expect(await screen.findByText('Falling Behind')).toBeTruthy();
-      expect(screen.queryByText('Santa Baby')).toBeNull();
-    });
-
-    it('clears the query and its results', async () => {
-      await renderApp(LAUFEY_RESULTS);
-      await screen.findByText('Santa Baby');
-
-      await fireEvent.press(
-        screen.getByRole('button', { name: 'Clear search' }),
+      await fireEvent.changeText(
+        screen.getByTestId('search-input'),
+        'winter wonderland',
       );
+      expect(await screen.findByText('Winter Wonderland')).toBeOnTheScreen();
+      expect(screen.queryByTestId('top-artist-row')).toBeNull();
 
-      expect(getSearchInput()).toHaveProp('value', '');
-      expect(screen.queryByText('Santa Baby')).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: 'Clear search' }));
+      expect(screen.getByTestId('search-input').props.value).toBe('');
+      expect(screen.queryByText('Winter Wonderland')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
     });
 
-    it('returns to Search Home on cancel', async () => {
-      await renderApp(LAUFEY_RESULTS);
-
-      await fireEvent.press(screen.getByText('Cancel'));
-
-      expect(await screen.findByText('Start browsing')).toBeTruthy();
-      expect(screen.queryByTestId('search-input')).toBeNull();
-    });
-  });
-
-  describe('filter chips', () => {
-    it.each([
-      ['Songs', 'Winter Wonderland', 'A Very Laufey Holiday'],
-      ['Artists', 'Follow', 'From The Start'],
-      ['Albums', 'A Very Laufey Holiday', 'From The Start'],
-      ['Playlists', 'Laufey Radio', 'From The Start'],
-      ['Profiles', 'Laufey Listeners Club', 'From The Start'],
-    ])('narrows results to %s', async (chipLabel, includedText, excludedText) => {
-      await renderApp(LAUFEY_RESULTS);
-
-      await fireEvent.press(
-        await screen.findByRole('button', { name: chipLabel }),
-      );
-
-      await waitFor(() => {
-        expect(screen.queryByText(excludedText)).toBeNull();
-      });
-      expect(screen.getByText(includedText)).toBeTruthy();
-      expect(screen.getByRole('button', { name: chipLabel })).toBeSelected();
-    });
-
-    it('resets to all results when the active chip is tapped again', async () => {
-      await renderApp(LAUFEY_RESULTS);
-      await fireEvent.press(
-        await screen.findByRole('button', { name: 'Albums' }),
-      );
-      await waitFor(() => {
-        expect(screen.queryByText('Featuring Laufey')).toBeNull();
-      });
-
-      await fireEvent.press(screen.getByRole('button', { name: 'Albums' }));
-
-      expect(await screen.findByText('Featuring Laufey')).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Albums' })).not.toBeSelected();
-    });
-  });
-
-  describe('edge states', () => {
     it('explains when nothing matches', async () => {
       await renderApp('/search/results?q=zzzz');
 
       expect(
         await screen.findByText('No results found for “zzzz”'),
-      ).toBeTruthy();
+      ).toBeOnTheScreen();
     });
 
-    it('offers a retry that recovers from an unreachable API', async () => {
+    it('recovers from a failed request with Try again', async () => {
+      const workingApiUrl = process.env.EXPO_PUBLIC_API_URL;
       process.env.EXPO_PUBLIC_API_URL = 'http://127.0.0.1:1';
-      await renderApp(LAUFEY_RESULTS);
-      const retryButton = await screen.findByText(
-        'Try again',
-        {},
-        { timeout: 4000 },
-      );
 
-      process.env.EXPO_PUBLIC_API_URL = mockApi.baseUrl;
-      await fireEvent.press(retryButton);
+      try {
+        await renderApp(LAUFEY_RESULTS_URL);
+        const retryLabel = await screen.findByText(
+          'Try again',
+          {},
+          { timeout: 4000 },
+        );
+        process.env.EXPO_PUBLIC_API_URL = workingApiUrl;
+        await fireEvent.press(retryLabel);
 
-      expect(await screen.findByText('Featuring Laufey')).toBeTruthy();
+        expect(await screen.findByTestId('top-artist-row')).toBeOnTheScreen();
+      } finally {
+        process.env.EXPO_PUBLIC_API_URL = workingApiUrl;
+      }
+    });
+
+    it('returns to Search Home with Cancel', async () => {
+      await renderApp(LAUFEY_RESULTS_URL);
+      await screen.findByTestId('top-artist-row');
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(await screen.findByText('Browse all')).toBeOnTheScreen();
     });
   });
 
-  describe('cross-screen persistence', () => {
-    it('carries follow from results to the artist profile and back', async () => {
-      await renderApp(LAUFEY_RESULTS);
+  describe('filters', () => {
+    it.each([
+      ['Songs', 'Falling Behind'],
+      ['Artists', 'Artist'],
+      ['Albums', 'A Very Laufey Holiday'],
+      ['Playlists', 'Laufey Radio'],
+      ['Profiles', 'Laufey Listeners Club'],
+    ])('re-queries for %s and resets to all', async (filterLabel, expectedText) => {
+      await renderApp(LAUFEY_RESULTS_URL);
+      await screen.findByText('Featuring Laufey');
+
+      await fireEvent.press(screen.getByRole('button', { name: filterLabel }));
+      await waitFor(() => {
+        expect(screen.queryByText('Featuring Laufey')).toBeNull();
+      });
+      expect(screen.getByText(expectedText)).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: filterLabel })).toBeSelected();
+
+      await fireEvent.press(screen.getByRole('button', { name: filterLabel }));
+      expect(await screen.findByText('Featuring Laufey')).toBeOnTheScreen();
+    });
+  });
+
+  describe('sync with Artist Profile', () => {
+    it('keeps Follow in sync in both directions', async () => {
+      await renderApp(LAUFEY_RESULTS_URL);
       await fireEvent.press(
         await screen.findByRole('button', { name: 'Follow Laufey' }),
       );
-      expect(await screen.findByText('Following')).toBeTruthy();
+      await screen.findByRole('button', { name: 'Following Laufey' });
 
       await fireEvent.press(screen.getByTestId('top-artist-row'));
       await screen.findByText('36.2M monthly listeners');
       await fireEvent.press(
         await screen.findByRole('button', { name: 'Following Laufey' }),
       );
+      await screen.findByRole('button', { name: 'Follow Laufey' });
+      await fireEvent.press(screen.getByRole('button', { name: /back/i }));
+
+      await screen.findByTestId('top-artist-row');
+      expect(
+        await screen.findByRole('button', { name: 'Follow Laufey' }),
+      ).toBeOnTheScreen();
       await waitFor(async () => {
-        const artist = await mockApi.readJson<ArtistProfileResponse>(
+        const artist = await mockApi.getJson<ArtistProfileResponse>(
           '/api/artists/laufey',
         );
         expect(artist.isFollowing).toBe(false);
       });
-
-      await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
-      expect(
-        await screen.findByRole('button', { name: 'Follow Laufey' }),
-      ).toBeTruthy();
     });
 
-    it('carries a saved event to the artist Events tab', async () => {
-      const saveLabel =
-        'Save Event • Madison Square Garden, New York to Library';
-      const savedLabel =
-        'Remove Event • Madison Square Garden, New York from Library';
-      await renderApp(LAUFEY_RESULTS);
-      await fireEvent.press(
-        await screen.findByRole('button', { name: saveLabel }),
-      );
-      expect(
-        await screen.findByRole('button', { name: savedLabel }),
-      ).toBeSelected();
+    it('shows a saved event as saved under Events', async () => {
+      const eventSaveTestId = 'save-event_laufey_msg_dec12';
+      await renderApp(LAUFEY_RESULTS_URL);
+      await fireEvent.press(await screen.findByTestId(eventSaveTestId));
+      await waitFor(() => {
+        expect(screen.getByTestId(eventSaveTestId)).toBeSelected();
+      });
 
       await fireEvent.press(screen.getByTestId('top-artist-row'));
       await fireEvent.press(await screen.findByRole('tab', { name: 'Events' }));
 
-      expect(
-        await screen.findByRole('button', { name: savedLabel }),
-      ).toBeSelected();
-    });
-
-    it('carries a saved song to the artist track menu', async () => {
-      const actionMenus = observeActionMenus();
-      await renderApp(LAUFEY_RESULTS);
-      await fireEvent.press(
-        await screen.findByRole('button', {
-          name: 'Save From The Start to Library',
-        }),
-      );
-
-      await fireEvent.press(screen.getByTestId('top-artist-row'));
-      await screen.findByText('Popular');
-      await waitFor(async () => {
-        await fireEvent.press(
-          screen.getByRole('button', {
-            name: 'More options for From The Start',
-          }),
-        );
-        expect(actionMenus.readLabels()).toContain('Remove from Library');
-      });
+      expect(await screen.findByTestId(eventSaveTestId)).toBeSelected();
     });
   });
 
   describe('overflow menu', () => {
-    it('saves a song from the menu', async () => {
-      const actionMenus = observeActionMenus();
-      await renderApp(LAUFEY_RESULTS);
-      await fireEvent.press(
-        await screen.findByRole('button', {
-          name: 'More options for Lover Girl',
-        }),
-      );
+    it('saves the song and opens its artist', async () => {
+      const showActionSheet = jest
+        .spyOn(ActionSheetIOS, 'showActionSheetWithOptions')
+        .mockImplementation(() => {});
+      await renderApp(LAUFEY_RESULTS_URL);
+      const menuButton = await screen.findByRole('button', {
+        name: 'More options for Lover Girl',
+      });
 
-      await actionMenus.choose('Save to Library');
+      await fireEvent.press(menuButton);
+      const [menuOptions, selectMenuOption] = showActionSheet.mock.calls[0];
+      expect(menuOptions.options).toEqual([
+        'Save to Library',
+        'Go to Artist',
+        'Cancel',
+      ]);
 
+      await act(() => selectMenuOption(0));
+      await waitFor(() => {
+        expect(screen.getByTestId('save-track_lover_girl')).toBeSelected();
+      });
+
+      await act(() => selectMenuOption(1));
       expect(
-        await screen.findByRole('button', {
-          name: 'Remove Lover Girl from Library',
-        }),
-      ).toBeSelected();
-    });
-
-    it('opens the artist from the menu', async () => {
-      const actionMenus = observeActionMenus();
-      await renderApp(LAUFEY_RESULTS);
-      await fireEvent.press(
-        await screen.findByRole('button', {
-          name: 'More options for Lover Girl',
-        }),
-      );
-
-      await actionMenus.choose('Go to Artist');
-
-      expect(await screen.findByText('36.2M monthly listeners')).toBeTruthy();
+        await screen.findByText('36.2M monthly listeners'),
+      ).toBeOnTheScreen();
     });
   });
 });

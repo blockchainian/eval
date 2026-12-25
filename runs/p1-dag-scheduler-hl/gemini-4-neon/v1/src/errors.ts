@@ -1,4 +1,8 @@
-import type { ValidationErrorCode } from './types.ts';
+export type ValidationErrorCode =
+  | 'INVALID_CONFIGURATION'
+  | 'DUPLICATE_TASK'
+  | 'UNKNOWN_DEPENDENCY'
+  | 'CYCLE_DETECTED';
 
 export class SchedulerValidationError extends Error {
   readonly code: ValidationErrorCode;
@@ -10,16 +14,12 @@ export class SchedulerValidationError extends Error {
   }
 }
 
-export class InvalidConfigError extends SchedulerValidationError {
+export class InvalidConfigurationError extends SchedulerValidationError {
   readonly setting: string;
-  readonly taskId?: string;
 
-  constructor(setting: string, message: string, taskId?: string) {
-    super('INVALID_CONFIG', message);
+  constructor(setting: string, reason: string) {
+    super('INVALID_CONFIGURATION', `Invalid configuration for "${setting}": ${reason}`);
     this.setting = setting;
-    if (taskId !== undefined) {
-      this.taskId = taskId;
-    }
   }
 }
 
@@ -27,7 +27,7 @@ export class DuplicateTaskError extends SchedulerValidationError {
   readonly taskId: string;
 
   constructor(taskId: string) {
-    super('DUPLICATE_TASK', `Duplicate task ID: "${taskId}"`);
+    super('DUPLICATE_TASK', `Duplicate task identifier "${taskId}"`);
     this.taskId = taskId;
   }
 }
@@ -46,14 +46,11 @@ export class UnknownDependencyError extends SchedulerValidationError {
   }
 }
 
-export class CyclicDependencyError extends SchedulerValidationError {
+export class CycleDetectedError extends SchedulerValidationError {
   readonly cycle: readonly string[];
 
   constructor(cycle: readonly string[]) {
-    super(
-      'CYCLIC_DEPENDENCY',
-      `Dependency cycle detected: ${cycle.join(' -> ')}`
-    );
+    super('CYCLE_DETECTED', `Dependency cycle detected: ${cycle.join(' -> ')}`);
     this.cycle = Object.freeze([...cycle]);
   }
 }

@@ -1,5 +1,7 @@
-import { IconButton } from '@/components/ui/icon-button';
-import { useSetItemSaved } from '@/hooks/use-set-item-saved';
+import { StyleSheet } from 'react-native';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
+import { Icon } from '@/components/ui/icon';
+import { useSaveItem } from '@/hooks/use-catalog-mutations';
 import { colors } from '@/theme';
 
 export interface SaveButtonProps {
@@ -9,21 +11,33 @@ export interface SaveButtonProps {
 }
 
 export function SaveButton({ itemId, itemTitle, isSaved }: SaveButtonProps) {
-  const setItemSaved = useSetItemSaved();
+  const saveItem = useSaveItem();
 
   return (
-    <IconButton
-      testID={`save-button-${itemId}`}
+    <HapticPressable
+      testID={`save-${itemId}`}
       accessibilityLabel={
-        isSaved
-          ? `Remove ${itemTitle} from Library`
-          : `Save ${itemTitle} to Library`
+        isSaved ? `Remove ${itemTitle} from Library` : `Save ${itemTitle} to Library`
       }
       accessibilityState={{ selected: isSaved }}
-      symbolName={isSaved ? 'checkmark.circle.fill' : 'plus.circle'}
-      symbolSize={20}
-      tintColor={isSaved ? colors.accent : colors.textSecondary}
-      onPress={() => setItemSaved({ itemId, isSaved: !isSaved })}
-    />
+      onPress={() => saveItem.mutate({ itemId, isSaved: !isSaved })}
+      style={styles.button}
+    >
+      <Icon
+        name={isSaved ? 'saved' : 'save'}
+        size={18}
+        color={isSaved ? colors.accent : colors.textSecondary}
+      />
+    </HapticPressable>
   );
 }
+
+const styles = StyleSheet.create({
+  button: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -13,
+  },
+});

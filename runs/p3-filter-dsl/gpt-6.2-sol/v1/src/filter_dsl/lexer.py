@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from enum import Enum
-from string import ascii_letters, digits
 
 from .errors import LexError
 
@@ -38,8 +37,6 @@ class Token:
     position: int
 
 
-_IDENT_START = frozenset(ascii_letters + "_")
-_IDENT_CONTINUE = _IDENT_START.union(digits)
 _KEYWORDS = {
     "and": TokenType.AND,
     "or": TokenType.OR,
@@ -67,46 +64,50 @@ _SYMBOLS = {
 _ESCAPES = {"\\": "\\", '"': '"', "'": "'", "n": "\n", "t": "\t"}
 
 
-def _scan_string(source: str, start: int) -> tuple[Token, int]:
+def _is_identifier_start(character: str) -> bool:
+    return character == "_" or character.isascii() and character.isalpha()
+
+
+def _is_digit(character: str) -> bool:
+    return "0" <= character <= "9"
+
+
+def _scan_string(source: str, start: int) -> tuple[str, int]:
     quote = source[start]
-    position = start + 1
     characters: list[str] = []
+    position = start + 1
     while position < len(source):
         character = source[position]
         if character == quote:
-            return Token(TokenType.STRING, "".join(characters), start), position + 1
-
+            return "".join(characters), position + 1
         if character == "\\":
-            escape = _ESCAPES.get(source[position + 1 : position + 2])
-            if escape is None:
-                raise LexError("Invalid string escape", position)
-            characters.append(escape)
+            if position + 1 == len(source):
+                break
+            escaped = _ESCAPES.get(source[position + 1])
+            if escaped is None:
+                raise LexError("Invalid escape sequence", position)
+            characters.append(escaped)
             position += 2
         else:
             characters.append(character)
             position += 1
-
     raise LexError("Unterminated string", start)
 
 
 def _scan_number(source: str, start: int) -> int:
-    position = start
-    if source[start] == "-":
-        position += 1
-    if position == len(source) or source[position] not in digits:
+    position = start + (source[start] == "-")
+    if position == len(source) or not _is_digit(source[position]):
         raise LexError("Expected a digit after '-'", start)
 
-    while position < len(source) and source[position] in digits:
+    while position < len(source) and _is_digit(source[position]):
         position += 1
-
     if position < len(source) and source[position] == ".":
         dot = position
         position += 1
-        while position < len(source) and source[position] in digits:
+        while position < len(source) and _is_digit(source[position]):
             position += 1
         if position == dot + 1:
-            raise LexError("Expected a digit after the decimal point", dot)
-
+            raise LexError("Expected a digit after decimal point", dot)
     return position
 
 
@@ -115,36 +116,37 @@ def tokenize(source: str) -> list[Token]:
     position = 0
     while position < len(source):
         start = position
-        character = source[start]
+        character = source[position]
+        position += 1
         if character in " \t\n\r":
-            position += 1
             continue
-
-        if character in _IDENT_START:
-            position += 1
-            while position < len(source) and source[position] in _IDENT_CONTINUE:
+        if _is_identifier_start(character):
+            while position < len(source):
+                following = source[position]
+                if not (_is_identifier_start(following) or _is_digit(following)):
+                    break
                 position += 1
-            value = source[start:position]
-            token_type = _KEYWORDS.get(value.lower(), TokenType.IDENT)
+            spelling = source[start:position]
+            normalized = spelling.lower()
+            token_type = _KEYWORDS.get(normalized, TokenType.IDENT)
             if token_type in (TokenType.BOOL, TokenType.NULL):
-                value = value.lower()
-            token = Token(token_type, value, start)
-        elif character in ("'", '"'):
-            token, position = _scan_string(source, start)
-        elif character == "-" or character in digits:
+                spelling = normalized
+        elif character in "\"'":
+            spelling, position = _scan_string(source, start)
+            token_type = TokenType.STRING
+        elif _is_digit(character) or character == "-":
             position = _scan_number(source, start)
-            token = Token(TokenType.NUMBER, source[start:position], start)
+            spelling = source[start:position]
+            token_type = TokenType.NUMBER
         else:
-            symbol = source[start : start + 2]
-            if symbol not in _SYMBOLS:
-                symbol = character
-            symbol_type = _SYMBOLS.get(symbol)
+            if character in "=!<>" and source[position:position + 1] == "=":
+                position += 1
+            spelling = source[start:position]
+            symbol_type = _SYMBOLS.get(spelling)
             if symbol_type is None:
                 raise LexError(f"Unexpected character {character!r}", start)
-            position += len(symbol)
-            token = Token(symbol_type, symbol, start)
-
-        tokens.append(token)
+            token_type = symbol_type
+        tokens.append(Token(token_type, spelling, start))
 
     tokens.append(Token(TokenType.EOF, "", len(source)))
     return tokens

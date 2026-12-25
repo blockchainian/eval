@@ -1,41 +1,39 @@
 import { NextResponse } from 'next/server';
 import { DEFAULT_EVENT_SLUG, getMockApiBaseUrl } from '@/config/env';
 
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const rawSlug = searchParams.get('slug')?.trim();
-  const slug = rawSlug && /^[a-z0-9-]+$/i.test(rawSlug) ? rawSlug : DEFAULT_EVENT_SLUG;
+const DEFAULT_CALENDAR_FILENAME = `${DEFAULT_EVENT_SLUG}.ics`;
 
-  const upstreamUrl = `${getMockApiBaseUrl()}/api/events/${encodeURIComponent(slug)}/calendar.ics`;
+export async function GET(): Promise<Response> {
+  const upstreamUrl = `${getMockApiBaseUrl()}/api/events/${DEFAULT_EVENT_SLUG}/calendar.ics`;
 
   try {
     const upstreamResponse = await fetch(upstreamUrl, {
       cache: 'no-store',
-      headers: {
-        Accept: 'text/calendar',
-      },
     });
 
     if (!upstreamResponse.ok) {
       return NextResponse.json(
-        { error: 'Unable to download event calendar file.' },
-        { status: upstreamResponse.status },
+        { error: 'Unable to fetch event calendar file.' },
+        { status: 502 },
       );
     }
 
-    const icsContent = await upstreamResponse.text();
+    const calendarBody = await upstreamResponse.text();
+    const contentDisposition =
+      upstreamResponse.headers.get('content-disposition') ??
+      `attachment; filename="${DEFAULT_CALENDAR_FILENAME}"`;
 
-    return new NextResponse(icsContent, {
-      status: 200,
+    return new Response(calendarBody, {
+      status: upstreamResponse.status,
       headers: {
         'Content-Type': 'text/calendar; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${slug}.ics"`,
+        'Content-Disposition': contentDisposition,
         'Cache-Control': 'no-store',
       },
     });
   } catch {
     return NextResponse.json(
-      { error: 'Calendar service is currently unavailable.' },
+      { error: 'Unable to reach calendar service.' },
       { status: 502 },
     );
   }

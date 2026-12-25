@@ -1,5 +1,6 @@
-from .api import CompiledFilter, compile_filter, evaluate
 from .errors import FilterError, FilterEvaluationError, FilterSyntaxError
+from .parser import compile_filter, evaluate
+from .program import CompiledFilter
 
 __all__ = [
     "CompiledFilter",

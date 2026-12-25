@@ -1,53 +1,62 @@
-import { SectionHeading } from '@/features/event/components/section-heading';
-import type { EventDetail, EventRichTextSegment } from '@/types/event';
+import { SectionHeading } from '@/components/ui/section-heading';
+import type { EventAboutBlock, EventDetail, EventRichTextSegment } from '@/types/event';
+import { cn } from '@/utils/cn';
 
-interface EventAboutProps {
-  about: EventDetail['about'];
-}
-
-export function EventAbout({ about }: EventAboutProps) {
+export function EventAbout({ about }: { about: EventDetail['about'] }) {
   return (
-    <section aria-labelledby="about-event-heading">
-      <SectionHeading id="about-event-heading">{about.heading}</SectionHeading>
+    <section className="mt-6 max-md:mt-8">
+      <SectionHeading>{about.heading}</SectionHeading>
 
-      <div className="mt-[17px] text-base/6 break-words">
-        {about.blocks.map((block) => {
-          const segments = block.segments.map((segment, segmentIndex) => (
-            <RichTextSegment key={segmentIndex} segment={segment} />
-          ));
-
-          // A subheading sits directly on top of the paragraph it introduces.
-          if (block.type === 'subheading') {
-            return <h3 key={block.id}>{segments}</h3>;
-          }
-
-          return (
-            <p key={block.id} className="mb-5 last:mb-0">
-              {segments}
-            </p>
-          );
-        })}
+      <div className="mt-4 leading-6 [overflow-wrap:anywhere]">
+        {about.blocks.map((block, index) => (
+          <AboutBlock
+            key={block.id}
+            block={block}
+            className={getBlockSpacing(about.blocks[index - 1])}
+          />
+        ))}
       </div>
     </section>
   );
 }
 
-function RichTextSegment({ segment }: { segment: EventRichTextSegment }) {
-  const segmentClassName = segment.bold ? 'font-semibold' : undefined;
+function getBlockSpacing(previousBlock: EventAboutBlock | undefined): string {
+  if (!previousBlock || previousBlock.type === 'subheading') {
+    return 'mt-0';
+  }
 
+  return 'mt-5';
+}
+
+function AboutBlock({ block, className }: { block: EventAboutBlock; className: string }) {
+  const segments = block.segments.map((segment, index) => (
+    <AboutSegment key={index} segment={segment} />
+  ));
+
+  if (block.type === 'subheading') {
+    return <h3 className={cn('font-semibold', className)}>{segments}</h3>;
+  }
+
+  return <p className={className}>{segments}</p>;
+}
+
+function AboutSegment({ segment }: { segment: EventRichTextSegment }) {
   if (segment.href) {
     return (
-      // Vertical padding on inline text enlarges the tap target without moving the lines.
       <a
         href={segment.href}
         target="_blank"
         rel="noreferrer"
-        className="py-3 text-secondary underline decoration-black/20 decoration-1 underline-offset-4 hover:text-primary"
+        className="text-[#64686c] underline decoration-[#d3d5d8] underline-offset-[5px] hover:text-[var(--text-primary)] max-md:py-3"
       >
-        <span className={segmentClassName}>{segment.text}</span>
+        {segment.text}
       </a>
     );
   }
 
-  return <span className={segmentClassName}>{segment.text}</span>;
+  if (segment.bold) {
+    return <strong className="font-semibold">{segment.text}</strong>;
+  }
+
+  return segment.text;
 }

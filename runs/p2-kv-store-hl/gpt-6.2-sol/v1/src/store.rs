@@ -1,270 +1,244 @@
 use std::collections::BTreeMap;
 use std::ops::Bound::{Included, Unbounded};
-use std::sync::atomic::AtomicU64;
 
 use crate::clock::Clock;
-use crate::{Entry, StoreError, WriteMetadata, WriteOptions};
+use crate::StoreError;
 
-/// An in-memory store whose active transactions are visible to all operations.
-#[derive(Debug)]
-pub struct KvStore {
-    clock: Clock,
-    entries: BTreeMap<String, Entry>,
-    // A None value is a deletion that hides entries in enclosing scopes.
-    transactions: Vec<BTreeMap<String, Option<Entry>>>,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub key: String,
+    pub value: Vec<u8>,
+    pub version: u64,
+    pub expires_at: Option<u64>,
 }
 
-impl Default for KvStore {
-    fn default() -> Self {
-        Self {
-            clock: Clock::System,
-            entries: BTreeMap::new(),
-            transactions: Vec::new(),
-        }
+impl Entry {
+    fn is_live_at(&self, now_ms: u64) -> bool {
+        self.expires_at.is_none_or(|expires_at| now_ms < expires_at)
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriteMetadata {
+    pub version: u64,
+    pub expires_at: Option<u64>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct WriteOptions {
+    pub ttl_ms: Option<u64>,
+    pub only_if_absent: bool,
+    pub only_if_present: bool,
+    pub expected_version: Option<u64>,
+}
+
+/// An in-memory store whose active transaction is visible to every operation.
+#[derive(Default)]
+pub struct KvStore {
+    entries: BTreeMap<String, Entry>,
+    // Each frame records a key's original entry on the first change in that frame.
+    undo_frames: Vec<BTreeMap<String, Option<Entry>>>,
+    clock: Clock,
+}
+
 impl KvStore {
-    /// Creates an empty store using system time.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Creates an empty store with an adjustable clock.
-    pub fn with_manual_time(timestamp_ms: u64) -> Self {
-        Self {
-            clock: Clock::Manual(AtomicU64::new(timestamp_ms)),
-            ..Self::default()
-        }
+    pub fn with_manual_clock(timestamp_ms: u64) -> Self {
+        let store = Self::new();
+        store.set_time(timestamp_ms);
+        store
     }
 
-    /// Returns the current timestamp in milliseconds.
     pub fn now_ms(&self) -> u64 {
         self.clock.now_ms()
     }
 
-    /// Sets the manual clock to an absolute timestamp in milliseconds.
-    ///
-    /// Panics if the store uses the system clock.
+    /// Switches to manual time at the given Unix epoch timestamp in milliseconds.
     pub fn set_time(&self, timestamp_ms: u64) {
-        self.clock.set(timestamp_ms);
+        self.clock.set_time(timestamp_ms);
     }
 
-    /// Advances the manual clock with saturation and returns its new timestamp.
-    ///
-    /// Panics if the store uses the system clock.
+    /// Switches to manual time and advances from the current timestamp.
     pub fn advance_time(&self, elapsed_ms: u64) -> u64 {
-        self.clock.advance(elapsed_ms)
+        self.clock.advance_time(elapsed_ms)
     }
 
-    /// Returns a copy of the live entry, if any.
     pub fn get(&self, key: &str) -> Result<Option<Entry>, StoreError> {
         validate_key(key)?;
-
-        Ok(self.find_live(key, self.now_ms()).cloned())
+        Ok(self.live_entry(key, self.now_ms()).cloned())
     }
 
-    /// Writes a value unconditionally and without expiration.
     pub fn put(
         &mut self,
-        key: &str,
+        key: impl Into<String>,
         value: impl Into<Vec<u8>>,
     ) -> Result<WriteMetadata, StoreError> {
         self.put_with_options(key, value, WriteOptions::default())
     }
 
-    /// Writes a value with the specified preconditions and expiration.
     pub fn put_with_options(
         &mut self,
-        key: &str,
+        key: impl Into<String>,
         value: impl Into<Vec<u8>>,
         options: WriteOptions,
     ) -> Result<WriteMetadata, StoreError> {
-        validate_key(key)?;
+        let key = key.into();
+        validate_key(&key)?;
+        let value = value.into();
 
         let now_ms = self.now_ms();
-        let actual = self.find_live(key, now_ms).map(|entry| entry.version);
-        if options.only_if_absent && actual.is_some() {
-            return Err(StoreError::KeyAlreadyExists { key: key.into() });
+        let actual_version = self.live_entry(&key, now_ms).map(|entry| entry.version);
+        if options.only_if_absent && actual_version.is_some() {
+            return Err(StoreError::KeyAlreadyExists { key });
         }
-        if options.only_if_present && actual.is_none() {
-            return Err(StoreError::KeyNotFound { key: key.into() });
+        if options.only_if_present && actual_version.is_none() {
+            return Err(StoreError::KeyNotFound { key });
         }
         if let Some(expected) = options.expected_version {
-            check_version(key, expected, actual)?;
+            check_version(&key, expected, actual_version)?;
         }
 
-        let version = actual.map_or(1, |version| version + 1);
+        let version = actual_version.map_or(1, |version| version + 1);
         let expires_at = options.ttl_ms.map(|ttl_ms| now_ms.saturating_add(ttl_ms));
         let entry = Entry {
-            key: key.into(),
-            value: value.into(),
+            key: key.clone(),
+            value,
             version,
             expires_at,
         };
-        self.record(key.into(), Some(entry));
-
+        let previous = self.entries.insert(key.clone(), entry);
+        self.record_change(key, previous);
         Ok(WriteMetadata {
             version,
             expires_at,
         })
     }
 
-    /// Deletes a key and reports whether a live entry was removed.
     pub fn delete(&mut self, key: &str) -> Result<bool, StoreError> {
-        self.delete_matching(key, None)
-    }
-
-    /// Deletes a live key only if its version matches.
-    pub fn delete_if_version(&mut self, key: &str, expected: u64) -> Result<bool, StoreError> {
-        self.delete_matching(key, Some(expected))
-    }
-
-    /// Returns live entries with the given prefix in key order.
-    pub fn scan_prefix(&self, prefix: &str, limit: Option<usize>) -> Vec<Entry> {
-        if limit == Some(0) {
-            return Vec::new();
+        validate_key(key)?;
+        if self.live_entry(key, self.now_ms()).is_none() {
+            return Ok(false);
         }
 
+        self.remove_live_key(key);
+        Ok(true)
+    }
+
+    pub fn delete_if_version(&mut self, key: &str, expected: u64) -> Result<bool, StoreError> {
+        validate_key(key)?;
+        let actual_version = self
+            .live_entry(key, self.now_ms())
+            .map(|entry| entry.version);
+        check_version(key, expected, actual_version)?;
+
+        self.remove_live_key(key);
+        Ok(true)
+    }
+
+    pub fn scan_prefix(&self, prefix: &str, limit: Option<usize>) -> Vec<Entry> {
         let now_ms = self.now_ms();
-        self.collect_visible(prefix, now_ms)
-            .into_values()
+        self.entries
+            .range::<str, _>((Included(prefix), Unbounded))
+            .take_while(|(key, _)| key.starts_with(prefix))
+            .filter(|(_, entry)| entry.is_live_at(now_ms))
             .take(limit.unwrap_or(usize::MAX))
-            .cloned()
+            .map(|(_, entry)| entry.clone())
             .collect()
     }
 
-    /// Returns the number of live keys in the current view.
     pub fn len(&self) -> usize {
-        self.collect_visible("", self.now_ms()).len()
+        let now_ms = self.now_ms();
+        self.entries
+            .values()
+            .filter(|entry| entry.is_live_at(now_ms))
+            .count()
     }
 
-    /// Reports whether the current view contains any live keys.
     pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        let now_ms = self.now_ms();
+        !self.entries.values().any(|entry| entry.is_live_at(now_ms))
     }
 
-    /// Removes expired entries belonging to the current scope.
-    ///
-    /// Inside a transaction, each removed entry becomes a deletion so that
-    /// entries in enclosing scopes remain hidden.
+    /// Removes expired entries written in the active scope.
     pub fn cleanup_expired(&mut self) -> usize {
         let now_ms = self.now_ms();
-        if let Some(transaction) = self.transactions.last_mut() {
-            let mut removed = 0;
-            for change in transaction.values_mut() {
-                if change
-                    .as_ref()
-                    .is_some_and(|entry| entry.is_expired(now_ms))
+        let before = self.entries.len();
+        if let Some(frame) = self.undo_frames.last() {
+            for key in frame.keys() {
+                if self
+                    .entries
+                    .get(key)
+                    .is_some_and(|entry| !entry.is_live_at(now_ms))
                 {
-                    *change = None;
-                    removed += 1;
+                    // Keep the undo record so rollback can restore the outer entry.
+                    self.entries.remove(key);
                 }
             }
-            removed
         } else {
-            let before = self.entries.len();
-            self.entries.retain(|_, entry| !entry.is_expired(now_ms));
-            before - self.entries.len()
+            self.entries.retain(|_, entry| entry.is_live_at(now_ms));
         }
+        before - self.entries.len()
     }
 
-    /// Opens a new transaction inside the current scope.
     pub fn begin(&mut self) {
-        self.transactions.push(BTreeMap::new());
+        self.undo_frames.push(BTreeMap::new());
     }
 
-    /// Returns the current nesting depth.
     pub fn transaction_depth(&self) -> usize {
-        self.transactions.len()
+        self.undo_frames.len()
     }
 
-    /// Applies the innermost transaction's changes to its enclosing scope.
     pub fn commit(&mut self) -> Result<(), StoreError> {
-        let transaction = self
-            .transactions
+        let frame = self
+            .undo_frames
             .pop()
             .ok_or(StoreError::NoActiveTransaction)?;
-
-        for (key, change) in transaction {
-            self.record(key, change);
+        if let Some(parent) = self.undo_frames.last_mut() {
+            for (key, previous) in frame {
+                parent.entry(key).or_insert(previous);
+            }
         }
         Ok(())
     }
 
-    /// Discards the innermost transaction's changes.
     pub fn rollback(&mut self) -> Result<(), StoreError> {
-        self.transactions
+        let frame = self
+            .undo_frames
             .pop()
-            .map(|_| ())
-            .ok_or(StoreError::NoActiveTransaction)
-    }
-
-    fn find_live(&self, key: &str, now_ms: u64) -> Option<&Entry> {
-        for transaction in self.transactions.iter().rev() {
-            if let Some(change) = transaction.get(key) {
-                return change.as_ref().filter(|entry| !entry.is_expired(now_ms));
-            }
-        }
-
-        self.entries
-            .get(key)
-            .filter(|entry| !entry.is_expired(now_ms))
-    }
-
-    fn collect_visible<'a>(&'a self, prefix: &'a str, now_ms: u64) -> BTreeMap<&'a str, &'a Entry> {
-        let mut visible: BTreeMap<_, _> = with_prefix(&self.entries, prefix)
-            .filter(|(_, entry)| !entry.is_expired(now_ms))
-            .collect();
-
-        for transaction in &self.transactions {
-            for (key, change) in with_prefix(transaction, prefix) {
-                if let Some(entry) = change.as_ref().filter(|entry| !entry.is_expired(now_ms)) {
-                    visible.insert(key, entry);
-                } else {
-                    visible.remove(key);
+            .ok_or(StoreError::NoActiveTransaction)?;
+        for (key, previous) in frame {
+            match previous {
+                Some(entry) => {
+                    self.entries.insert(key, entry);
+                }
+                None => {
+                    self.entries.remove(&key);
                 }
             }
         }
-        visible
+        Ok(())
     }
 
-    fn delete_matching(&mut self, key: &str, expected: Option<u64>) -> Result<bool, StoreError> {
-        validate_key(key)?;
-
-        let actual = self
-            .find_live(key, self.now_ms())
-            .map(|entry| entry.version);
-        if let Some(expected) = expected {
-            check_version(key, expected, actual)?;
-        }
-        if actual.is_none() {
-            return Ok(false);
-        }
-
-        self.record(key.into(), None);
-        Ok(true)
+    fn live_entry(&self, key: &str, now_ms: u64) -> Option<&Entry> {
+        self.entries
+            .get(key)
+            .filter(|entry| entry.is_live_at(now_ms))
     }
 
-    fn record(&mut self, key: String, change: Option<Entry>) {
-        if let Some(transaction) = self.transactions.last_mut() {
-            transaction.insert(key, change);
-        } else if let Some(entry) = change {
-            self.entries.insert(key, entry);
-        } else {
-            self.entries.remove(&key);
+    fn remove_live_key(&mut self, key: &str) {
+        if let Some((key, entry)) = self.entries.remove_entry(key) {
+            self.record_change(key, Some(entry));
         }
     }
-}
 
-fn with_prefix<'a, V>(
-    entries: &'a BTreeMap<String, V>,
-    prefix: &'a str,
-) -> impl Iterator<Item = (&'a str, &'a V)> {
-    entries
-        .range::<str, _>((Included(prefix), Unbounded))
-        .take_while(move |(key, _)| key.starts_with(prefix))
-        .map(|(key, value)| (key.as_str(), value))
+    fn record_change(&mut self, key: String, previous: Option<Entry>) {
+        if let Some(frame) = self.undo_frames.last_mut() {
+            frame.entry(key).or_insert(previous);
+        }
+    }
 }
 
 fn validate_key(key: &str) -> Result<(), StoreError> {
@@ -277,7 +251,7 @@ fn validate_key(key: &str) -> Result<(), StoreError> {
 fn check_version(key: &str, expected: u64, actual: Option<u64>) -> Result<(), StoreError> {
     if actual != Some(expected) {
         return Err(StoreError::VersionMismatch {
-            key: key.into(),
+            key: key.to_owned(),
             expected,
             actual,
         });

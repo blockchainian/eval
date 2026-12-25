@@ -1,21 +1,19 @@
 export const colors = {
   background: '#141115',
   artistBackground: '#111111',
-  stickyHeader: '#211E21',
-  searchField: '#373438',
-  filterChip: '#403E41',
+  searchHeaderBackground: '#211E21',
+  searchFieldBackground: '#373438',
+  filterChipBackground: '#403E41',
   surface: '#1F1B22',
   surfaceElevated: '#2A252E',
   surfacePressed: '#342E39',
   textPrimary: '#FFFFFF',
   textSecondary: '#B3B3B3',
   textMuted: '#8A868E',
-  textOnLight: '#111111',
   accent: '#1ED860',
   accentPressed: '#17B951',
   border: '#343038',
-  borderStrong: '#6A6570',
-  clipBorder: '#7A767E',
+  borderStrong: '#7A767E',
   verifiedBlue: '#1978F4',
   tabBarBackground: '#121014',
   white: '#FFFFFF',
@@ -36,17 +34,14 @@ export const radius = {
   sm: 6,
   md: 8,
   lg: 10,
-  xl: 16,
+  xl: 14,
   pill: 999,
 } as const;
-
-export const TAB_BAR_CONTENT_HEIGHT = 56;
-export const TAB_BAR_GRADIENT_OVERHANG = 24;
 
 export const typography = {
   heroTitle: {
     fontSize: 50,
-    lineHeight: 56,
+    lineHeight: 54,
     fontWeight: '800' as const,
     letterSpacing: -1.2,
   },
@@ -58,13 +53,13 @@ export const typography = {
   },
   sectionTitle: {
     fontSize: 20,
-    lineHeight: 25,
+    lineHeight: 24,
     fontWeight: '700' as const,
     letterSpacing: -0.3,
   },
   rowTitle: {
     fontSize: 16,
-    lineHeight: 21,
+    lineHeight: 20,
     fontWeight: '600' as const,
   },
   body: {
@@ -85,6 +80,8 @@ export const typography = {
   tabLabel: {
     fontSize: 10,
     lineHeight: 13,
-    fontWeight: '600' as const,
+    fontWeight: '500' as const,
   },
 } as const;
+
+export const TAB_BAR_CONTENT_OFFSET = 88;

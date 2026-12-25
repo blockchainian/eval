@@ -14,37 +14,37 @@ impl Clock for SystemClock {
         let elapsed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
-        u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        elapsed.as_millis().try_into().unwrap_or(u64::MAX)
     }
 }
 
 #[derive(Debug)]
 pub struct ManualClock {
-    now_ms: AtomicU64,
+    timestamp_ms: AtomicU64,
 }
 
 impl ManualClock {
     pub fn new(initial_ms: u64) -> Self {
         Self {
-            now_ms: AtomicU64::new(initial_ms),
+            timestamp_ms: AtomicU64::new(initial_ms),
         }
     }
 
     pub fn advance(&self, delta_ms: u64) {
         let _ = self
-            .now_ms
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |now| {
-                Some(now.saturating_add(delta_ms))
+            .timestamp_ms
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |now_ms| {
+                Some(now_ms.saturating_add(delta_ms))
             });
     }
 
     pub fn set(&self, now_ms: u64) {
-        self.now_ms.store(now_ms, Ordering::Relaxed);
+        self.timestamp_ms.store(now_ms, Ordering::Relaxed);
     }
 }
 
 impl Clock for ManualClock {
     fn now_ms(&self) -> u64 {
-        self.now_ms.load(Ordering::Relaxed)
+        self.timestamp_ms.load(Ordering::Relaxed)
     }
 }

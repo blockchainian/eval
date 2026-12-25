@@ -1,5 +1,17 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-canvas: var(--surface-canvas);
+  --color-card: var(--surface-card);
+  --color-elevated: var(--surface-elevated);
+  --color-control: var(--surface-control);
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-tertiary: var(--text-tertiary);
+  --color-hairline: var(--border-subtle);
+  --color-countdown: var(--accent-countdown);
+}
+
 :root {
   --surface-canvas: #f3f5f7;
   --surface-card: #f8f8fa;
@@ -10,52 +22,7 @@
   --text-tertiary: #878c94;
   --border-subtle: rgba(19, 21, 23, 0.08);
   --accent-event: #d9132d;
-  /* Darkened from #c85d17 so small countdown text meets WCAG AA (4.5:1). */
-  --accent-countdown: #b04a0b;
-}
-
-@theme inline {
-  --color-canvas: var(--surface-canvas);
-  --color-card: var(--surface-card);
-  --color-elevated: var(--surface-elevated);
-  --color-control: var(--surface-control);
-  --color-ink: var(--text-primary);
-  --color-ink-muted: var(--text-secondary);
-  --color-ink-faint: var(--text-tertiary);
-  --color-hairline: var(--border-subtle);
-  --color-countdown: var(--accent-countdown);
-}
-
-@utility focus-ring {
-  outline: none;
-
-  &:focus-visible {
-    outline: 2px solid var(--text-primary);
-    outline-offset: 2px;
-  }
-}
-
-/*
- * Gives a text link inside running copy a 44px tap target on mobile.
- * The negative margin cancels the extra height so line spacing is unchanged.
- */
-@utility inline-tap-target {
-  @media (width < 48rem) {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin-block: -12px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  ::before,
-  ::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-  }
+  --accent-countdown: #b34f0e;
 }
 
 body {
@@ -63,4 +30,15 @@ body {
   color: var(--text-primary);
   font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

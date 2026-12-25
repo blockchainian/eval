@@ -1,128 +1,134 @@
-"""Parse tokens into an immutable expression tree."""
-
-from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import TypeAlias
+from typing import cast
 
 from .errors import FilterSyntaxError
-from .lexer import Scalar, Token, tokenize
+from .lexer import Scalar, Token, scan_tokens
 
-_COMPARISONS = frozenset({"==", "!=", "<", "<=", ">", ">=", "IN", "CONTAINS"})
-_PRECEDENCE = {"OR": 1, "AND": 2, "NOT": 3}
+_COMPARISONS = {"==", "!=", "<", "<=", ">", ">=", "in", "contains"}
+_PRECEDENCE = {"(": 0, "or": 1, "and": 2, "not": 3}
 
 
 @dataclass(frozen=True, slots=True)
-class Compare:
+class Comparison:
     path: tuple[str, ...]
     operator: str
     operand: Scalar | tuple[Scalar, ...]
 
 
 @dataclass(frozen=True, slots=True)
-class Negate:
-    operand: "Expression"
+class Jump:
+    when: bool
+    target: int
 
 
 @dataclass(frozen=True, slots=True)
-class Boolean:
-    operator: str
-    left: "Expression"
-    right: "Expression"
+class Negate:
+    pass
 
 
-Expression: TypeAlias = Compare | Negate | Boolean
+Instruction = Comparison | Jump | Negate
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingOperator:
+    kind: str
+    instruction_index: int = -1
 
 
 class _Parser:
-    def __init__(self, source: str) -> None:
-        self.tokens: Iterator[Token] = tokenize(source)
-        self.current: Token = next(self.tokens)
+    def __init__(self, expression: str) -> None:
+        self._tokens = scan_tokens(expression)
+        self._current = next(self._tokens)
+        self._instructions: list[Instruction] = []
+        self._operators: list[_PendingOperator] = []
 
-    def advance(self) -> Token:
-        previous = self.current
-        self.current = next(self.tokens)
-        return previous
+    def _advance(self) -> Token:
+        token = self._current
+        self._current = next(self._tokens)
+        return token
 
-    def require(self, kind: str, message: str) -> Token:
-        if self.current.kind != kind:
-            raise FilterSyntaxError(message, self.current.offset)
-        return self.advance()
+    def _expect(self, kind: str, message: str) -> Token:
+        if self._current.kind != kind:
+            raise FilterSyntaxError(message, self._current.offset)
+        return self._advance()
 
-    def read_comparison(self) -> Compare:
-        path: list[str] = []
-        while True:
-            field = self.require("identifier", "Expected a field identifier").value
-            assert isinstance(field, str)
-            path.append(field)
-            if self.current.kind != ".":
-                break
-            self.advance()
-
-        if self.current.kind not in _COMPARISONS:
-            raise FilterSyntaxError("Expected a comparison operator", self.current.offset)
-        operator = self.advance().kind
-        if operator == "IN":
-            return Compare(tuple(path), operator, self.read_list())
-        operand = self.require("literal", "Expected a scalar literal").value
-        return Compare(tuple(path), operator, operand)
-
-    def read_list(self) -> tuple[Scalar, ...]:
-        self.require("[", "Expected '[' after IN")
-        items: list[Scalar] = []
-        if self.current.kind != "]":
+    def _read_list(self) -> tuple[Scalar, ...]:
+        self._expect("[", "Expected '[' after 'in'")
+        operands: list[Scalar] = []
+        if self._current.kind != "]":
             while True:
-                items.append(self.require("literal", "Expected a scalar literal").value)
-                if self.current.kind != ",":
+                operands.append(self._expect("scalar", "Expected a scalar literal").literal)
+                if self._current.kind != ",":
                     break
-                self.advance()
-        self.require("]", "Expected ']' after list elements")
-        return tuple(items)
+                self._advance()
+        self._expect("]", "Expected ']'")
+        return tuple(operands)
 
-    def parse(self) -> Expression:
-        expressions: list[Expression] = []
-        operators: list[str] = []
-        open_groups = 0
-        needs_operand = True
+    def _read_comparison(self) -> Comparison:
+        identifier = self._expect("identifier", "Expected a field name")
+        path = [cast(str, identifier.literal)]
+        while self._current.kind == ".":
+            self._advance()
+            identifier = self._expect("identifier", "Expected a field name after '.'")
+            path.append(cast(str, identifier.literal))
 
+        if self._current.kind not in _COMPARISONS:
+            raise FilterSyntaxError("Expected a comparison operator", self._current.offset)
+        operator = self._advance().kind
+        operand: Scalar | tuple[Scalar, ...]
+        if operator == "in":
+            operand = self._read_list()
+        else:
+            operand = self._expect("scalar", "Expected a scalar literal").literal
+        return Comparison(tuple(path), operator, operand)
+
+    def _finish_operator(self) -> None:
+        operator = self._operators.pop()
+        if operator.kind == "not":
+            self._instructions.append(Negate())
+        else:
+            self._instructions[operator.instruction_index] = Jump(
+                when=operator.kind == "or",
+                target=len(self._instructions),
+            )
+
+    def _finish_group(self) -> None:
+        while self._operators and self._operators[-1].kind != "(":
+            self._finish_operator()
+
+    def parse(self) -> tuple[Instruction, ...]:
+        expecting_operand = True
         while True:
-            kind = self.current.kind
-            if needs_operand:
-                if kind in {"(", "NOT"}:
-                    operators.append(self.advance().kind)
-                    if kind == "(":
-                        open_groups += 1
+            kind = self._current.kind
+            if expecting_operand:
+                if kind in ("not", "("):
+                    self._operators.append(_PendingOperator(self._advance().kind))
                 else:
-                    expressions.append(self.read_comparison())
-                    needs_operand = False
-            elif kind in {"AND", "OR"}:
-                # Reducing equal precedence first makes binary operators left-associative.
-                while operators and _PRECEDENCE.get(operators[-1], 0) >= _PRECEDENCE[kind]:
-                    _reduce(expressions, operators.pop())
-                operators.append(self.advance().kind)
-                needs_operand = True
-            elif kind == ")" and open_groups:
-                while operators[-1] != "(":
-                    _reduce(expressions, operators.pop())
-                operators.pop()
-                open_groups -= 1
-                self.advance()
-            elif kind == "end" and not open_groups:
-                while operators:
-                    _reduce(expressions, operators.pop())
-                return expressions.pop()
+                    self._instructions.append(self._read_comparison())
+                    expecting_operand = False
+            elif kind in ("and", "or"):
+                while self._operators and _PRECEDENCE[self._operators[-1].kind] >= _PRECEDENCE[kind]:
+                    self._finish_operator()
+                # The jump target becomes known when the right operand ends.
+                index = len(self._instructions)
+                self._instructions.append(Jump(when=kind == "or", target=-1))
+                self._operators.append(_PendingOperator(kind, index))
+                self._advance()
+                expecting_operand = True
+            elif kind == ")":
+                self._finish_group()
+                if not self._operators:
+                    raise FilterSyntaxError("Unexpected ')'", self._current.offset)
+                self._operators.pop()
+                self._advance()
+            elif kind == "end":
+                self._finish_group()
+                if self._operators:
+                    raise FilterSyntaxError("Expected ')'", self._current.offset)
+                return tuple(self._instructions)
             else:
-                message = "Expected ')'" if open_groups else "Unexpected trailing token"
-                raise FilterSyntaxError(message, self.current.offset)
+                raise FilterSyntaxError("Expected a boolean operator or ')'", self._current.offset)
 
 
-def _reduce(expressions: list[Expression], operator: str) -> None:
-    right = expressions.pop()
-    if operator == "NOT":
-        expressions.append(Negate(right))
-    else:
-        left = expressions.pop()
-        expressions.append(Boolean(operator, left, right))
-
-
-def parse(source: str) -> Expression:
-    return _Parser(source).parse()
+def parse_filter(expression: str) -> tuple[Instruction, ...]:
+    return _Parser(expression).parse()

@@ -1,6 +1,7 @@
 ## Verification
 - `npm run typecheck`（`tsc --noEmit`）：通过，退出码 0，无任何输出。
-- `npm test`（`node --test tests/*.test.ts`）：通过，退出码 0，43 个测试、14 个 suite，pass 43，fail 0。
+- `npm test`（`node --test tests/*.test.ts`）：通过，退出码 0，64 个测试、16 个 suite 全过，0 失败 / 0 跳过。
+- `SPEC.md` 没有指定只读文件；`modified_template_files` 里只有 `src/index.ts`，按规格改成了四个模块的 re-export，不算违规。
 
 ## Findings
 
@@ -8,17 +9,15 @@
 None.
 
 ### Medium
-1. **同步抛错的任务会让调度递归加深，任务多时会爆栈** (`src/scheduler.ts:211`)
-   - **Evidence**: `value = await task.run(ctx)`（`src/scheduler.ts:211`）在 `task.run` 同步抛错时，`catch` 在同一调用栈里同步执行，接着 `#finishRunningTask`（`src/scheduler.ts:218`）又同步调用 `#startReadyTasks`（`src/scheduler.ts:265`），后者在 `src/scheduler.ts:186` 同步启动下一个就绪任务。`continue-on-error` 模式下，每个重试耗尽且同步抛错的就绪任务都会再叠三层栈帧（`#startReadyTasks` → `#runTask` → `#finishRunningTask`），递归深度与这类任务的数量成正比。这条结论来自静态阅读，没有实际跑出来。
-   - **Impact**: 几千个非 `async` 且同步抛错的任务在 `continue-on-error` 下会触发 `RangeError: Maximum call stack size exceeded`。这个错误可能从 `void this.#runTask(...)` 里逃出去变成未处理的 rejection，也可能让某个任务永远不结算，`run()` 就一直不返回。`SPEC.md` 没规定任务规模，所以按健壮性问题算；候选自己的测试把 `validateGraph` 压到了 20,000 个任务（`tests/scheduler.test.ts:153`），调度器却撑不住同等规模。
+None.
 
 ### Low
-1. **重复 ID 和非法 retry 同时出现时，报错顺序跟 SPEC 列的不一样** (`src/graph.ts:42`)
-   - **Evidence**: `validateGraph` 先调 `validateTaskConfig`（查 id 和 retry，`src/graph.ts:42`），再查重复（`src/graph.ts:43-45`）；`addTask` 也是同样的顺序（`src/scheduler.ts:44-47`）。`SPEC.md` 两处列的顺序都是 id → 重复 → retry。
-   - **Impact**: 一个任务既是重复 ID、retry 又非法时，这里抛 `InvalidConfigError('retry')`，按 SPEC 的顺序应该抛 `DuplicateTaskError`。SPEC 没明说这几项检查之间的优先级，只有这种双重非法的输入才看得出差别。
+1. **`task:start` 监听器里中止后，仍会调用 `run()`** (`src/scheduler.ts:225`)
+   - **Evidence**: `#runAttempts` 在 225 行同步发出 `task:start`，紧接着 228 行直接调用 `task.run(...)`，中间没有再检查 `signal.aborted`。如果监听器在这个事件里中止外部信号，`#abort` 会把其他未启动任务标成 `cancelled`，但当前任务仍带着已中止的 signal 被调用；它正常返回就记为 `succeeded`，`attempts` 为 1。重试的下一次尝试同理：247 行的检查在发事件之前。测试只覆盖了在 `task:complete` 里中止（`tests/scheduler.test.ts:803-858`），没覆盖这条路径。
+   - **Impact**: 这是 `SPEC.md` 第 4、6 条的边界歧义：中止后不应再开始新的尝试，中止前没被调用的任务应为 `cancelled`、`attempts: 0`。规格没明确 `task:start` 已发出但 `run()` 未调用的这一瞬间算不算“已启动”，所以定为 Low。
 
-2. **「同时 reject」的测试其实没测到同时 reject** (`tests/scheduler.test.ts:542`)
-   - **Evidence**: 用例 `marks only the first of several simultaneous rejections as failed` 里 `a`、`b` 都是同步抛错。`a` 在 `#startReadyTasks` 的循环里同步失败并中止整个 run，`b` 根本没启动，是作为未启动任务被取消的（`attempts: 0`）。用例只断言了状态，没断言 `attempts`。
-   - **Impact**: `src/scheduler.ts:190-194` 注释里说的行为没有测试覆盖，也就是多个在跑的任务同一拍 reject 时，只有第一个算 `failed`，其余算 `cancelled`。主要需求的测试都齐，这只是一个边角用例名不副实。
+2. **`addTask` 的“拷贝”对 `run` 不成立，注释与行为不符** (`src/scheduler.ts:47-52`)
+   - **Evidence**: 注释写的是 “Store a copy so that later changes to the caller's object have no effect”，`id`、`deps`、`retry` 确实是快照。但 `run: (ctx) => task.run(ctx)` 在调用时才读原对象的 `task.run`，调用方在 `addTask` 之后替换 `task.run` 会生效。
+   - **Impact**: 不违反 `SPEC.md` 的行为契约，属于局部的内部不一致：同一个任务定义一部分是快照、一部分是活引用，且注释有误导。
 
-COUNTS: H=0 M=1 L=2
+COUNTS: H=0 M=0 L=2

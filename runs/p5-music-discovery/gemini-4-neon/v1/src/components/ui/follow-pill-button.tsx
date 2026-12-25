@@ -1,45 +1,46 @@
 import { Pressable, StyleSheet, Text } from 'react-native';
-import { triggerImpactHaptic } from '@/lib/haptics';
-import { colors } from '@/theme';
+import { triggerSelectionHaptic } from '@/lib/feedback/haptics';
+import { colors, typography } from '@/theme';
 
 export interface FollowPillButtonProps {
   isFollowing: boolean;
-  onPress: () => void;
-  artistName?: string;
-  size?: 'default' | 'compact';
+  artistName: string;
+  compact?: boolean;
   disabled?: boolean;
+  onPress: () => void;
   testID?: string;
 }
 
 export function FollowPillButton({
   isFollowing,
-  onPress,
   artistName,
-  size = 'default',
+  compact = false,
   disabled = false,
+  onPress,
   testID,
 }: FollowPillButtonProps) {
   const label = isFollowing ? 'Following' : 'Follow';
-  const accessibilityLabel = artistName
-    ? `${label} ${artistName}`
-    : label;
+
+  const handlePress = () => {
+    triggerSelectionHaptic();
+    onPress();
+  };
 
   return (
     <Pressable
       testID={testID}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={
+        isFollowing ? `Following ${artistName}` : `Follow ${artistName}`
+      }
       accessibilityState={{ selected: isFollowing, disabled }}
-      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-      onPress={() => {
-        triggerImpactHaptic();
-        onPress();
-      }}
+      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+      onPress={handlePress}
       style={({ pressed }) => [
-        styles.base,
-        size === 'compact' ? styles.compact : styles.defaultSize,
-        isFollowing ? styles.following : styles.notFollowing,
+        styles.button,
+        compact ? styles.compact : styles.regular,
+        isFollowing && styles.following,
         pressed && styles.pressed,
       ]}
     >
@@ -51,36 +52,32 @@ export function FollowPillButton({
 }
 
 const styles = StyleSheet.create({
-  base: {
+  button: {
     borderRadius: 18,
     borderCurve: 'continuous',
     borderWidth: 1,
+    borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 14,
   },
-  defaultSize: {
+  regular: {
     minWidth: 73,
-    minHeight: 35,
+    height: 35,
   },
   compact: {
     minWidth: 72,
-    minHeight: 32,
-  },
-  notFollowing: {
-    backgroundColor: 'transparent',
-    borderColor: colors.borderStrong,
+    height: 32,
   },
   following: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderColor: colors.textPrimary,
   },
   pressed: {
     opacity: 0.72,
   },
   label: {
+    ...typography.label,
     fontSize: 13,
-    fontWeight: '700',
     color: colors.textPrimary,
   },
 });

@@ -1,10 +1,12 @@
+"""Strict-typed, short-circuiting AST evaluator for the query filter DSL."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .ast_nodes import (
+from filter_dsl.ast_nodes import (
     BinaryExpr,
     ComparisonExpr,
     Expr,
@@ -13,161 +15,166 @@ from .ast_nodes import (
     Literal,
     UnaryExpr,
 )
-from .errors import EvalError
-from .parser import parse
+from filter_dsl.errors import EvalError
+from filter_dsl.parser import parse
 
-_MISSING: object = object()
+
+_MISSING = object()
 
 
 def _resolve_field(field: FieldRef, record: Mapping[str, Any]) -> Any:
-    if not field.path:
-        return _MISSING
-
     current: Any = record
-    for key in field.path:
-        if not isinstance(current, Mapping) or key not in current:
+    for segment in field.path:
+        if isinstance(current, Mapping) and segment in current:
+            current = current[segment]
+        else:
             return _MISSING
-        current = current[key]
-
     return current
 
 
-def _is_numeric(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def _equals_strictly(left: Any, right: Any) -> bool:
+def _is_strictly_equal(left: Any, right: Any) -> bool:
     if isinstance(left, bool) or isinstance(right, bool):
-        return type(left) is type(right) and left == right
-
+        return isinstance(left, bool) and isinstance(right, bool) and left == right
     return bool(left == right)
 
 
-def _compare_ordered(operator: str, left: Any, right: Any) -> bool:
-    both_numeric = _is_numeric(left) and _is_numeric(right)
-    both_strings = isinstance(left, str) and isinstance(right, str)
-
-    if not (both_numeric or both_strings):
-        raise EvalError(
-            f"Operator '{operator}' is not supported for types "
-            f"{type(left).__name__} and {type(right).__name__}"
-        )
-
-    if operator == "<":
-        return bool(left < right)
-    if operator == "<=":
-        return bool(left <= right)
-    if operator == ">":
-        return bool(left > right)
-    if operator == ">=":
-        return bool(left >= right)
-
-    raise EvalError(f"Unsupported ordering operator: {operator!r}")
+def _is_numeric(candidate: Any) -> bool:
+    return isinstance(candidate, (int, float)) and not isinstance(candidate, bool)
 
 
-def _evaluate_contains(field_value: Any, rhs: Any) -> bool:
-    if isinstance(field_value, str):
-        if not isinstance(rhs, str):
-            raise EvalError(
-                f"Operator 'contains' on str requires str right-hand side, "
-                f"got {type(rhs).__name__}"
-            )
-        return rhs in field_value
+def _evaluate_ordering(operator: str, field_value: Any, rhs_value: Any) -> bool:
+    if _is_numeric(field_value) and _is_numeric(rhs_value):
+        if operator == "<":
+            return bool(field_value < rhs_value)
+        if operator == "<=":
+            return bool(field_value <= rhs_value)
+        if operator == ">":
+            return bool(field_value > rhs_value)
+        if operator == ">=":
+            return bool(field_value >= rhs_value)
 
-    if isinstance(field_value, (list, tuple)):
-        return any(_equals_strictly(element, rhs) for element in field_value)
+    if isinstance(field_value, str) and isinstance(rhs_value, str):
+        if operator == "<":
+            return field_value < rhs_value
+        if operator == "<=":
+            return field_value <= rhs_value
+        if operator == ">":
+            return field_value > rhs_value
+        if operator == ">=":
+            return field_value >= rhs_value
 
     raise EvalError(
-        f"Operator 'contains' is not supported for field type "
-        f"{type(field_value).__name__}"
+        f"Cannot apply operator '{operator}' to values of types "
+        f"{type(field_value).__name__} and {type(rhs_value).__name__}"
+    )
+
+
+def _evaluate_contains(field_value: Any, rhs_value: Any) -> bool:
+    if isinstance(field_value, str):
+        if not isinstance(rhs_value, str):
+            raise EvalError(
+                f"String 'contains' requires a string operand, got {type(rhs_value).__name__}"
+            )
+        return rhs_value in field_value
+
+    if isinstance(field_value, (list, tuple)):
+        return any(_is_strictly_equal(element, rhs_value) for element in field_value)
+
+    raise EvalError(
+        f"Operator 'contains' is not supported for field type {type(field_value).__name__}"
     )
 
 
 def _evaluate_comparison(expr: ComparisonExpr, record: Mapping[str, Any]) -> bool:
-    operator = expr.operator
     field_value = _resolve_field(expr.field, record)
+    operator = expr.operator
+
+    if field_value is _MISSING:
+        return operator == "!="
 
     if operator == "in":
         if not isinstance(expr.value, ListLiteral):
-            raise EvalError("Operator 'in' requires a ListLiteral right-hand side")
-        if field_value is _MISSING:
-            return False
-        return any(
-            _equals_strictly(field_value, item.value) for item in expr.value.items
-        )
+            raise EvalError("Operator 'in' requires a ListLiteral operand")
+        return any(_is_strictly_equal(field_value, literal.value) for literal in expr.value.items)
 
-    if operator == "contains":
-        if not isinstance(expr.value, Literal):
-            raise EvalError("Operator 'contains' requires a Literal right-hand side")
-        if field_value is _MISSING:
-            return False
-        return _evaluate_contains(field_value, expr.value.value)
+    if not isinstance(expr.value, Literal):
+        raise EvalError(f"Operator '{operator}' requires a Literal operand")
+    rhs_value = expr.value.value
 
     if operator == "==":
-        if not isinstance(expr.value, Literal):
-            raise EvalError("Operator '==' requires a Literal right-hand side")
-        if field_value is _MISSING:
-            return False
-        return _equals_strictly(field_value, expr.value.value)
+        return _is_strictly_equal(field_value, rhs_value)
 
     if operator == "!=":
-        if not isinstance(expr.value, Literal):
-            raise EvalError("Operator '!=' requires a Literal right-hand side")
-        if field_value is _MISSING:
-            return True
-        return not _equals_strictly(field_value, expr.value.value)
+        return not _is_strictly_equal(field_value, rhs_value)
 
     if operator in ("<", "<=", ">", ">="):
-        if not isinstance(expr.value, Literal):
-            raise EvalError(
-                f"Operator '{operator}' requires a Literal right-hand side"
-            )
-        if field_value is _MISSING:
-            return False
-        return _compare_ordered(operator, field_value, expr.value.value)
+        return _evaluate_ordering(operator, field_value, rhs_value)
+
+    if operator == "contains":
+        return _evaluate_contains(field_value, rhs_value)
 
     raise EvalError(f"Unsupported comparison operator: {operator!r}")
 
 
 def evaluate(expr: Expr, record: Mapping[str, Any]) -> bool:
-    if isinstance(expr, ComparisonExpr):
-        return _evaluate_comparison(expr, record)
+    """Evaluate a parsed filter expression against a single mapping record."""
+    current_expr: Expr | None = expr
+    continuations: list[tuple[str, Expr | None]] = []
+    result = False
 
-    if isinstance(expr, UnaryExpr):
-        if expr.operator == "NOT":
-            return not evaluate(expr.operand, record)
-        raise EvalError(f"Unsupported unary operator: {expr.operator!r}")
+    while True:
+        # Descend to the next comparison node while recording pending boolean continuations
+        while current_expr is not None:
+            if isinstance(current_expr, ComparisonExpr):
+                result = _evaluate_comparison(current_expr, record)
+                current_expr = None
+            elif isinstance(current_expr, UnaryExpr):
+                if current_expr.operator != "NOT":
+                    raise EvalError(f"Unsupported unary operator: {current_expr.operator!r}")
+                continuations.append(("NOT", None))
+                current_expr = current_expr.operand
+            elif isinstance(current_expr, BinaryExpr):
+                if current_expr.operator not in ("AND", "OR"):
+                    raise EvalError(f"Unsupported binary operator: {current_expr.operator!r}")
+                continuations.append((current_expr.operator, current_expr.right))
+                current_expr = current_expr.left
+            else:
+                raise EvalError(f"Unsupported expression node: {type(current_expr).__name__}")
 
-    if isinstance(expr, BinaryExpr):
-        if expr.operator == "AND":
-            if not evaluate(expr.left, record):
-                return False
-            return evaluate(expr.right, record)
+        # Unwind continuations with short-circuiting for AND / OR
+        while continuations:
+            operator, right_expr = continuations.pop()
+            if operator == "NOT":
+                result = not result
+            elif operator == "AND":
+                if result:
+                    current_expr = right_expr
+                    break
+            elif operator == "OR":
+                if not result:
+                    current_expr = right_expr
+                    break
 
-        if expr.operator == "OR":
-            if evaluate(expr.left, record):
-                return True
-            return evaluate(expr.right, record)
-
-        raise EvalError(f"Unsupported binary operator: {expr.operator!r}")
-
-    raise EvalError(f"Unsupported expression node: {type(expr).__name__}")
+        if current_expr is None:
+            return result
 
 
 @dataclass(frozen=True)
 class CompiledFilter:
+    """Pre-parsed filter expression ready for repeated record evaluation."""
+
     source: str
     ast: Expr
 
     def matches(self, record: Mapping[str, Any]) -> bool:
+        """Return True if the record satisfies this filter."""
         return evaluate(self.ast, record)
 
-    def filter_records(
-        self, records: Iterable[Mapping[str, Any]]
-    ) -> list[Mapping[str, Any]]:
-        return [record for record in records if self.matches(record)]
+    def filter_records(self, records: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+        """Return all records from the iterable that satisfy this filter."""
+        return [record for record in records if evaluate(self.ast, record)]
 
 
 def compile_filter(source: str) -> CompiledFilter:
-    ast = parse(source)
-    return CompiledFilter(source=source, ast=ast)
+    """Compile a filter DSL source string into a reusable CompiledFilter."""
+    return CompiledFilter(source=source, ast=parse(source))

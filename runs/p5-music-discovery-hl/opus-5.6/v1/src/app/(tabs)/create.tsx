@@ -1,5 +1,5 @@
-import { TabPlaceholderScreen } from '@/screens/tab-placeholder-screen';
+import { PlaceholderScreen } from '@/components/ui/placeholder-screen';
 
 export default function CreateRoute() {
-  return <TabPlaceholderScreen title="Create" />;
+  return <PlaceholderScreen title="Create" />;
 }

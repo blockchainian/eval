@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::mem;
 use std::ops::Bound;
 
 use crate::clock::Clock;
@@ -28,39 +29,28 @@ impl StoredEntry {
     }
 }
 
-/// An uncommitted change to one key.
-#[derive(Debug)]
-enum Change {
-    Write(StoredEntry),
-    /// Tombstone: hides the key in every outer layer.
-    Delete,
-}
+/// What each key written by a transaction held when that transaction began;
+/// `None` means the key was not stored.
+type UndoLog = HashMap<String, Option<StoredEntry>>;
 
-impl Change {
-    fn written_entry(&self) -> Option<&StoredEntry> {
-        match self {
-            Self::Write(entry) => Some(entry),
-            Self::Delete => None,
-        }
-    }
-}
-
-type TransactionLayer = BTreeMap<String, Change>;
-
-/// In-memory key-value store with TTLs, per-key versions and nested transactions.
+/// In-memory key-value store with TTL, per-key versions and nested transactions.
+///
+/// `entries` always holds the view seen by the innermost transaction, so reads
+/// cost the same at any nesting depth. Each open transaction keeps an undo log:
+/// rolling back replays it, and committing hands it to the parent.
 pub struct KvStore<C: Clock> {
     clock: C,
-    base: BTreeMap<String, StoredEntry>,
-    /// Active transactions, outermost first.
-    transactions: Vec<TransactionLayer>,
+    entries: BTreeMap<String, StoredEntry>,
+    /// One log per open transaction, innermost last.
+    undo_logs: Vec<UndoLog>,
 }
 
 impl<C: Clock> KvStore<C> {
     pub fn new(clock: C) -> Self {
         Self {
             clock,
-            base: BTreeMap::new(),
-            transactions: Vec::new(),
+            entries: BTreeMap::new(),
+            undo_logs: Vec::new(),
         }
     }
 
@@ -69,13 +59,14 @@ impl<C: Clock> KvStore<C> {
     }
 
     pub fn get(&self, key: &str) -> Result<Option<Entry>, StoreError> {
-        validate_key(key)?;
+        require_non_empty(key)?;
 
-        let live_entry = self.find_live_entry(key, self.clock.now_ms());
-        Ok(live_entry.map(|entry| entry.to_entry(key)))
+        let live_entry = self.find_live(key, self.clock.now_ms());
+        Ok(live_entry.map(|stored| stored.to_entry(key)))
     }
 
-    /// Writes `value` if every precondition in `options` holds; otherwise changes nothing.
+    /// Writes `value` if every precondition in `options` holds; otherwise
+    /// returns the first violated one and leaves the store unchanged.
     pub fn set(
         &mut self,
         key: impl Into<String>,
@@ -83,12 +74,11 @@ impl<C: Clock> KvStore<C> {
         options: SetOptions,
     ) -> Result<EntryMeta, StoreError> {
         let key = key.into();
-        validate_key(&key)?;
+        require_non_empty(&key)?;
 
         let now_ms = self.clock.now_ms();
         let live_version = self.find_live_version(&key, now_ms);
 
-        // Check the preconditions in the order the specification fixes.
         if options.only_if_absent && live_version.is_some() {
             return Err(StoreError::KeyAlreadyExists { key });
         }
@@ -96,10 +86,9 @@ impl<C: Clock> KvStore<C> {
             return Err(StoreError::KeyNotFound { key });
         }
         if let Some(expected_version) = options.expected_version {
-            check_version(&key, expected_version, live_version)?;
+            require_version(&key, expected_version, live_version)?;
         }
 
-        // Store the new entry in the innermost layer.
         let meta = EntryMeta {
             version: live_version.map_or(1, |version| version + 1),
             expires_at_ms: options.ttl_ms.map(|ttl_ms| now_ms.saturating_add(ttl_ms)),
@@ -108,192 +97,184 @@ impl<C: Clock> KvStore<C> {
             value,
             meta: meta.clone(),
         };
-        match self.transactions.last_mut() {
-            Some(layer) => {
-                layer.insert(key, Change::Write(new_entry));
-            }
-            None => {
-                self.base.insert(key, new_entry);
-            }
-        }
+        self.replace_entry(key, Some(new_entry));
 
         Ok(meta)
     }
 
-    /// Returns whether a live key was deleted.
+    /// Returns whether a live key was removed.
     pub fn delete(&mut self, key: &str) -> Result<bool, StoreError> {
-        validate_key(key)?;
+        require_non_empty(key)?;
 
-        if self.find_live_entry(key, self.clock.now_ms()).is_none() {
+        if self.find_live(key, self.clock.now_ms()).is_none() {
             return Ok(false);
         }
 
-        self.remove_from_view(key);
+        self.replace_entry(key.to_owned(), None);
         Ok(true)
     }
 
-    /// Deletes a live key only when its version is `expected_version`.
+    /// Removes the key only if it is live at `expected_version`.
     pub fn delete_if_version(
         &mut self,
         key: &str,
         expected_version: u64,
     ) -> Result<bool, StoreError> {
-        validate_key(key)?;
+        require_non_empty(key)?;
 
         let live_version = self.find_live_version(key, self.clock.now_ms());
-        check_version(key, expected_version, live_version)?;
+        require_version(key, expected_version, live_version)?;
 
-        self.remove_from_view(key);
+        self.replace_entry(key.to_owned(), None);
         Ok(true)
     }
 
-    /// Returns live entries whose key starts with `prefix`, ordered by key.
+    /// Returns live entries whose key starts with `prefix`, in key order.
     pub fn scan_prefix(&self, prefix: &str, limit: Option<usize>) -> Vec<Entry> {
-        self.collect_live_entries(prefix)
-            .into_iter()
+        let now_ms = self.clock.now_ms();
+        let from_prefix = (Bound::Included(prefix), Bound::Unbounded);
+
+        self.entries
+            .range::<str, _>(from_prefix)
+            .take_while(|(key, _)| key.starts_with(prefix))
+            .filter(|(_, stored)| stored.is_live(now_ms))
             .take(limit.unwrap_or(usize::MAX))
-            .map(|(key, entry)| entry.to_entry(key))
+            .map(|(key, stored)| stored.to_entry(key))
             .collect()
     }
 
+    /// Counts live keys by visiting every stored entry.
     pub fn len(&self) -> usize {
-        self.collect_live_entries("").len()
+        let now_ms = self.clock.now_ms();
+
+        self.entries
+            .values()
+            .filter(|stored| stored.is_live(now_ms))
+            .count()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// Drops expired entries from the innermost layer only, and returns how many were dropped.
-    pub fn purge_expired(&mut self) -> usize {
         let now_ms = self.clock.now_ms();
 
-        let Some(layer) = self.transactions.last_mut() else {
-            let count_before = self.base.len();
-            self.base.retain(|_, entry| entry.is_live(now_ms));
-            return count_before - self.base.len();
-        };
+        !self.entries.values().any(|stored| stored.is_live(now_ms))
+    }
 
-        let mut purged_count = 0;
-        for change in layer.values_mut() {
-            let is_expired = change
-                .written_entry()
-                .is_some_and(|entry| !entry.is_live(now_ms));
+    /// Removes expired entries and returns how many were removed.
+    ///
+    /// Inside a transaction, only entries written by the innermost transaction
+    /// are removed. A purged key stays absent: the older entry it replaced
+    /// comes back only on rollback.
+    pub fn purge_expired(&mut self) -> usize {
+        let now_ms = self.clock.now_ms();
+        let stored_count_before = self.entries.len();
 
-            if is_expired {
-                // Leave a tombstone, or the outer entry this write replaced would reappear.
-                *change = Change::Delete;
-                purged_count += 1;
+        match self.undo_logs.last() {
+            None => self.entries.retain(|_, stored| stored.is_live(now_ms)),
+            Some(undo_log) => {
+                // These keys are already in the undo log, so removal needs no new record.
+                for key in undo_log.keys() {
+                    let is_expired = self
+                        .entries
+                        .get(key)
+                        .is_some_and(|stored| !stored.is_live(now_ms));
+
+                    if is_expired {
+                        self.entries.remove(key);
+                    }
+                }
             }
         }
-        purged_count
+
+        stored_count_before - self.entries.len()
     }
 
     pub fn begin(&mut self) {
-        self.transactions.push(TransactionLayer::new());
+        self.undo_logs.push(UndoLog::new());
     }
 
-    /// Merges the innermost transaction into its parent, or into the base store if it has none.
+    /// Folds the innermost transaction into its parent, or into the base store
+    /// when it is the outermost one.
     pub fn commit(&mut self) -> Result<(), StoreError> {
-        let committed_layer = self
-            .transactions
+        let committed_log = self
+            .undo_logs
             .pop()
             .ok_or(StoreError::NoActiveTransaction)?;
 
-        if let Some(parent_layer) = self.transactions.last_mut() {
-            parent_layer.extend(committed_layer);
-            return Ok(());
+        if let Some(parent_log) = self.undo_logs.last_mut() {
+            merge_into_parent_log(parent_log, committed_log);
         }
 
-        for (key, change) in committed_layer {
-            match change {
-                Change::Write(entry) => {
-                    self.base.insert(key, entry);
-                }
-                Change::Delete => {
-                    self.base.remove(&key);
-                }
-            }
-        }
         Ok(())
     }
 
-    /// Discards the innermost transaction.
+    /// Restores every key written by the innermost transaction.
     pub fn rollback(&mut self) -> Result<(), StoreError> {
-        self.transactions
+        let undo_log = self
+            .undo_logs
             .pop()
-            .map(|_| ())
-            .ok_or(StoreError::NoActiveTransaction)
-    }
+            .ok_or(StoreError::NoActiveTransaction)?;
 
-    pub fn tx_depth(&self) -> usize {
-        self.transactions.len()
-    }
-
-    /// Resolves `key` from the innermost layer outward, treating an expired entry as absent.
-    fn find_live_entry(&self, key: &str, now_ms: u64) -> Option<&StoredEntry> {
-        let innermost_change = self
-            .transactions
-            .iter()
-            .rev()
-            .find_map(|layer| layer.get(key));
-
-        let visible_entry = match innermost_change {
-            Some(change) => change.written_entry(),
-            None => self.base.get(key),
-        };
-        visible_entry.filter(|entry| entry.is_live(now_ms))
-    }
-
-    fn find_live_version(&self, key: &str, now_ms: u64) -> Option<u64> {
-        self.find_live_entry(key, now_ms)
-            .map(|entry| entry.meta.version)
-    }
-
-    fn collect_live_entries(&self, prefix: &str) -> BTreeMap<&str, &StoredEntry> {
-        let mut visible_entries: BTreeMap<&str, &StoredEntry> =
-            iterate_prefix(&self.base, prefix).collect();
-
-        // Apply the layers outermost first, so that inner changes win.
-        for layer in &self.transactions {
-            for (key, change) in iterate_prefix(layer, prefix) {
-                match change {
-                    Change::Write(entry) => {
-                        visible_entries.insert(key, entry);
-                    }
-                    Change::Delete => {
-                        visible_entries.remove(key);
-                    }
+        for (key, previous_entry) in undo_log {
+            match previous_entry {
+                Some(stored) => {
+                    self.entries.insert(key, stored);
+                }
+                None => {
+                    self.entries.remove(&key);
                 }
             }
         }
 
-        // Expiry is checked last: an expired inner write still hides the outer entry.
-        let now_ms = self.clock.now_ms();
-        visible_entries.retain(|_, entry| entry.is_live(now_ms));
-        visible_entries
+        Ok(())
     }
 
-    fn remove_from_view(&mut self, key: &str) {
-        match self.transactions.last_mut() {
-            Some(layer) => {
-                layer.insert(key.to_owned(), Change::Delete);
+    pub fn tx_depth(&self) -> usize {
+        self.undo_logs.len()
+    }
+
+    fn find_live(&self, key: &str, now_ms: u64) -> Option<&StoredEntry> {
+        self.entries
+            .get(key)
+            .filter(|stored| stored.is_live(now_ms))
+    }
+
+    fn find_live_version(&self, key: &str, now_ms: u64) -> Option<u64> {
+        self.find_live(key, now_ms)
+            .map(|stored| stored.meta.version)
+    }
+
+    /// Stores `new_entry`, or removes the key when it is `None`, and records the
+    /// replaced entry if this is the innermost transaction's first write to the key.
+    fn replace_entry(&mut self, key: String, new_entry: Option<StoredEntry>) {
+        let Some(undo_log) = self.undo_logs.last_mut() else {
+            match new_entry {
+                Some(stored) => {
+                    self.entries.insert(key, stored);
+                }
+                None => {
+                    self.entries.remove(&key);
+                }
             }
-            None => {
-                self.base.remove(key);
-            }
-        }
+            return;
+        };
+
+        let previous_entry = match new_entry {
+            Some(stored) => self.entries.insert(key.clone(), stored),
+            None => self.entries.remove(&key),
+        };
+        undo_log.entry(key).or_insert(previous_entry);
     }
 }
 
-fn validate_key(key: &str) -> Result<(), StoreError> {
+fn require_non_empty(key: &str) -> Result<(), StoreError> {
     if key.is_empty() {
         return Err(StoreError::EmptyKey);
     }
+
     Ok(())
 }
 
-fn check_version(
+fn require_version(
     key: &str,
     expected_version: u64,
     live_version: Option<u64>,
@@ -305,15 +286,21 @@ fn check_version(
             actual: live_version,
         });
     }
+
     Ok(())
 }
 
-/// Iterates over the keys starting with `prefix`, in order, without visiting the rest of the map.
-fn iterate_prefix<'map, 'prefix, V>(
-    map: &'map BTreeMap<String, V>,
-    prefix: &'prefix str,
-) -> impl Iterator<Item = (&'map str, &'map V)> + use<'map, 'prefix, V> {
-    map.range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
-        .map(|(key, stored)| (key.as_str(), stored))
-        .take_while(move |(key, _)| key.starts_with(prefix))
+/// Merges a committed child's undo log into its parent's. Where both recorded a
+/// key, the parent's record is older and wins.
+fn merge_into_parent_log(parent_log: &mut UndoLog, child_log: UndoLog) {
+    // Move the smaller log so a large one is not re-copied at every nesting level.
+    if child_log.len() > parent_log.len() {
+        let older_records = mem::replace(parent_log, child_log);
+        parent_log.extend(older_records);
+        return;
+    }
+
+    for (key, previous_entry) in child_log {
+        parent_log.entry(key).or_insert(previous_entry);
+    }
 }

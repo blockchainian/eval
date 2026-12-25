@@ -1,26 +1,21 @@
 import Image from 'next/image';
 import { CancelledRegistration } from '@/features/registration/components/cancelled-registration';
 import { ConfirmedRegistration } from '@/features/registration/components/confirmed-registration';
-import { RegistrationStatusHeading } from '@/features/registration/components/registration-status-heading';
 import type { EventRegistration, EventTicket } from '@/types/event';
 
 interface RegistrationCardProps {
-  eventSlug: string;
-  startsInLabel: string;
   registration: EventRegistration;
   ticket: EventTicket;
+  startsInLabel: string;
 }
 
-export function RegistrationCard({
-  eventSlug,
-  startsInLabel,
-  registration,
-  ticket,
-}: RegistrationCardProps) {
+export function RegistrationCard({ registration, ticket, startsInLabel }: RegistrationCardProps) {
+  const isCancelled = registration.status === 'cancelled';
+
   return (
     <section
-      aria-labelledby="registration-heading"
-      className="rounded-2xl bg-card p-4 shadow-[0_1px_4px_rgba(19,21,23,0.1)] lg:px-[19px] lg:pt-[19px] lg:pb-[17px]"
+      aria-label="Registration"
+      className="mt-6 rounded-xl bg-[var(--surface-card)] px-[19px] pt-[19px] shadow-[0_1px_4px_rgb(19_21_23/0.12)]"
     >
       <div className="flex items-start justify-between gap-3">
         <Image
@@ -28,26 +23,21 @@ export function RegistrationCard({
           alt={registration.attendeeName}
           width={40}
           height={40}
-          className="size-10 rounded-full"
+          className="rounded-full"
         />
-        <p className="rounded-full bg-control px-2 text-sm/[26px] text-secondary">
-          Starting in <span className="font-medium text-countdown">{startsInLabel}</span>
-        </p>
+
+        {!isCancelled && (
+          <p className="rounded-full bg-[#f1f3f4] px-[9px] text-sm leading-[26px] text-[var(--text-secondary)]">
+            Starting in{' '}
+            <span className="font-medium text-[var(--accent-countdown)]">{startsInLabel}</span>
+          </p>
+        )}
       </div>
 
-      <RegistrationStatusHeading
-        id="registration-heading"
-        registrationStatus={registration.status}
-      />
-
-      {registration.status === 'cancelled' ? (
-        <CancelledRegistration eventSlug={eventSlug} />
+      {isCancelled ? (
+        <CancelledRegistration />
       ) : (
-        <ConfirmedRegistration
-          eventSlug={eventSlug}
-          registration={registration}
-          ticket={ticket}
-        />
+        <ConfirmedRegistration registration={registration} ticket={ticket} />
       )}
     </section>
   );

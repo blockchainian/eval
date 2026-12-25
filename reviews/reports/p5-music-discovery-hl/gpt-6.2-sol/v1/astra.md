@@ -1,27 +1,44 @@
-`npm run typecheck`, `npm run lint`, and `npm run build` all passed with exit code 0. The supplied runtime evidence reports five passing checks, successful live-API rendering of all three deep links and no reported runtime errors; comparison of all three 393×852 screenshot pairs shows no major default-size safe-area collision or overflow, although separate console and overflow diagnostics were not provided. Playback input loss and stale mutation state remain functional defects. COUNTS: H=2 M=4 L=2
+## Verification
+- `npm run typecheck` 通过，退出码 0。 `npm run lint` 通过，退出码 0。 `npm run build` 通过，退出码 0，`expo export --platform ios` 完成导出。构建时 Node 提示 `FORCE_COLOR` 覆盖了 `NO_COLOR`。
+- `_review_artifacts/runtime.json` 记录 5/5 通过，验证了 `p5music://search`、`p5music://search/results?q=laufey` 和 `p5music://search/artist/laufey`，命中了发现、搜索和艺人详情接口，RedBox 为 0。记录未单列其他控制台或运行时错误、安全区和溢出检查，也未列出写请求。
+- 已逐对比对 `reference/` 和 `_review_artifacts/screenshots/` 的三张同名截图。默认字号下未见明显安全区遮挡或非预期溢出。三屏均保留四项底栏，Search 选中，未见额外播放器、横幅或抽屉。
+- 清单确认只读文件和依赖清单未改动。按审查范围，交互和 Jest 集成测试只做静态检查，未运行 `npm test`。
 
-Full review comments:
+## Findings
 
-- [P1] Preserve playback actions while an earlier update is pending — /tmp/p5-hl-reviews/cand-2/code-r1/src/screens/artist-profile.tsx:37-41
-  The shared `updatingPlayback` guard silently discards every subsequent playback action until both the POST and profile refetch finish. For example, tapping Shuffle and then selecting a track before the refresh completes leaves the track unchanged, despite both controls giving pressed feedback. Serialize or reconcile pending actions so each accepted interaction reaches the API rather than dropping it.
+### High
+1. **客户端默认端口与本地 API 不一致** (`src/config/env.ts:1`)
+   - **Evidence**: 客户端默认请求 `127.0.0.1:4206`，服务端默认监听 `4020`，见 `mock-api/server.ts:10,583`。`scripts/dev.mjs:3-14` 原样传递环境变量。只有集成测试显式把两端都设为 `4206`，见 `tests/music-discovery.test.tsx:12,20,94`。
+   - **Impact**: 未设置端口或 API 地址时，默认开发启动流程下三屏都连不上随项目启动的服务，首页无法加载搜索入口和卡片。预录结果未说明端口配置。
 
-- [P1] Handle failed revalidation of cached catalog state — /tmp/p5-hl-reviews/cand-2/code-r1/src/features/discovery/catalog-actions.ts:8-13
-  After a successful Follow or Save POST, `refreshCatalog` discards the authoritative mutation response and relies entirely on invalidation. React Query's default invalidation does not reject on refetch failure, and `search-results.tsx:123` suppresses the error state whenever cached highlights or results remain. Consequently, a failed refresh leaves the old Follow or Save state displayed with no error or retry affordance. Update affected cached records from the mutation response and handle failed revalidation explicitly; the playback refresh in `artist-profile.tsx:32` has the same failure pattern.
+### Medium
+1. **首页分类封面被二次裁切** (`src/screens/search-home.tsx:98-101`)
+   - **Evidence**: `src/screens/search-home.tsx:129-133` 把封面放进 56×56 pt 方框，再旋转 25° 并向右移出卡片。对比 `screen-1-search-home.png`，参考图中 Music 和 Podcasts 的人物面部清晰可见，实拍图中脸部大多被右边缘切掉，Live Events 也只剩局部。
+   - **Impact**: 多张分类卡片失去参考图里最容易辨认的主体，封面构图明显偏离。
 
-- [P2] Provide 44-point touch targets for tabs and search controls — /tmp/p5-hl-reviews/cand-2/code-r1/src/screens/artist-profile.tsx:134-135
-  The artist content tabs have a minimum height of only 35 pt and no `hitSlop`, and short labels such as Clips are also narrower than 44 pt. The search input and Cancel control in `search-results.tsx:155-159` similarly lack a guaranteed 44×44 pt target. Increase the interactive bounds while preserving the reference's visual dimensions, as required by the iOS accessibility specification.
+2. **部分控件的点击宽度不足 44 pt** (`src/screens/artist-profile.tsx:296`)
+   - **Evidence**: 艺人页标签只设最小高度，没有横向内边距或 `hitSlop`，截图中 Clips 约宽 35 pt。搜索清除按钮也把最小宽度覆盖为 35 pt，右侧紧贴父容器，6 pt 的触摸扩展只能向左生效，见 `src/screens/search-results.tsx:67-70,205,211` 和 `src/components/ui/icon-button.tsx:24-26`。
+   - **Impact**: 切换标签和清空搜索的有效点击区都小于规格要求的 44×44 pt。
 
-- [P2] Accommodate Dynamic Type in the artist action row — /tmp/p5-hl-reviews/cand-2/code-r1/src/screens/artist-profile.tsx:130-133
-  At the specified 393 pt width, the horizontal padding, fixed-size controls, margins and five gaps leave only 117 pt for the Follow button. Its unbounded scaling text plus 32 pt of padding and borders exceeds that space for Following at larger accessibility text sizes. The row neither wraps nor provides an alternative layout, so the Play control is pushed beyond the right edge. Adapt this row to the available width or font scale.
+3. **放大字号后艺人页播放按钮会越出屏幕** (`src/screens/artist-profile.tsx:287-294`)
+   - **Evidence**: 393 pt 屏幕扣除左右边距后剩 361 pt。预览、更多、随机、播放四个按钮及五处间距共占 240 pt，留给关注按钮 121 pt。扣除边框和内边距后，文字只有 89 pt。已关注时的 Following 会随系统字号放大，按钮没有收缩约束，整行也不换行，见 `src/components/catalog/follow-button.tsx:8,25-30`。
+   - **Impact**: 在辅助功能大字号下，Following 超出可用宽度后会把最右侧的播放键挤出屏幕。默认字号截图未覆盖这个状态。
 
-- [P2] Expose popular-track metadata to VoiceOver — /tmp/p5-hl-reviews/cand-2/code-r1/src/features/discovery/artist-sections.tsx:46-50
-  The accessible track pressable explicitly replaces its descendants' combined accessible name with just `track.title`. On iOS this prevents VoiceOver from reading the displayed rank, play count and video indicator as part of the row. Include that API-backed metadata in the accessible label or value while retaining the existing selection state and playback hint.
+### Low
+1. **底栏渐变遮盖不足** (`src/app/(tabs)/_layout.tsx:26-29`)
+   - **Evidence**: 渐变从底栏上方 42 pt 开始，到全长的 54% 才达到 `E8` 不透明度，见同文件第 80 行。对比第二、三屏，实拍图中 Santa Baby 的标题和封面在底栏图标后仍清晰可辨，参考图中已接近背景色。
+   - **Impact**: 列表末行的文字透过选中的搜索图标，削弱了底栏和内容的视觉区分。
 
-- [P2] Reduce cropping of the browse-tile artwork — /tmp/p5-hl-reviews/cand-2/code-r1/src/screens/search-home.tsx:111-113
-  In the rendered `screen-1-search-home.png`, the Music and Podcasts subjects are largely cut off at the right edge, the Live Events performer is nearly absent, and both Browse all covers are substantially more zoomed than in the reference. The oversized, negatively offset image frames crop the already extracted artwork across both grids. Adjust the image dimensions, placement and fitting so the visible subjects match the reference while retaining the supplied assets.
+2. **底栏图标轮廓与参考图不同** (`src/app/(tabs)/_layout.tsx:44-62`)
+   - **Evidence**: 三屏都使用系统的 `house`、`magnifyingglass` 和 `books.vertical`。参考图的搜索图标有实心圆心，实拍图为空心。资料库图标也从三条简洁竖线变成了带细节的书脊。
+   - **Impact**: 三屏底栏的图标形状和选中态视觉重量有偏差。
 
-- [P3] Match the bottom navigation icon shapes and weights — /tmp/p5-hl-reviews/cand-2/code-r1/src/app/(tabs)/_layout.tsx:35-45
-  Across all three rendered screenshots, the Home glyph includes a chimney, Your Library uses a bookshelf instead of the reference's three simple strokes, and the active Search glyph lacks the reference's filled center. The heavier SF Symbols also make the navigation icons visually larger than their reference counterparts. Adjust the shared tab icon treatment to match the supplied silhouettes and stroke weights.
+3. **推荐歌单标题提前截断** (`src/screens/search-results.tsx:170,234-236`)
+   - **Evidence**: 标题限制为 113 pt 宽、两行，使用 13 pt 粗体。对比 `screen-2-search-results.png`，第三张歌单的第二行在参考图显示到 “presents Best Po…”，实拍图只显示到 “presents Best…”，行距也更紧。
+   - **Impact**: 同样的卡片宽度下，可读标题更短，两行文字的排版与参考图有细微差异。
 
-- [P3] Refine typography to match the reference text proportions — /tmp/p5-hl-reviews/cand-2/code-r1/src/screens/artist-profile.tsx:126-126
-  The rendered artist hero name is noticeably wider and heavier than in `screen-3-artist-profile.png`. Similar smaller differences occur in the bold discovery labels and featuring captions (`search-home.tsx:118`, `search-results.tsx:168`), where the final playlist caption truncates earlier than in the reference. Tune weight and tracking for these text styles without disabling Dynamic Type.
+4. **VoiceOver 无法从曲目按钮读出收藏状态** (`src/screens/artist-profile.tsx:245-265`)
+   - **Evidence**: 可访问的曲目按钮显式以歌名作为标签，提示只含播放次数，`selected` 表示当前曲目。Saved 标签只放在按钮内部的勾选图标上，未纳入父按钮的朗读内容。
+   - **Impact**: VoiceOver 聚焦曲目时无法获知可见的收藏标记，用户需要再打开更多菜单确认。
+
+COUNTS: H=1 M=3 L=4

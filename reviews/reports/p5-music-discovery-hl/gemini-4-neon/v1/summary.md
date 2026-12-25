@@ -1,25 +1,29 @@
-# 评审汇总：p5-music-discovery-hl / gemini-4-neon (v1)
+# Calibrated Review Summary — `p5-music-discovery-hl` / `gemini-4-neon` / `v1`
 
-- **去重校准后问题数**：`1/6/5`
-- **原始报告**：[astra.md](astra.md) · [fable.md](fable.md)
+- **Astra (high)**: H=4, M=7, L=4
+- **Fable (high)**: H=1, M=2, L=6
+- **Calibrated**: **H=1, M=7, L=6**
 
-## High
+## Findings
 
-1. 冷启动深链进入搜索结果页或艺人页后，由于 search stack 未设 `anchor` 且 `router.canGoBack()` 在 TabRouter 下仍为 true，点击 `Cancel` 或 `<` 会回退到 `Home` 占位 tab 而非 `/search` (`src/screens/search-results-screen.tsx:79-85`, `src/screens/artist-profile-screen.tsx:42-48`, `src/app/(tabs)/search/_layout.tsx`) (astra, fable)
+### High
+1. **搜索结果页搜索框硬编码了来自 API 的占位文案** (`src/features/search-results/search-header.tsx:55`) — Astra H1 + Fable H1。`TextInput` 直接写死 `"What do you want to listen to?"`，未读取 `/api/discover` 返回的 `searchPlaceholder`，违反 `SPEC.md` 禁止硬编码 API 文案的要求。
 
-## Medium
+### Medium
+1. **连续点击播放、随机播放或曲目会基于旧渲染态丢失切换** (`src/features/artist-profile/artist-profile-screen.tsx:239-267`, `src/hooks/use-music-mutations.ts:132-151`) — Astra H2（校准为 Medium：需在本地响应返回前快速连击）。
+2. **关注、收藏与播放写入失败时缺少错误反馈** (`src/hooks/use-music-mutations.ts:17-57,63-152`, `src/features/search-results/search-results-screen.tsx:76-82`, `src/features/artist-profile/artist-profile-screen.tsx:193-195`) — Astra H3（校准为 Medium：写入失败被静默吞掉）。
+3. **搜索结果页行内按钮嵌在可访问整行 `Pressable` 中，VoiceOver 无法独立聚焦** (`src/features/search-results/top-artist-row.tsx:23-63`, `src/features/search-results/search-result-row.tsx:73-125`) — Astra H4 + Fable M1（校准为 Medium：主流程仍可用，次级操作受影响）。
+4. **清除按钮、筛选标签与艺人页内容标签的有效触控区不足 44×44 pt** (`src/features/search-results/search-header.tsx:66-79,114,196`, `src/features/artist-profile/artist-action-bar.tsx:175-181,276-285`) — Astra M1 + Fable M2。
+5. **大字号下艺人操作栏、内容标签与固定高度控件缺少换行或自适应会溢出裁切** (`src/features/artist-profile/artist-action-bar.tsx:269-285`, `src/components/ui/follow-pill-button.tsx:52-54`, `src/features/search-results/search-header.tsx:153-169,195-202`) — Astra M2。
+6. **首页分类卡斜放封面裁切过度，搜索结果 Featuring 推荐卡过宽截断第三张** (`src/features/search-home/browse-category-grid.tsx:63-73`, `src/features/search-results/featuring-carousel.tsx:60-74`) — Astra M3 + Astra M4 + Fable L1。
+7. **底部导航渐变覆盖范围不足，艺人页头图下半部过暗且曲目列表整体下移** (`src/app/(tabs)/_layout.tsx:11-17`, `src/features/artist-profile/artist-hero-header.tsx:32-36`, `src/features/artist-profile/artist-action-bar.tsx:269-275`) — Astra M5 + Astra M6 + Fable L1。
 
-1. 硬编码了 mock API 文案与兜底标识：搜索框 placeholder 写死 `"What do you want to listen to?"` 未复用 `/api/discover`，artist slug 兜底写死 `'laufey'`，clip 与 tab 兜底写死字面量 (`src/screens/search-results-screen.tsx:68,318`, `src/screens/artist-profile-screen.tsx:52-53,183`) (astra, fable)
-2. 关注、收藏、播放三组 mutation 缺少错误提示，POST 失败时界面静默不变；三屏在后台 refetch 失败时还会用错误页盖掉已有数据 (`src/lib/api/queries.ts:51-152`, `src/screens/search-results-screen.tsx:415`, `src/screens/artist-profile-screen.tsx:145`) (astra, fable)
-3. 多处紧凑控件（清除键、行尾 `•••`/`⊕`、相机、艺人操作键）受限于 24–32pt 父容器导致有效触控区不足 44×44pt，且 `•••` 与 `⊕` 的 hitSlop 重叠 (`src/screens/search-results-screen.tsx:469-477,666-670`, `src/screens/search-discover-screen.tsx:292-296`, `src/screens/artist-profile-screen.tsx:599-628`) (astra, fable)
-4. 艺人标签栏为不可滚不折行的横排，行高、输入框、胶囊和磁贴均为固定高度，在放大 Dynamic Type 下溢出或将末尾标签挤出屏幕 (`src/screens/artist-profile-screen.tsx:647-656,686-697,781-786`) (astra, fable)
-5. 搜索结果 `FlatList` 未处理键盘 inset 与 `keyboardDismissMode`，软键盘弹起时列表底部结果被遮挡 (`src/screens/search-results-screen.tsx:437-448`) (astra, fable)
-6. 屏幕文件过大且重复实现：`artist-profile-screen.tsx`（850 行）与 `search-results-screen.tsx`（692 行）混杂全部逻辑，返回按钮重复 3 次且样式不一，事件行与日期方块在两屏各写一遍 (`src/screens/artist-profile-screen.tsx`, `src/screens/search-results-screen.tsx`, `src/screens/search-discover-screen.tsx`) (astra, fable)
+### Low
+1. **集成测试遗漏 `Artists`/`Playlists` 筛选标签与暂停播放验证** (`tests/music-discovery.test.tsx:190-226,324-379`) — Astra M7 + Fable L6（校准为 Low）。
+2. **空查询时不显示筛选标签，实时搜索缺少防抖与 `placeholderData` 导致每次输入闪现加载态** (`src/features/search-results/search-results-screen.tsx:35,44,84-95,160-161`) — Fable L2。
+3. **三屏多处字号字重、间距、筛选标签底色（`#2A272B`）及底栏图标轮廓存在细微偏差** (`src/features/search-home/search-home-screen.tsx:292-306`, `src/theme/tokens.ts:6`, `src/app/(tabs)/_layout.tsx:47-79`) — Astra L1 + Astra L2 + Fable L1。
+4. **搜索结果行、推荐卡及更多按钮缺少 `expo-haptics` 触感反馈** (`src/features/search-results/top-artist-row.tsx:27`, `src/features/search-results/search-result-row.tsx:76`, `src/features/search-results/featuring-carousel.tsx:31`, `src/features/artist-profile/artist-action-bar.tsx:108`, `src/features/artist-profile/artist-track-row.tsx:84`) — Fable L3。
+5. **自写 `useReducedMotion` 重复造轮子、按按钮实例重复订阅并在开启减弱动态效果时移除按压透明度反馈** (`src/hooks/use-reduced-motion.ts:4-30`, `src/components/ui/save-toggle-button.tsx:22,44`, `src/components/ui/follow-pill-button.tsx:43`) — Astra L3 + Fable L4。
+6. **多处可避免的重复代码（三处 `ActionSheetIOS`/`Alert` 分支、活动行组件、测试服务器启动逻辑）与未使用的 `pill-button.tsx`** (`src/features/artist-profile/artist-profile-screen.tsx:197-237`, `src/components/ui/pill-button.tsx`, `tests/music-discovery.test.tsx:43-84`) — Astra L4 + Fable L5。
 
-## Low
-
-1. Events 标签页两场演出标题同为 `Laufey`，`SaveToggleButton` 仅用 `itemTitle` 命名，VoiceOver 无法区分不同日期与场馆的保存按钮 (`src/screens/artist-profile-screen.tsx:483-488`) (astra)
-2. 搜索输入缺少防抖且未用 `placeholderData`，每次输入或切换筛选都会整块换成转圈，并在渲染期 `setState` 镜像 filters (`src/screens/search-results-screen.tsx:45,59-65,407-414`) (fable)
-3. 细微视觉差异：底栏图标字形、分类与年度卡片斜放封面位置比例，以及部分标题和未选中标签字重偏离参考图 (`src/components/ui/music-tab-bar.tsx:22-35`, `src/screens/search-discover-screen.tsx:387-395,432-440`, `src/screens/artist-profile-screen.tsx:660-669`) (astra, fable)
-4. 相机弹窗标题带品牌名 `'Scan Spotify Code'`，艺人菜单中的 `Share Artist` 只弹虚假的已分享提示 (`src/screens/search-discover-screen.tsx:41`, `src/screens/artist-profile-screen.tsx:70-75`) (astra, fable)
-5. 存在冗余 token、未使用 props/分支及在 React Compiler 下失效的手写 `useCallback`，底栏按路由字符串耦合艺人页配色 (`src/theme/tokens.ts`, `src/screens/search-results-screen.tsx:72-173`, `src/lib/ui/action-sheet.ts`, `src/components/ui/music-tab-bar.tsx:47-53`) (fable)
+COUNTS: H=1 M=7 L=6

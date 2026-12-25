@@ -2,38 +2,50 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { triggerImpactHaptic, triggerSelectionHaptic } from '@/lib/haptics';
-import { colors, radius, spacing } from '@/theme';
+import { triggerSelectionHaptic } from '@/lib/feedback/haptics';
+import { colors, radius, spacing, typography } from '@/theme';
 import type { ArtistPopularTrack } from '@/types/music';
 
 export interface PopularTrackRowProps {
   track: ArtistPopularTrack;
-  isActivePlaying: boolean;
+  isActiveTrack: boolean;
+  isPlayingTrack: boolean;
   onPressTrack: (track: ArtistPopularTrack) => void;
-  onPressOverflow: (track: ArtistPopularTrack) => void;
+  onPressTrackMenu: (track: ArtistPopularTrack) => void;
 }
 
 export function PopularTrackRow({
   track,
-  isActivePlaying,
+  isActiveTrack,
+  isPlayingTrack,
   onPressTrack,
-  onPressOverflow,
+  onPressTrackMenu,
 }: PopularTrackRowProps) {
+  const handlePressTrack = () => {
+    triggerSelectionHaptic();
+    onPressTrack(track);
+  };
+
+  const handlePressTrackMenu = () => {
+    triggerSelectionHaptic();
+    onPressTrackMenu(track);
+  };
+
   return (
     <View style={styles.row}>
       <Pressable
-        testID={`popular-track-row-${track.id}`}
+        testID={`popular-track-${track.id}`}
         accessibilityRole="button"
         accessibilityLabel={`${track.rank}. ${track.title}, ${track.playCountDisplay} plays`}
-        accessibilityState={{ selected: isActivePlaying }}
-        onPress={() => {
-          triggerImpactHaptic();
-          onPressTrack(track);
-        }}
-        style={({ pressed }) => [styles.mainArea, pressed && styles.pressed]}
+        accessibilityState={{ selected: isActiveTrack }}
+        onPress={handlePressTrack}
+        style={({ pressed }) => [
+          styles.trackPressable,
+          pressed && styles.pressed,
+        ]}
       >
         <Text
-          style={[styles.rank, isActivePlaying && styles.activeText]}
+          style={[styles.rank, isPlayingTrack && styles.activeAccent]}
           numberOfLines={1}
         >
           {track.rank}
@@ -43,53 +55,47 @@ export function PopularTrackRow({
           source={IMAGE_ASSETS[track.imageKey]}
           style={styles.cover}
           contentFit="cover"
-          transition={120}
+          accessible={false}
         />
 
-        <View style={styles.textColumn}>
+        <View style={styles.trackMeta}>
           <Text
-            testID={`popular-track-title-${track.id}`}
-            style={[styles.title, isActivePlaying && styles.activeText]}
+            style={[styles.title, isPlayingTrack && styles.activeAccent]}
             numberOfLines={1}
           >
             {track.title}
           </Text>
-          <View style={styles.metaRow}>
+
+          <View style={styles.playCountRow}>
             {track.hasVideo ? (
-              <View style={styles.videoBadge}>
-                <SymbolView
-                  name="play.rectangle.fill"
-                  tintColor={colors.textSecondary}
-                  size={12}
-                />
-                <Text style={styles.metaText}>Video • </Text>
-              </View>
+              <SymbolView
+                name="video.fill"
+                size={12}
+                tintColor={colors.textSecondary}
+              />
             ) : null}
+
             <Text style={styles.playCount} numberOfLines={1}>
-              {track.playCountDisplay}
+              {track.hasVideo
+                ? `Video • ${track.playCountDisplay}`
+                : track.playCountDisplay}
             </Text>
           </View>
         </View>
       </Pressable>
 
       <Pressable
-        testID={`popular-track-overflow-${track.id}`}
+        testID={`track-menu-${track.id}`}
         accessibilityRole="button"
         accessibilityLabel={`More options for ${track.title}`}
-        hitSlop={10}
-        onPress={() => {
-          triggerSelectionHaptic();
-          onPressOverflow(track);
-        }}
-        style={({ pressed }) => [
-          styles.overflowButton,
-          pressed && styles.pressed,
-        ]}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        onPress={handlePressTrackMenu}
+        style={({ pressed }) => [styles.menuButton, pressed && styles.pressed]}
       >
         <SymbolView
           name="ellipsis"
-          tintColor={colors.textSecondary}
           size={18}
+          tintColor={colors.textSecondary}
         />
       </Pressable>
     </View>
@@ -98,24 +104,24 @@ export function PopularTrackRow({
 
 const styles = StyleSheet.create({
   row: {
+    minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    height: 64,
     paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
     gap: spacing.sm,
   },
-  mainArea: {
+  trackPressable: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: spacing.md,
   },
   rank: {
-    width: 20,
+    width: 24,
     textAlign: 'center',
+    ...typography.body,
     fontSize: 14,
-    fontWeight: '600',
     color: colors.textPrimary,
     fontVariant: ['tabular-nums'],
   },
@@ -126,49 +132,36 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     backgroundColor: colors.surface,
   },
-  textColumn: {
+  trackMeta: {
     flex: 1,
     gap: 2,
   },
   title: {
-    fontSize: 15.5,
-    lineHeight: 20,
-    fontWeight: '600',
+    ...typography.rowTitle,
+    fontSize: 15,
     color: colors.textPrimary,
   },
-  activeText: {
+  activeAccent: {
     color: colors.accent,
   },
-  metaRow: {
+  playCountRow: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  videoBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  metaText: {
-    fontSize: 13,
-    lineHeight: 17,
-    fontWeight: '500',
-    color: colors.textSecondary,
+    gap: 5,
   },
   playCount: {
+    ...typography.caption,
     fontSize: 13,
-    lineHeight: 17,
-    fontWeight: '500',
     color: colors.textSecondary,
     fontVariant: ['tabular-nums'],
-    flexShrink: 1,
   },
-  overflowButton: {
+  menuButton: {
     width: 28,
     height: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pressed: {
-    opacity: 0.7,
+    opacity: 0.72,
   },
 });

@@ -2,11 +2,11 @@
 
 
 class FilterError(Exception):
-    """Base exception for all library errors."""
+    """Base class for all filter DSL errors."""
 
 
 class LexError(FilterError):
-    """Raised when the source contains text that is not a valid token."""
+    """The source contains text that is not a valid token."""
 
     message: str
     position: int
@@ -21,7 +21,7 @@ class LexError(FilterError):
 
 
 class ParseError(FilterError):
-    """Raised when the token sequence does not match the grammar."""
+    """The tokens do not form a valid filter expression."""
 
     message: str
     position: int
@@ -36,7 +36,7 @@ class ParseError(FilterError):
 
 
 class EvalError(FilterError):
-    """Raised when an operator is applied to unsupported value types."""
+    """An expression cannot be applied to the values in a record."""
 
     message: str
 

@@ -26,6 +26,7 @@ async function requestJson<T>(
   options?: {
     method?: 'GET' | 'POST' | 'PATCH';
     body?: Record<string, unknown>;
+    signal?: AbortSignal;
   },
 ): Promise<T> {
   const url = `${getMockApiBaseUrl()}${path}`;
@@ -41,6 +42,7 @@ async function requestJson<T>(
   const response = await fetch(url, {
     method,
     headers,
+    signal: options?.signal,
     body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
@@ -72,12 +74,13 @@ export function fetchDiscover(): Promise<DiscoverPayload> {
 export function searchCatalog(
   query: string,
   filter: SearchFilterKey = 'all',
+  signal?: AbortSignal,
 ): Promise<SearchResponse> {
   const params = new URLSearchParams();
   params.set('q', query);
   params.set('filter', filter);
 
-  return requestJson<SearchResponse>(`/api/search?${params.toString()}`);
+  return requestJson<SearchResponse>(`/api/search?${params.toString()}`, { signal });
 }
 
 export function fetchArtistProfile(

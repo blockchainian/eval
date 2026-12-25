@@ -1,6 +1,5 @@
-import { Tabs } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { StyleSheet } from 'react-native';
+import { Tabs } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { colors } from '@/theme';
 
@@ -16,17 +15,13 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.textPrimary,
         tabBarInactiveTintColor: colors.textSecondary,
-        tabBarStyle: {
-          position: 'absolute',
-          backgroundColor: 'transparent',
-          borderTopWidth: 0,
-        },
-        tabBarLabelStyle: { fontSize: 10, fontWeight: '600' },
+        tabBarStyle: { position: 'absolute', backgroundColor: 'transparent', borderTopWidth: 0 },
+        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '500' },
         tabBarBackground: () => (
           <LinearGradient
-            colors={['transparent', '#101010ED', '#101010']}
-            locations={[0, 0.36, 1]}
-            style={[StyleSheet.absoluteFill, { top: -32 }]}
+            colors={['transparent', 'rgba(16,15,17,0.94)', '#100F11']}
+            locations={[0, 0.37, 0.7]}
+            style={{ position: 'absolute', top: -38, bottom: 0, left: 0, right: 0 }}
           />
         ),
       }}

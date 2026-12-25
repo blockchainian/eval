@@ -1,132 +1,138 @@
 'use client';
 
-import { useState, useTransition, type FormEvent } from 'react';
+import { useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { reportEventAction } from '@/features/event-detail/actions';
+import { reportEventAction } from '@/features/event-detail/event-actions';
 
-interface ReportEventDialogProps {
-  slug: string;
-  eventTitle: string;
-}
-
-export function ReportEventDialog({
-  slug,
-  eventTitle,
-}: ReportEventDialogProps) {
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState('');
+export function ReportEventDialog() {
+  const [isOpen, setIsOpen] = useState(false);
+  const [reasonText, setReasonText] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isSubmitted, setIsSubmitted] = useState(false);
   const [isPending, startTransition] = useTransition();
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleOpenChange(nextOpen: boolean) {
+    setIsOpen(nextOpen);
+
+    if (!nextOpen) {
+      setReasonText('');
+      setErrorMessage(null);
+      setIsSubmitted(false);
+    }
+  }
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    const trimmedReason = reasonText.trim();
+    if (!trimmedReason) {
+      setErrorMessage('Please provide a reason for reporting this event.');
+      return;
+    }
+
     setErrorMessage(null);
-    setSuccessMessage(null);
 
     startTransition(async () => {
-      const result = await reportEventAction({
-        slug,
-        reason: reason.trim(),
-      });
+      const result = await reportEventAction(trimmedReason);
 
       if (!result.ok) {
         setErrorMessage(result.error);
         return;
       }
 
-      setReason('');
-      setSuccessMessage('Thank you. Your report has been submitted.');
+      setIsSubmitted(true);
+      setReasonText('');
     });
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        setOpen(nextOpen);
-
-        if (!nextOpen) {
-          setErrorMessage(null);
-          setSuccessMessage(null);
-        }
-      }}
-    >
-      <DialogTrigger
-        render={
-          <button
-            type="button"
-            className="inline-flex min-h-11 items-center text-left text-[13px] font-medium text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-primary)] focus-visible:rounded focus-visible:ring-2 focus-visible:ring-neutral-900/20 focus-visible:outline-none md:min-h-0"
-          />
-        }
-      >
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
+      <DialogTrigger className="flex min-h-11 items-center text-[13px] font-medium text-[#5c6168] transition-colors hover:text-[#131517] md:min-h-0">
         Report Event
       </DialogTrigger>
 
-      <DialogContent className="w-[min(calc(100vw-2rem),24rem)] p-5">
+      <DialogContent className="w-[min(calc(100vw-2rem),26rem)]">
         <DialogTitle>Report Event</DialogTitle>
         <DialogDescription className="mt-1">
-          Let us know what is wrong with {eventTitle}.
+          Let us know why this event should be reviewed by our moderation team.
         </DialogDescription>
 
-        <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3">
-          <div>
-            <label
-              htmlFor="report-event-reason"
-              className="block text-xs font-medium text-[var(--text-secondary)]"
+        {isSubmitted ? (
+          <div className="mt-4 space-y-4">
+            <p
+              role="status"
+              className="rounded-xl bg-emerald-50 px-3.5 py-3 text-sm text-emerald-900"
             >
-              Reason
-            </label>
-            <textarea
-              id="report-event-reason"
-              name="reason"
-              rows={4}
-              required
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Describe the issue..."
-              className="mt-1.5 w-full rounded-xl border border-neutral-200 bg-white p-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-neutral-900 focus:outline-none"
-            />
-          </div>
-
-          {errorMessage ? (
-            <p role="alert" className="text-xs font-medium text-red-700">
-              {errorMessage}
+              Thank you. Your report has been submitted for review.
             </p>
-          ) : null}
 
-          {successMessage ? (
-            <p role="status" className="text-xs font-medium text-emerald-700">
-              {successMessage}
-            </p>
-          ) : null}
-
-          <div className="mt-1 flex justify-end gap-2">
-            <DialogClose
-              render={
-                <Button type="button" variant="secondary" className="min-h-11 md:min-h-0" />
-              }
-            >
-              Close
-            </DialogClose>
-            <Button
-              type="submit"
-              variant="destructive"
-              disabled={isPending}
-              className="min-h-11 md:min-h-0"
-            >
-              {isPending ? 'Submitting...' : 'Submit Report'}
-            </Button>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="default"
+                onClick={() => handleOpenChange(false)}
+              >
+                Done
+              </Button>
+            </div>
           </div>
-        </form>
+        ) : (
+          <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
+            <div>
+              <label
+                htmlFor="report-event-reason"
+                className="block text-[13px] font-medium text-[#131517]"
+              >
+                Reason
+              </label>
+              <textarea
+                id="report-event-reason"
+                name="reason"
+                rows={4}
+                value={reasonText}
+                onChange={(event) => {
+                  setReasonText(event.target.value);
+                  if (errorMessage) {
+                    setErrorMessage(null);
+                  }
+                }}
+                aria-invalid={Boolean(errorMessage)}
+                placeholder="Describe the issue with this event..."
+                className="mt-1.5 block w-full resize-none rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-sm text-[#131517] placeholder:text-[#6a7078] focus:border-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900/15"
+              />
+
+              {errorMessage ? (
+                <p
+                  role="alert"
+                  className="mt-1.5 text-[12.5px] font-medium text-red-700"
+                >
+                  {errorMessage}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleOpenChange(false)}
+                disabled={isPending}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="destructive" disabled={isPending}>
+                {isPending ? 'Submitting...' : 'Submit Report'}
+              </Button>
+            </div>
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   );

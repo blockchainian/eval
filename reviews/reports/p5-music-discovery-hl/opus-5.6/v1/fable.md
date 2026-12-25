@@ -1,11 +1,10 @@
 ## Verification
-- `npm run typecheck`：通过，exit 0，无错误。
-- `npm run lint`：通过，exit 0，无错误无警告。
-- `npm run build`（`expo export --platform ios`）：通过，exit 0，打包 1783 个模块，产出 4.1MB 的 iOS hbc 包。
-- `_review_artifacts/runtime.json`：隐藏评测 5 项全过，exit 0。覆盖只读素材完整性、禁用依赖、无 barrel、`expo-image`、无旧版 `SafeAreaView`、typecheck、lint、构建、测试套件，以及模拟器里三个深链 `p5music://search`、`p5music://search/results?q=laufey`、`p5music://search/artist/laufey` 的启动、真实 API 请求和非空白渲染。
-- 截图覆盖：三张渲染图都在，均为 1179×2556，和 `reference/` 三张逐一并排比对并抽样量了像素。三屏的布局、间距、字号、背景色、输入框、筛选条、Follow 按钮、播放按钮都对得上，没有多出来的界面元素，没有迷你播放条。首页磁贴配图的裁切和参考图不同，是素材本身只有约 119px 的预裁切图造成的，不计入问题。
-- 只读文件：`git diff b36dc39 HEAD` 在 `mock-api/`、`assets/`、`src/lib/assets/`、`package.json`、`package-lock.json` 上为空，和 `manifest.json` 一致，没有新增依赖。
-- 静态检查：路由文件都很薄；`src/features/` 和 `src/components/` 里没有 barrel；没有用旧版 `Animated`、RN `Image`、RN `SafeAreaView`；没有关掉 `allowFontScaling`；没有同方向的 `FlatList` 套 `ScrollView`；搜索结果列表设了 `keyboardShouldPersistTaps="handled"`；测试通过子进程起真实 mock API，没有 mock `fetch` 或 API 客户端。
+- `npm run typecheck`：通过，exit 0，无报错。
+- `npm run lint`：通过，exit 0，0 error、0 warning。
+- `npm run build`（`expo export --platform ios`）：通过，exit 0，产出 `dist` 和 1 个 iOS bundle。
+- `_review_artifacts/runtime.json`：`status: ok`，视口 393×852 @3x；`/search`、`/search/results?q=laufey`、`/search/artist/laufey` 三条路由及对应深链 `p5music://search`、`p5music://search/results?q=laufey`、`p5music://search/artist/laufey` 都 `rendered: true`，`fatal_errors` 为空。该文件没有单独的 console、安全区或溢出字段，这几项按截图和代码静态判断，未见裁切或遮挡。
+- 截图覆盖：三张实拍图与 `reference/` 三张参考图逐一对比。整体布局、暗色表面、底部 4 项标签栏和渐隐、图片素材都对得上；差异见下方。屏 1 相机图标和屏 2 的 `Cancel` 被 Expo Go 蓝色齿轮盖住，按代码判断，不计缺陷。
+- 清单核对：`mock-api/fixture.ts`、`assets/images/*`、`src/lib/assets/media.ts`、`package.json` 都在 `unchanged_template_files`，没有删除的模板文件，没有新增禁用依赖。`src/features/` 和 `src/components/` 下没有 barrel 文件。测试按规则未运行，只做了静态阅读：未发现 mock `fetch` 或 mock API client。
 
 ## Findings
 
@@ -13,25 +12,25 @@
 None.
 
 ### Medium
-1. **两处点击区域不足 44×44 pt** (`src/features/search-results/search-input-bar.tsx:100`)
-   - **Evidence**: 清除按钮 `clearButton` 把 `IconButton` 的宽度改成 `width: 36`，没有加 `hitSlop`，实际点击区域是 36×44。歌手页内容标签 `src/features/artist-profile/artist-tabs.tsx:50` 只有 `minHeight: 40`，第 29 行的 `hitSlop={{ left: 12, right: 12 }}` 只补了左右，上下仍是 40 pt。
-   - **Impact**: 违反 `SPEC.md` 里 “ensure 44×44 pt minimum touch targets (hitSlop allowed)” 的要求，`×` 和 `Music`/`Clips`/`Events`/`Merch` 这几个常用控件偏小。
+1. **屏 1 分类卡片的封面图放得过大，主体被裁掉** (`src/features/discover/browse-tile.tsx:8`)
+   - **Evidence**: `ARTWORK_SIZE = 68`，配合 `contentFit="cover"` 和 25° 旋转（`browse-tile.tsx:35-40`、`57-65`）。素材本身是约 119px 的正方形封面；参考图 `screen-1-search-home.png` 里旋转后的封面边长约 53pt，整张封面基本可见：Music 卡片能看到人脸，Podcasts 能看到完整的 “GOOD HANG”，两张 2025 卡片能看到完整的 “2025” 图形。实拍图里封面大了约三成：Music 的人脸被切掉只剩红色外套，Podcasts 只剩 “GO HA”，2025 图形无法辨认，而且放大后明显发虚。范围是 `Start browsing` 4 张加 `Browse all` 2 张，共 6 张卡片。
+   - **Impact**: 违反 `SPEC.md` “Match the visual design … shown in reference/screen-1-search-home.png”。屏 1 六张卡片的封面内容与参考图肉眼可见不一致。
 
 ### Low
-1. **歌手页的几处颜色和图标与参考图有细微差别** (`src/components/navigation/tab-bar-fade.tsx:35`)
-   - **Evidence**: 底部标签栏的底色固定用 `colors.background`，歌手页渲染图在 (20,2500) 处是 (20,17,21)，参考图是 (17,17,17)，和该页 `#111111` 的背景有轻微色差。曲目行的 `•••` 用 `colors.textSecondary`（`src/features/artist-profile/popular-track-row.tsx:94`），渲染亮度约 179，参考图约 135。Home 标签用 SF Symbol `house`（`src/app/(tabs)/_layout.tsx:34`），带烟囱，参考图是简单的房子轮廓。
-   - **Impact**: 和 `reference/screen-3-artist-profile.png` 及三张图的底部标签栏相比有细微的视觉偏差，不影响布局和层级。
+1. **屏 3 两处图形尺寸与参考图有细微出入** (`src/theme/tokens.ts:37`)
+   - **Evidence**: 艺人名用 `heroTitle` 的 `fontWeight: '900'`（`tokens.ts:37-41`），实拍 “Laufey” 比参考图更粗、宽约 6%（右端约 507px 对 480px）。绿色播放键里的三角形用 `size={18}`（`src/features/artist-profile/playback-controls.tsx:48`），实拍宽约 38px，参考图约 46px，小了约两成。
+   - **Impact**: 与 `reference/screen-3-artist-profile.png` 的字重和图标比例有细微偏差，不影响布局和功能。
+2. **标签栏渐隐组件直接写在路由布局文件里** (`src/app/(tabs)/_layout.tsx:11`)
+   - **Evidence**: `TabBarFade`（`_layout.tsx:11-29`）连同按路由段选颜色的逻辑和 `StyleSheet`（`80-102`）都定义在 `src/app/` 下，没有放到 `src/components/` 或 `src/features/`。
+   - **Impact**: 偏离 `SPEC.md` “src/app/ holds thin route files only”。只是标签栏外观，不是屏幕 UI，功能正常，所以定为 Low。
+3. **搜索结果页后台刷新失败时，会用错误页盖掉已有结果** (`src/features/search-results/search-results-screen.tsx:50`)
+   - **Evidence**: `renderResults` 先判断 `if (error)` 再看 `search`。mutation 结束后 `invalidateQueries`（`src/hooks/use-catalog-mutations.ts:38-43`）触发的重新请求一旦失败，TanStack Query 会保留旧数据同时把 `error` 置上，这里就整页换成 “Couldn't load results”。艺人页是先判断 `artist`（`src/features/artist-profile/artist-profile-screen.tsx:21`），同样情况下保留内容，两屏行为不一致。
+   - **Impact**: 网络抖动时屏 2 丢掉本来有效的结果，需要点 `Try again` 才恢复。属于防御性边界情况，正常路径不受影响。
+4. **乐观更新回滚恢复的是整份缓存快照，会冲掉后面排队的改动** (`src/hooks/use-catalog-mutations.ts:32`)
+   - **Evidence**: `onMutate` 对所有 `catalog` 查询做快照（第 28 行），`onError` 把每个查询整体写回（第 33-35 行）。所有 mutation 共用 `scope: { id: 'catalog' }` 串行排队，但 `onMutate` 是立即执行的：先点 Follow 再点 ⊕，如果 Follow 请求失败，回滚会把还在排队的 ⊕ 的乐观状态一起抹掉，要等它完成并重新拉取后才恢复。
+   - **Impact**: 连续操作且前一个失败时界面短暂显示错误状态，服务端状态最终正确。属于小的边界缺陷。
+5. **`Icon` 把 `ColorValue` 强转成 `string`** (`src/components/ui/icon.tsx:18`)
+   - **Evidence**: props 声明 `color?: ColorValue`，传给 `expo-image` 时写成 `tintColor={color as string | undefined}`，绕过了类型检查。
+   - **Impact**: 内部类型安全缺口。当前调用方都传字符串，行为没问题；以后传 `PlatformColor` 之类的非字符串颜色时类型系统拦不住。
 
-2. **部分圆角封面没加 `borderCurve: 'continuous'`** (`src/features/artist-profile/popular-track-row.tsx:125`)
-   - **Evidence**: `popular-track-row.tsx:125`、`clip-row.tsx:49`、`merch-row.tsx:45`、`src/features/search-home/browse-tile.tsx:64` 这几处只写了 `borderRadius: radius.xs`，其余圆角元素都配了 `borderCurve: 'continuous'`。
-   - **Impact**: `SPEC.md` 要求 “use borderCurve: 'continuous'”，这几处没有统一做到，观感差别很小。
-
-3. **歌手页标签内容靠写死的标签文字分支，没有兜底** (`src/features/artist-profile/build-artist-tab-rows.ts:21`)
-   - **Evidence**: `buildArtistTabRows` 用 `switch (activeTab)` 匹配字面量 `'Music'`、`'Clips'`、`'Events'`、`'Merch'`，`default` 返回空数组；某个标签对应的列表为空时也只渲染空白，没有空状态。
-   - **Impact**: 标签名来自 `artist.tabs`，一旦接口改名或新增标签，对应区域会是一片空白且没有提示。当前 fixture 下不会触发，属于小的防御性缺口。
-
-4. **写操作失败只悄悄回滚，没有任何提示** (`src/hooks/use-set-item-saved.ts:29`)
-   - **Evidence**: `use-set-item-saved.ts:29`、`src/hooks/use-set-artist-following.ts:23`、`src/features/artist-profile/use-artist-playback.ts:49` 的 `onError` 只把缓存改回去，没有 alert 或其他反馈。
-   - **Impact**: Follow、收藏、播放状态的请求失败时，按钮会自己弹回原状态，用户不知道操作没成功。读请求的错误态和重试都做了，这里只是写请求的错误反馈缺失。
-
-COUNTS: H=0 M=1 L=4
+COUNTS: H=0 M=1 L=5

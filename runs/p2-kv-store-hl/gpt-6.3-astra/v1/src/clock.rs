@@ -10,38 +10,36 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now_ms(&self) -> u64 {
-        SystemTime::now()
+        let elapsed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis()
-            .try_into()
-            .unwrap_or(u64::MAX)
+            .unwrap_or_default();
+        elapsed.as_millis() as u64
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ManualClock {
-    time: Cell<u64>,
+    timestamp: Cell<u64>,
 }
 
 impl ManualClock {
-    pub fn new(now_ms: u64) -> Self {
+    pub fn new(timestamp_ms: u64) -> Self {
         Self {
-            time: Cell::new(now_ms),
+            timestamp: Cell::new(timestamp_ms),
         }
     }
 
-    pub fn set(&self, now_ms: u64) {
-        self.time.set(now_ms);
+    pub fn set(&self, timestamp_ms: u64) {
+        self.timestamp.set(timestamp_ms);
     }
 
-    pub fn advance(&self, delta_ms: u64) {
-        self.set(self.now_ms().saturating_add(delta_ms));
+    pub fn advance(&self, elapsed_ms: u64) {
+        self.set(self.now_ms().saturating_add(elapsed_ms));
     }
 }
 
 impl Clock for ManualClock {
     fn now_ms(&self) -> u64 {
-        self.time.get()
+        self.timestamp.get()
     }
 }

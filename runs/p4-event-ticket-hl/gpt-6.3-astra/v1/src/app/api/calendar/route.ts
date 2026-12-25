@@ -1,10 +1,20 @@
 import { DEFAULT_EVENT_SLUG, getMockApiBaseUrl } from '@/config/env';
 
-export async function GET(): Promise<Response> {
-  const url = `${getMockApiBaseUrl()}/api/events/${DEFAULT_EVENT_SLUG}/calendar.ics`;
-  try {
-    return await fetch(url, { cache: 'no-store' });
-  } catch {
-    return new Response('Calendar unavailable', { status: 502 });
+export async function GET() {
+  const calendar = await fetch(
+    `${getMockApiBaseUrl()}/api/events/${DEFAULT_EVENT_SLUG}/calendar.ics`,
+    { cache: 'no-store' },
+  );
+
+  if (!calendar.ok) {
+    return new Response(null, { status: calendar.status });
   }
+
+  return new Response(calendar.body, {
+    headers: {
+      'Content-Type': 'text/calendar; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${DEFAULT_EVENT_SLUG}.ics"`,
+      'Cache-Control': 'no-store',
+    },
+  });
 }

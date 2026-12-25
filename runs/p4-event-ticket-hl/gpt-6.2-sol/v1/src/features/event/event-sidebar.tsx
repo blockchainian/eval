@@ -1,61 +1,83 @@
-import Image from 'next/image';
 import { ChevronRight, Globe } from 'lucide-react';
-import { EventMessageDialog } from '@/features/event/registration-dialogs';
+import Image from 'next/image';
+import { ContactHostDialog, ReportEventDialog } from '@/features/event/message-dialogs';
 import { SubscriptionToggle } from '@/features/event/subscription-toggle';
 import type { CommunityInfo, EventGoingSummary, HostPerson } from '@/types/event';
 
-type SidebarProps = {
+export function EventSidebar({
+  slug,
+  community,
+  hosts,
+  going,
+}: {
+  slug: string;
   community: CommunityInfo;
   hosts: HostPerson[];
   going: EventGoingSummary;
-};
-
-export function EventSidebar({ community, hosts, going }: SidebarProps) {
+}) {
   return (
-    <aside className="event-sidebar" id="community" aria-label="Event community">
-      <section className="community">
-        <div className="community-header">
-          <a className="community-name" href={community.websiteUrl}>
-            <Image className="community-logo" src={community.logoUrl} alt="" width={32} height={32} />
+    <aside className="grid min-w-0 content-start gap-6 md:col-start-1 md:row-start-2">
+      <section id="featured-singapore" aria-label="Community">
+        <div className="flex items-center justify-between gap-2">
+          <a href={community.websiteUrl} className="flex min-h-11 min-w-0 items-center gap-3 rounded-md md:min-h-9">
+            <Image src={community.logoUrl} alt="" width={32} height={32} className="shrink-0 rounded-lg" />
             <span>
-              <small>Presented by</small>
-              <strong>{community.name} <ChevronRight size={14} /></strong>
+              <span className="block text-xs text-[var(--text-secondary)]">Presented by</span>{' '}
+              <strong className="flex items-center gap-1 leading-5 font-semibold">
+                {community.name} <ChevronRight size={14} aria-hidden="true" className="text-[var(--text-secondary)]" />
+              </strong>
             </span>
           </a>
-          <SubscriptionToggle subscribed={community.isSubscribed} />
+          <SubscriptionToggle slug={slug} subscribed={community.isSubscribed} />
         </div>
-        <p>{community.description}</p>
-        <a className="community-site icon-link" href={community.websiteUrl} aria-label={`${community.name} website`}><Globe size={16} /></a>
+        <p className="mt-3 text-sm leading-[21px] tracking-[-0.015em] text-[var(--text-secondary)]">{community.description}</p>
+        <a
+          href={community.websiteUrl}
+          aria-label={`${community.name} website`}
+          className="mt-2 inline-grid size-11 place-items-center rounded-md text-[var(--text-secondary)] md:size-5 md:justify-items-start"
+        >
+          <Globe size={16} aria-hidden="true" />
+        </a>
       </section>
-      <section className="hosts" aria-labelledby="hosts-heading">
-        <h2 className="section-heading" id="hosts-heading">Hosted By</h2>
-        <ul>
+
+      <section aria-labelledby="hosts-heading">
+        <h2 id="hosts-heading" className="border-b border-[var(--border-subtle)] pb-2 text-sm font-medium text-[var(--text-secondary)]">
+          Hosted By
+        </h2>
+        <ul className="mt-3 grid gap-2">
           {hosts.map((host) => (
-            <li key={host.id}>
-              <Image className="avatar" src={host.avatarUrl} alt="" width={24} height={24} />
-              <span>{host.name}</span>
+            <li key={host.id} className="flex min-h-[30px] items-center gap-2">
+              <Image src={host.avatarUrl} alt="" width={24} height={24} className="shrink-0 rounded-full" />
+              <span className="min-w-0 flex-1 font-medium">{host.name}</span>
               {host.socialLinks.x && (
-                <a className="icon-link host-social" href={host.socialLinks.x} aria-label={`${host.name} on X`}>𝕏</a>
-              )}
-              {host.socialLinks.website && (
-                <a className="icon-link host-social" href={host.socialLinks.website} aria-label={`${host.name} website`}><Globe size={16} /></a>
+                <a
+                  href={host.socialLinks.x}
+                  aria-label={`${host.name} on X`}
+                  className="grid size-11 shrink-0 place-items-center rounded-md text-[var(--text-secondary)] md:size-6 md:justify-items-end"
+                >
+                  <span aria-hidden="true">𝕏</span>
+                </a>
               )}
             </li>
           ))}
         </ul>
       </section>
-      <section className="going" aria-labelledby="going-heading">
-        <h2 className="section-heading" id="going-heading">{going.totalCount} Going</h2>
-        <ul className="attendee-avatars" aria-label="Featured attendees">
+
+      <section aria-labelledby="going-heading">
+        <h2 id="going-heading" className="border-b border-[var(--border-subtle)] pb-2 text-sm font-medium text-[var(--text-secondary)]">
+          {going.totalCount} Going
+        </h2>
+        <div aria-hidden="true" className="mt-3.5 flex flex-wrap -space-x-3">
           {going.featured.map((attendee) => (
-            <li key={attendee.id}><Image className="avatar" src={attendee.avatarUrl} alt={attendee.name} width={24} height={24} /></li>
+            <Image key={attendee.id} src={attendee.avatarUrl} alt="" width={26} height={26} className="rounded-full border border-[var(--surface-canvas)]" />
           ))}
-        </ul>
-        <p>{going.summaryText}</p>
+        </div>
+        <p className="mt-2 text-sm text-[var(--text-secondary)]">{going.summaryText}</p>
       </section>
-      <div className="sidebar-links">
-        <EventMessageDialog kind="contact" className="sidebar-action" />
-        <EventMessageDialog kind="report" className="sidebar-action" />
+
+      <div className="flex flex-col items-start gap-2 md:-mt-1 md:gap-1">
+        <ContactHostDialog slug={slug} />
+        <ReportEventDialog slug={slug} />
       </div>
     </aside>
   );

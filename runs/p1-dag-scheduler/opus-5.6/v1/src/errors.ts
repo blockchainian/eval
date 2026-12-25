@@ -9,7 +9,7 @@ export class DuplicateTaskError extends SchedulerError {
   readonly taskId: string;
 
   constructor(taskId: string) {
-    super(`Task "${taskId}" is already registered`);
+    super(`Task "${taskId}" is already defined`);
     this.name = 'DuplicateTaskError';
     this.taskId = taskId;
   }
@@ -28,7 +28,6 @@ export class UnknownDependencyError extends SchedulerError {
 }
 
 export class CycleDetectedError extends SchedulerError {
-  /** Task IDs along the cycle, starting and ending with the same ID. */
   readonly cycle: readonly string[];
 
   constructor(cycle: readonly string[]) {

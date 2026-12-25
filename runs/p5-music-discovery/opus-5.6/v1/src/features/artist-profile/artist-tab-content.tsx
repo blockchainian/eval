@@ -1,102 +1,37 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { EventRow } from '@/components/music/event-row';
-import { MediaRow } from '@/components/music/media-row';
 import { StatusMessage } from '@/components/ui/status-message';
-import { PopularTrackRow } from '@/features/artist-profile/popular-track-row';
-import { colors, layout, spacing, typography } from '@/theme';
+import { ArtistClipsSection } from '@/features/artist-profile/artist-clips-section';
+import { ArtistEventsSection } from '@/features/artist-profile/artist-events-section';
+import { ArtistMerchSection } from '@/features/artist-profile/artist-merch-section';
+import { PopularTracksSection } from '@/features/artist-profile/popular-tracks-section';
 import type { ArtistProfileResponse } from '@/types/music';
 
 export interface ArtistTabContentProps {
   artist: ArtistProfileResponse;
   activeTab: string | undefined;
   onToggleTrack: (trackId: string) => void;
-  onToggleSaved: (item: { id: string; isSaved: boolean }) => void;
 }
 
 export function ArtistTabContent({
   artist,
   activeTab,
   onToggleTrack,
-  onToggleSaved,
 }: ArtistTabContentProps) {
-  const { activeTrackId, isPlaying } = artist.playback;
-
   switch (activeTab) {
     case 'Music':
       return (
-        <View>
-          <Text accessibilityRole="header" style={styles.heading}>
-            Popular
-          </Text>
-          {artist.popularTracks.map((track) => (
-            <PopularTrackRow
-              key={track.id}
-              track={track}
-              isPlaying={isPlaying && activeTrackId === track.id}
-              onTogglePlay={() => onToggleTrack(track.id)}
-              onToggleSaved={() => onToggleSaved(track)}
-            />
-          ))}
-        </View>
+        <PopularTracksSection
+          tracks={artist.popularTracks}
+          playback={artist.playback}
+          onToggleTrack={onToggleTrack}
+        />
       );
-
     case 'Clips':
-      return artist.clips.length > 0 ? (
-        <View>
-          {artist.clips.map((clip) => (
-            <MediaRow
-              key={clip.id}
-              imageKey={clip.imageKey}
-              title={clip.title}
-              subtitle={clip.durationLabel}
-            />
-          ))}
-        </View>
-      ) : (
-        <StatusMessage heading="No clips yet" />
-      );
-
+      return <ArtistClipsSection clips={artist.clips} />;
     case 'Events':
-      return artist.events.length > 0 ? (
-        <View>
-          {artist.events.map((event) => (
-            <EventRow
-              key={event.id}
-              event={event}
-              onToggleSaved={() => onToggleSaved(event)}
-            />
-          ))}
-        </View>
-      ) : (
-        <StatusMessage heading="No upcoming events" />
-      );
-
+      return <ArtistEventsSection events={artist.events} />;
     case 'Merch':
-      return artist.merch.length > 0 ? (
-        <View>
-          {artist.merch.map((merchItem) => (
-            <MediaRow
-              key={merchItem.id}
-              imageKey={merchItem.imageKey}
-              title={merchItem.title}
-              subtitle={merchItem.priceDisplay}
-            />
-          ))}
-        </View>
-      ) : (
-        <StatusMessage heading="No merch yet" />
-      );
-
+      return <ArtistMerchSection merch={artist.merch} />;
     default:
-      return <StatusMessage heading="Nothing here yet" />;
+      return <StatusMessage title="Nothing here yet" />;
   }
 }
-
-const styles = StyleSheet.create({
-  heading: {
-    ...typography.sectionTitle,
-    color: colors.textPrimary,
-    paddingHorizontal: layout.screenGutter,
-    paddingBottom: spacing.sm,
-  },
-});

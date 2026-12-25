@@ -1,8 +1,5 @@
 ## Verification
-- 运行 `cargo test`：退出码 0，编译输出没有任何 warning。
-- 集成测试 `tests/kv_store/main.rs`：64 passed; 0 failed; 0 ignored。
-- 单元测试 `src/lib.rs` 和 doc-tests：各 0 个测试，结果 ok。
-- `Cargo.toml`、`Cargo.lock`、`SPEC.md` 未改动，`[dependencies]` 为空。
+- `cargo test`：通过。编译 0 warning；`tests/kv_store/main.rs` 106 passed / 0 failed / 0 ignored；单元测试和 doc-test 各 0 个。
 
 ## Findings
 
@@ -13,6 +10,8 @@ None.
 None.
 
 ### Low
-None.
+1. **深度 3 的嵌套事务测试没覆盖删除遮蔽和“内层回滚 + 外层提交”** (`tests/kv_store/transactions/nested_levels.rs:180`)
+   - **Evidence**: `three_levels` 模块的三个用例只在每层覆盖写同一个 `"key"`，删除遮蔽和“内层回滚 + 外层提交”只在 `two_levels` 里测过。
+   - **Impact**: 深度 3 缺少这两种场景的直接回归保护。
 
-COUNTS: H=0 M=0 L=0
+COUNTS: H=0 M=0 L=1

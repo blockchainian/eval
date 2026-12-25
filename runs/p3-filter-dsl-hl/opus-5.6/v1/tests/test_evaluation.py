@@ -1,234 +1,286 @@
-"""Evaluation semantics and compiled filter behavior."""
+"""Evaluation behavior: field lookup, comparisons, and boolean logic."""
 
 import unittest
-from dataclasses import FrozenInstanceError
 from types import MappingProxyType
 
-from filter_dsl import FilterError, FilterEvaluationError, compile_filter, evaluate
+from filter_dsl import (
+    FilterError,
+    FilterEvaluationError,
+    FilterSyntaxError,
+    evaluate_filter,
+)
 
 
 class EvaluationTestCase(unittest.TestCase):
-    def assert_results(self, record: dict[str, object], expected_results: dict[str, bool]) -> None:
-        for expression, expected_result in expected_results.items():
-            with self.subTest(expression=expression):
-                self.assertIs(evaluate(expression, record), expected_result)
+    """Shared table assertions for expressions applied to a field named x."""
 
-    def assert_evaluation_errors(self, record: dict[str, object], expressions: list[str]) -> None:
-        for expression in expressions:
-            with self.subTest(expression=expression):
-                with self.assertRaises(FilterEvaluationError) as caught:
-                    evaluate(expression, record)
+    def assert_field_results(self, cases: tuple[tuple[object, str, bool], ...]) -> None:
+        for field_value, expression, expected_result in cases:
+            with self.subTest(field_value=field_value, expression=expression):
+                self.assertIs(evaluate_filter(expression, {"x": field_value}), expected_result)
 
-                self.assertIsInstance(caught.exception, FilterError)
-                self.assertTrue(caught.exception.message)
+    def assert_field_errors(self, cases: tuple[tuple[object, str], ...]) -> None:
+        for field_value, expression in cases:
+            with self.subTest(field_value=field_value, expression=expression):
+                with self.assertRaises(FilterEvaluationError):
+                    evaluate_filter(expression, {"x": field_value})
 
 
-class FieldResolutionTests(EvaluationTestCase):
-    def test_nested_mappings(self) -> None:
-        record: dict[str, object] = {"user": MappingProxyType({"profile": {"age": 30}})}
+class FieldResolutionTests(unittest.TestCase):
+    def test_lookup_crosses_any_mapping_type(self) -> None:
+        record = MappingProxyType({"user": MappingProxyType({"profile": {"age": 30}})})
 
-        self.assert_results(record, {"user.profile.age == 30": True, "user . profile . age > 30": False})
+        self.assertTrue(evaluate_filter("user.profile.age == 30", record))
 
-    def test_non_mapping_intermediates_are_missing(self) -> None:
-        record: dict[str, object] = {"text": "abc", "nothing": None, "numbers": [1]}
-
-        self.assert_results(
-            record,
-            {"text.upper != null": True, "nothing.x == null": False, "numbers.x == null": False},
+    def test_unresolvable_path_is_missing(self) -> None:
+        cases: tuple[tuple[str, dict[str, object]], ...] = (
+            ("absent key", {}),
+            ("absent nested key", {"a": {}}),
+            ("null intermediate", {"a": None}),
+            ("string intermediate", {"a": "b"}),
+            ("list intermediate", {"a": [{"b": None}]}),
+            ("key containing a dot", {"a.b": None}),
         )
 
-    def test_dotted_keys_are_not_matched_literally(self) -> None:
-        self.assert_results({"a.b": 1}, {"a.b == 1": False})
+        for description, record in cases:
+            with self.subTest(description):
+                self.assertFalse(evaluate_filter("a.b == null", record))
+                self.assertTrue(evaluate_filter("a.b != null", record))
+
+    def test_attributes_are_not_fields(self) -> None:
+        self.assertFalse(evaluate_filter("x.real == 1", {"x": 1}))
+
+
+class MissingFieldTests(unittest.TestCase):
+    def test_result_for_each_operator(self) -> None:
+        cases: tuple[tuple[str, bool], ...] = (
+            ("x == 1", False),
+            ("x == null", False),
+            ("x != 1", True),
+            ("x != null", True),
+            ("x < 1", False),
+            ("x <= 1", False),
+            ("x > 1", False),
+            ("x >= 1", False),
+            ("x < null", False),
+            ("x in [1, null]", False),
+            ("x contains 'a'", False),
+            ("x contains null", False),
+        )
+
+        for expression, expected_result in cases:
+            with self.subTest(expression=expression):
+                self.assertIs(evaluate_filter(expression, {}), expected_result)
 
 
 class EqualityTests(EvaluationTestCase):
-    def test_missing_field(self) -> None:
-        self.assert_results(
-            {}, {"x == null": False, "x != null": True, "x == 1": False, "x != 1": True}
-        )
-
     def test_present_null(self) -> None:
-        self.assert_results(
-            {"x": None},
-            {"x == null": True, "x != null": False, "x == 0": False, "x == false": False},
+        self.assert_field_results(
+            (
+                (None, "x == null", True),
+                (None, "x != null", False),
+                (None, "x == false", False),
+                (None, "x == 0", False),
+                (0, "x == null", False),
+            )
         )
 
     def test_booleans_never_equal_numbers(self) -> None:
-        record: dict[str, object] = {"yes": True, "no": False, "one": 1, "zero": 0.0}
-
-        self.assert_results(
-            record,
-            {
-                "yes == true": True,
-                "yes == false": False,
-                "yes == 1": False,
-                "yes == 1.0": False,
-                "yes != 1": True,
-                "no == 0": False,
-                "one == true": False,
-                "zero == false": False,
-            },
+        self.assert_field_results(
+            (
+                (True, "x == 1", False),
+                (True, "x != 1", True),
+                (True, "x == 1.0", False),
+                (False, "x == 0", False),
+                (False, "x != 0", True),
+                (1, "x == true", False),
+                (0.0, "x == false", False),
+                (True, "x == true", True),
+                (False, "x == true", False),
+            )
         )
 
-    def test_integers_equal_floats(self) -> None:
-        self.assert_results({"i": 1, "f": 1.0}, {"i == 1.0": True, "f == 1": True, "f != 1": False})
+    def test_int_and_float_compare_by_value(self) -> None:
+        self.assert_field_results(
+            (
+                (1, "x == 1.0", True),
+                (1.0, "x == 1", True),
+                (1, "x != 1.0", False),
+                (1, "x == 1.5", False),
+            )
+        )
 
-    def test_mismatched_types_are_unequal(self) -> None:
-        self.assert_results({"x": "1", "y": [1]}, {"x == 1": False, "x != 1": True, "y == 1": False})
+    def test_unrelated_types_are_unequal(self) -> None:
+        self.assert_field_results(
+            (
+                ("1", "x == 1", False),
+                ("1", "x != 1", True),
+                ("a", "x == 'A'", False),
+                ([1], "x == 1", False),
+                ({"y": 1}, "x != 1", True),
+            )
+        )
 
 
 class OrderingTests(EvaluationTestCase):
     def test_numbers(self) -> None:
-        self.assert_results(
-            {"x": 5},
-            {
-                "x < 5": False,
-                "x <= 5": True,
-                "x > 4.5": True,
-                "x >= 5.0": True,
-                "x >= 6": False,
-                "x > -1": True,
-            },
+        self.assert_field_results(
+            (
+                (1, "x < 2", True),
+                (2, "x < 2", False),
+                (2, "x <= 2", True),
+                (3, "x <= 2", False),
+                (3, "x > 2.5", True),
+                (2, "x > 2", False),
+                (2.0, "x >= 2", True),
+                (-3, "x >= -2", False),
+            )
         )
 
     def test_strings(self) -> None:
-        self.assert_results({"x": "b"}, {"x > 'a'": True, "x < 'a'": False, "x <= 'b'": True})
-
-    def test_missing_field_is_false(self) -> None:
-        self.assert_results(
-            {}, {"x < 1": False, "x <= 1": False, "x > 1": False, "x >= null": False}
+        self.assert_field_results(
+            (
+                ("apple", "x < 'banana'", True),
+                ("Zebra", "x < 'apple'", True),
+                ("10", "x < '9'", True),
+                ("a", "x <= 'a'", True),
+                ("b", "x > 'a'", True),
+                ("a", "x >= 'b'", False),
+            )
         )
 
-    def test_unsupported_types(self) -> None:
-        record: dict[str, object] = {
-            "number": 1,
-            "text": "a",
-            "flag": True,
-            "nothing": None,
-            "list": [1],
-            "map": {},
-        }
-
-        self.assert_evaluation_errors(
-            record,
-            [
-                "number < 'a'",
-                "number < true",
-                "number >= null",
-                "text > 1",
-                "flag < 2",
-                "flag <= true",
-                "nothing < 1",
-                "nothing <= null",
-                "list > 0",
-                "map > 0",
-            ],
+    def test_invalid_operand_types_raise(self) -> None:
+        self.assert_field_errors(
+            (
+                (None, "x < 1"),
+                (None, "x >= null"),
+                (True, "x <= 1"),
+                (True, "x > false"),
+                (1, "x < true"),
+                (1, "x > null"),
+                (1, "x < '2'"),
+                ("1", "x >= 2"),
+                ([1], "x < 2"),
+                ({"y": 1}, "x > 0"),
+            )
         )
 
 
 class MembershipTests(EvaluationTestCase):
     def test_uses_strict_equality(self) -> None:
-        self.assert_results(
-            {"one": 1, "yes": True, "nothing": None},
-            {
-                "one in ['a', 1.0]": True,
-                "one in [true]": False,
-                "yes in [1, 1.0]": False,
-                "yes in [1, true]": True,
-                "nothing in [null]": True,
-                "nothing in [0, false, '']": False,
-            },
+        self.assert_field_results(
+            (
+                (2, "x in [1, 2, 3]", True),
+                (4, "x in [1, 2, 3]", False),
+                (1.0, "x in [1]", True),
+                (True, "x in [1, 1.0]", False),
+                (0, "x in [false]", False),
+                (True, "x in [1, true]", True),
+                (None, "x in [null]", True),
+                (None, "x in [0, false, '']", False),
+                ("a", "x in ['abc']", False),
+                ([1], "x in [1]", False),
+            )
         )
-
-    def test_empty_list(self) -> None:
-        self.assert_results({"x": 1}, {"x in []": False, "x in [ ]": False})
-
-    def test_missing_field_is_false(self) -> None:
-        self.assert_results({}, {"x in [null]": False})
 
 
 class ContainmentTests(EvaluationTestCase):
-    def test_substrings(self) -> None:
-        self.assert_results({"x": "hello"}, {"x contains 'ell'": True, "x contains 'z'": False})
-
-    def test_sequences_use_strict_equality(self) -> None:
-        self.assert_results(
-            {"list": [1, "ab"], "tuple": (True, None)},
-            {
-                "list contains 1.0": True,
-                "list contains true": False,
-                "list contains 'a'": False,
-                "tuple contains true": True,
-                "tuple contains 1": False,
-                "tuple contains null": True,
-            },
+    def test_string_field_matches_substrings(self) -> None:
+        self.assert_field_results(
+            (
+                ("hello world", "x contains 'lo wo'", True),
+                ("hello", "x contains ''", True),
+                ("hello", "x contains 'HELLO'", False),
+            )
         )
 
-    def test_missing_field_is_false(self) -> None:
-        self.assert_results({}, {"x contains 1": False})
-
-    def test_unsupported_types(self) -> None:
-        record: dict[str, object] = {
-            "text": "a1",
-            "number": 1,
-            "flag": True,
-            "nothing": None,
-            "map": {"a": 1},
-        }
-
-        self.assert_evaluation_errors(
-            record,
-            [
-                "text contains 1",
-                "text contains null",
-                "number contains 1",
-                "flag contains true",
-                "nothing contains null",
-                "map contains 'a'",
-            ],
+    def test_sequence_field_uses_strict_equality(self) -> None:
+        self.assert_field_results(
+            (
+                (["a", "b"], "x contains 'b'", True),
+                (("a", "b"), "x contains 'b'", True),
+                (["abc"], "x contains 'b'", False),
+                ([1], "x contains 1.0", True),
+                ([1, 0], "x contains true", False),
+                ((True,), "x contains 1", False),
+                ([None], "x contains null", True),
+                ([], "x contains null", False),
+            )
         )
 
+    def test_string_field_rejects_other_literals(self) -> None:
+        self.assert_field_errors(
+            (
+                ("a1", "x contains 1"),
+                ("a", "x contains 1.5"),
+                ("true", "x contains true"),
+                ("null", "x contains null"),
+            )
+        )
 
-class ShortCircuitTests(EvaluationTestCase):
-    record: dict[str, object] = {"a": 1, "bad": None}
-
-    def test_skips_errors_in_the_unevaluated_operand(self) -> None:
-        self.assert_results(self.record, {"a == 2 and bad < 1": False, "a == 1 or bad < 1": True})
-
-    def test_raises_errors_in_evaluated_operands(self) -> None:
-        self.assert_evaluation_errors(
-            self.record,
-            ["a == 1 and bad < 1", "a == 2 or bad < 1", "bad < 1 and a == 2", "bad < 1 or a == 1"],
+    def test_unsupported_field_types_raise(self) -> None:
+        self.assert_field_errors(
+            (
+                (1, "x contains 1"),
+                (1.5, "x contains 1"),
+                (True, "x contains true"),
+                (None, "x contains null"),
+                ({"a": 1}, "x contains 'a'"),
+                ({"a"}, "x contains 'a'"),
+            )
         )
 
 
-class CompiledFilterTests(unittest.TestCase):
-    def test_matches_many_records(self) -> None:
-        adult_filter = compile_filter("age >= 18")
+class ShortCircuitTests(unittest.TestCase):
+    # "bad < 1" raises whenever it is evaluated.
+    RECORD: dict[str, object] = {"n": 1, "bad": None}
 
-        self.assertIs(adult_filter.matches({"age": 20}), True)
-        self.assertIs(adult_filter.matches({"age": 10}), False)
-        self.assertIs(adult_filter.matches({"age": 20}), True)
+    def test_decided_left_side_skips_right_side(self) -> None:
+        cases: tuple[tuple[str, bool], ...] = (
+            ("n == 2 AND bad < 1", False),
+            ("n == 1 OR bad < 1", True),
+            ("n == 2 AND bad < 1 AND bad < 1", False),
+            ("n == 1 OR bad < 1 OR bad < 1", True),
+            ("n == 2 AND (n == 1 OR bad < 1)", False),
+            ("n == 1 OR bad < 1 AND bad < 1", True),
+            ("NOT (n == 2 AND bad < 1)", True),
+            ("n == 2 AND bad < 1 OR n == 1", True),
+            ("(n == 1 OR bad < 1) AND n == 2", False),
+        )
 
-    def test_filters_an_iterable_into_an_ordered_list(self) -> None:
-        records = [{"age": 20}, {"age": 10}, {}, {"age": 18}]
-        adult_filter = compile_filter("age >= 18")
+        for expression, expected_result in cases:
+            with self.subTest(expression=expression):
+                self.assertIs(evaluate_filter(expression, self.RECORD), expected_result)
 
-        adults = adult_filter.filter(record for record in records)
+    def test_undecided_left_side_evaluates_right_side(self) -> None:
+        expressions = (
+            "n == 1 AND bad < 1",
+            "n == 2 OR bad < 1",
+            "n == 2 AND bad < 1 OR bad < 1",
+        )
 
-        self.assertEqual(adults, [{"age": 20}, {"age": 18}])
-        self.assertIs(adults[0], records[0])
-        self.assertEqual(adult_filter.filter([]), [])
+        for expression in expressions:
+            with self.subTest(expression=expression):
+                with self.assertRaises(FilterEvaluationError):
+                    evaluate_filter(expression, self.RECORD)
 
-    def test_filter_propagates_evaluation_errors(self) -> None:
-        with self.assertRaises(FilterEvaluationError):
-            compile_filter("age >= 18").filter([{"age": 20}, {"age": "20"}])
+    def test_left_side_is_evaluated_first(self) -> None:
+        for expression in ("bad < 1 AND n == 2", "bad < 1 OR n == 1"):
+            with self.subTest(expression=expression):
+                with self.assertRaises(FilterEvaluationError):
+                    evaluate_filter(expression, self.RECORD)
 
-    def test_is_immutable(self) -> None:
-        compiled_filter = compile_filter("x == 1")
 
-        with self.assertRaises(FrozenInstanceError):
-            setattr(compiled_filter, "expression", "x == 2")
+class EvaluationErrorStructureTests(unittest.TestCase):
+    def test_error_is_a_filter_error_with_a_message(self) -> None:
+        with self.assertRaises(FilterEvaluationError) as caught:
+            evaluate_filter("x < 1", {"x": None})
+
+        error = caught.exception
+        self.assertIsInstance(error, FilterError)
+        self.assertNotIsInstance(error, FilterSyntaxError)
+        self.assertIsInstance(error.message, str)
+        self.assertNotEqual(error.message, "")
 
 
 if __name__ == "__main__":

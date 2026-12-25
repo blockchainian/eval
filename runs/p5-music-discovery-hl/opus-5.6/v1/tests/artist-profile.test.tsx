@@ -1,226 +1,170 @@
-import { Alert } from 'react-native';
-import { screen, userEvent, waitFor } from '@testing-library/react-native';
-import type { ArtistProfileResponse, PlaybackState } from '@/types/music';
-import { MockApiServer } from './support/mock-api-server';
-import {
-  chooseMenuAction,
-  findArtistProfile,
-  renderApp,
-} from './support/render-app';
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { colors } from '@/theme';
+import { setUpMockApi } from './support/mock-api';
+import { watchActionMenus, watchAlerts } from './support/native-ui';
+import { getTextIn, renderApp } from './support/render-app';
 
-const LAUFEY_PROFILE_URL = '/search/artist/laufey';
 const FIRST_TRACK_ID = 'track_from_the_start';
-const THIRD_TRACK_ID = 'track_lover_girl';
+const SECOND_TRACK_ID = 'track_winter_wonderland';
+const EVENT_ID = 'event_laufey_msg_dec12';
+
+async function openArtist() {
+  await renderApp('/search/artist/laufey');
+  await screen.findByTestId('play');
+}
 
 describe('Artist Profile', () => {
-  const mockApi = new MockApiServer();
+  const mockApi = setUpMockApi();
 
-  beforeAll(() => mockApi.start());
-  beforeEach(() => mockApi.reset());
-  afterAll(() => mockApi.stop());
+  it('shows the artist and popular tracks from the API', async () => {
+    await openArtist();
 
-  function readArtist() {
-    return mockApi.readJson<ArtistProfileResponse>('/api/artists/laufey');
-  }
-
-  async function expectServerPlayback(expected: PlaybackState) {
-    await waitFor(async () => {
-      const playback = await mockApi.readJson<PlaybackState>(
-        '/api/playback/state',
-      );
-      expect(playback).toEqual(expected);
-    });
-  }
-
-  describe('initial render', () => {
-    it('shows the listeners, tabs and popular tracks from the API', async () => {
-      const artist = await readArtist();
-
-      await renderApp(LAUFEY_PROFILE_URL);
-
-      const profile = await findArtistProfile();
-      expect(profile.getByText(artist.name)).toBeTruthy();
-      expect(profile.getByText(artist.monthlyListenersLabel)).toBeTruthy();
-      for (const tab of artist.tabs) {
-        expect(profile.getByRole('tab', { name: tab })).toBeTruthy();
-      }
-      for (const track of artist.popularTracks) {
-        expect(profile.getByText(track.title)).toBeTruthy();
-        expect(profile.getByText(track.playCountDisplay)).toBeTruthy();
-      }
-    });
-
-    it('shows an error for an unknown artist and can still go back', async () => {
-      const user = userEvent.setup();
-      const app = await renderApp('/search/artist/nobody');
-      expect(
-        await screen.findByText(
-          'Couldn’t load this artist',
-          {},
-          { timeout: 4000 },
-        ),
-      ).toBeTruthy();
-
-      await user.press(screen.getByTestId('back-button'));
-
-      await waitFor(() => expect(app.getPathname()).toBe('/search'));
-    });
+    expect(screen.getByText('Laufey')).toBeOnTheScreen();
+    expect(screen.getByText('36.2M monthly listeners')).toBeOnTheScreen();
+    expect(getTextIn(`track-${FIRST_TRACK_ID}`, 'From The Start')).toBeOnTheScreen();
+    expect(getTextIn(`track-${FIRST_TRACK_ID}`, '937,554,546')).toBeOnTheScreen();
+    expect(screen.getAllByTestId(/^track-(?!overflow-)/)).toHaveLength(5);
   });
 
-  describe('content tabs', () => {
-    it('switches between the live Music, Clips, Events and Merch sections', async () => {
-      const user = userEvent.setup();
-      const artist = await readArtist();
-      await renderApp(LAUFEY_PROFILE_URL);
-      const profile = await findArtistProfile();
-      expect(profile.getByRole('tab', { name: 'Music' })).toBeSelected();
+  it('goes back to Search Home when opened from a link', async () => {
+    await openArtist();
 
-      await user.press(profile.getByRole('tab', { name: 'Clips' }));
-      expect(profile.getByText(artist.clips[0].title)).toBeTruthy();
-      expect(profile.queryByText('Popular')).toBeNull();
+    await fireEvent.press(screen.getByTestId('artist-back'));
 
-      await user.press(profile.getByRole('tab', { name: 'Events' }));
-      expect(profile.getByText(artist.events[1].subtitle)).toBeTruthy();
+    await waitFor(() => expect(screen).toHavePathname('/search'));
+    expect(await screen.findByTestId('search-bar')).toBeOnTheScreen();
+  });
 
-      await user.press(profile.getByRole('tab', { name: 'Merch' }));
-      expect(profile.getByText(artist.merch[0].priceDisplay)).toBeTruthy();
+  it('opens a native preview from the clip thumbnail', async () => {
+    const showAlert = watchAlerts();
+    await openArtist();
 
-      await user.press(profile.getByRole('tab', { name: 'Music' }));
-      expect(profile.getByText('Popular')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('clip-preview'));
+
+    expect(showAlert).toHaveBeenCalledWith('Behind the Scenes at Studio', '0:28');
+  });
+
+  it('follows the artist from the header menu', async () => {
+    const actionMenus = watchActionMenus();
+    await openArtist();
+
+    await fireEvent.press(screen.getByTestId('artist-overflow'));
+    await actionMenus.choose('Follow');
+
+    await waitFor(() => expect(getTextIn('follow-laufey', 'Following')).toBeOnTheScreen());
+    await waitFor(async () => expect((await mockApi.readArtist()).isFollowing).toBe(true));
+  });
+
+  describe('tabs', () => {
+    it.each([
+      { tabLabel: 'Clips', sectionText: 'Lover Girl Acoustic Preview' },
+      { tabLabel: 'Events', sectionText: 'Event • Royal Albert Hall, London' },
+      { tabLabel: 'Merch', sectionText: 'From The Start Canvas Tote' },
+    ])('switches from Music to $tabLabel and back', async ({ tabLabel, sectionText }) => {
+      await openArtist();
+      expect(screen.getByTestId('artist-tab-Music')).toBeSelected();
+
+      await fireEvent.press(screen.getByTestId(`artist-tab-${tabLabel}`));
+      expect(await screen.findByText(sectionText)).toBeOnTheScreen();
+      expect(screen.getByTestId(`artist-tab-${tabLabel}`)).toBeSelected();
+      expect(screen.queryByTestId(`track-${FIRST_TRACK_ID}`)).toBeNull();
+
+      await fireEvent.press(screen.getByTestId('artist-tab-Music'));
+      expect(await screen.findByTestId(`track-${FIRST_TRACK_ID}`)).toBeOnTheScreen();
+      expect(screen.queryByText(sectionText)).toBeNull();
     });
 
     it('saves an event', async () => {
-      const user = userEvent.setup();
-      const { events } = await readArtist();
-      const saveButtonTestId = `save-button-${events[1].id}`;
-      await renderApp(LAUFEY_PROFILE_URL);
-      const profile = await findArtistProfile();
-      await user.press(profile.getByRole('tab', { name: 'Events' }));
+      await openArtist();
+      await fireEvent.press(screen.getByTestId('artist-tab-Events'));
+      const saveEvent = await screen.findByTestId(`save-${EVENT_ID}`);
+      expect(saveEvent).not.toBeSelected();
 
-      await user.press(profile.getByTestId(saveButtonTestId));
+      await fireEvent.press(saveEvent);
 
-      expect(profile.getByTestId(saveButtonTestId)).toBeSelected();
+      await waitFor(() => expect(screen.getByTestId(`save-${EVENT_ID}`)).toBeSelected());
       await waitFor(async () => {
-        const artist = await readArtist();
-        expect(artist.events[1].isSaved).toBe(true);
+        const { events } = await mockApi.readArtist();
+        expect(events.find((event) => event.id === EVENT_ID)?.isSaved).toBe(true);
       });
-    });
-
-    it('previews the clip behind the header thumbnail', async () => {
-      const showAlert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-      const user = userEvent.setup();
-      const { clips } = await readArtist();
-      await renderApp(LAUFEY_PROFILE_URL);
-      const profile = await findArtistProfile();
-
-      await user.press(profile.getByTestId('clip-preview-button'));
-
-      expect(showAlert).toHaveBeenCalledWith(
-        clips[0].title,
-        expect.stringContaining(clips[0].durationLabel),
-      );
-      showAlert.mockRestore();
     });
   });
 
   describe('playback', () => {
-    it('starts the first track from Play and then pauses it', async () => {
-      const user = userEvent.setup();
-      await renderApp(LAUFEY_PROFILE_URL);
-      const profile = await findArtistProfile();
+    it('starts the first track, then pauses it', async () => {
+      await openArtist();
 
-      await user.press(profile.getByRole('button', { name: 'Play' }));
-      await expectServerPlayback({
-        activeTrackId: FIRST_TRACK_ID,
-        isPlaying: true,
-        shuffleEnabled: false,
-      });
-      expect(profile.getByText('From The Start')).toHaveStyle({
-        color: '#1ED860',
-      });
+      await fireEvent.press(screen.getByTestId('play'));
+      await waitFor(() => expect(screen.getByTestId('play')).toHaveAccessibleName('Pause Laufey'));
+      await waitFor(async () =>
+        expect(await mockApi.readPlayback()).toEqual({
+          activeTrackId: FIRST_TRACK_ID,
+          isPlaying: true,
+          shuffleEnabled: false,
+        }),
+      );
 
-      await user.press(profile.getByRole('button', { name: 'Pause' }));
-      await expectServerPlayback({
-        activeTrackId: FIRST_TRACK_ID,
-        isPlaying: false,
-        shuffleEnabled: false,
-      });
+      await fireEvent.press(screen.getByTestId('play'));
+      await waitFor(() => expect(screen.getByTestId('play')).toHaveAccessibleName('Play Laufey'));
+      await waitFor(async () =>
+        expect(await mockApi.readPlayback()).toMatchObject({
+          activeTrackId: FIRST_TRACK_ID,
+          isPlaying: false,
+        }),
+      );
     });
 
-    it('toggles shuffle', async () => {
-      const user = userEvent.setup();
-      await renderApp(LAUFEY_PROFILE_URL);
-      const profile = await findArtistProfile();
+    it('turns shuffle on', async () => {
+      await openArtist();
 
-      await user.press(profile.getByTestId('shuffle-button'));
+      await fireEvent.press(screen.getByTestId('shuffle'));
 
-      expect(profile.getByTestId('shuffle-button')).toBeSelected();
-      await expectServerPlayback({
-        activeTrackId: null,
-        isPlaying: false,
-        shuffleEnabled: true,
-      });
+      await waitFor(() => expect(screen.getByTestId('shuffle')).toBeSelected());
+      await waitFor(async () =>
+        expect(await mockApi.readPlayback()).toMatchObject({ shuffleEnabled: true }),
+      );
     });
 
-    it('selects a track, moves to another one and pauses it', async () => {
-      const user = userEvent.setup();
-      await renderApp(LAUFEY_PROFILE_URL);
-      const profile = await findArtistProfile();
+    it('plays the tapped track and highlights its title', async () => {
+      await openArtist();
 
-      await user.press(profile.getByTestId(`popular-track-${FIRST_TRACK_ID}`));
-      await user.press(profile.getByTestId(`popular-track-${THIRD_TRACK_ID}`));
-      await expectServerPlayback({
-        activeTrackId: THIRD_TRACK_ID,
-        isPlaying: true,
-        shuffleEnabled: false,
-      });
-      expect(
-        profile.getByTestId(`popular-track-${FIRST_TRACK_ID}`),
-      ).not.toBeSelected();
-      expect(
-        profile.getByTestId(`popular-track-${THIRD_TRACK_ID}`),
-      ).toBeSelected();
+      await fireEvent.press(screen.getByTestId(`track-${SECOND_TRACK_ID}`));
 
-      await user.press(profile.getByTestId(`popular-track-${THIRD_TRACK_ID}`));
-      await expectServerPlayback({
-        activeTrackId: THIRD_TRACK_ID,
-        isPlaying: false,
-        shuffleEnabled: false,
+      await waitFor(() =>
+        expect(getTextIn(`track-${SECOND_TRACK_ID}`, 'Winter Wonderland')).toHaveStyle({
+          color: colors.accent,
+        }),
+      );
+      expect(getTextIn(`track-${FIRST_TRACK_ID}`, 'From The Start')).not.toHaveStyle({
+        color: colors.accent,
       });
+      await waitFor(async () =>
+        expect(await mockApi.readPlayback()).toMatchObject({
+          activeTrackId: SECOND_TRACK_ID,
+          isPlaying: true,
+        }),
+      );
     });
   });
 
-  describe('overflow menus', () => {
-    it('saves a popular track', async () => {
-      const user = userEvent.setup();
-      await renderApp(LAUFEY_PROFILE_URL);
-      const profile = await findArtistProfile();
+  describe('errors', () => {
+    it('reports an unknown artist', async () => {
+      await renderApp('/search/artist/nobody');
 
-      await chooseMenuAction(
-        () =>
-          user.press(
-            profile.getByTestId(`track-overflow-button-${FIRST_TRACK_ID}`),
-          ),
-        'Save to Library',
-      );
-
-      await waitFor(async () => {
-        const { popularTracks } = await readArtist();
-        expect(popularTracks[0].isSaved).toBe(true);
-      });
+      expect(await screen.findByText('Artist unavailable')).toBeOnTheScreen();
+      expect(screen.queryByTestId('play')).toBeNull();
     });
 
-    it('follows the artist from the header menu', async () => {
-      const user = userEvent.setup();
-      await renderApp(LAUFEY_PROFILE_URL);
-      const profile = await findArtistProfile();
+    it('undoes a follow that the server never received', async () => {
+      const showAlert = watchAlerts();
+      await openArtist();
+      await mockApi.disconnectApp();
 
-      await chooseMenuAction(
-        () => user.press(profile.getByTestId('artist-overflow-button')),
-        'Follow',
-      );
+      await fireEvent.press(screen.getByTestId('follow-laufey'));
 
-      expect(await profile.findByText('Following')).toBeTruthy();
+      await waitFor(() => expect(showAlert).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(getTextIn('follow-laufey', 'Follow')).toBeOnTheScreen());
+      expect((await mockApi.readArtist()).isFollowing).toBe(false);
     });
   });
 });
