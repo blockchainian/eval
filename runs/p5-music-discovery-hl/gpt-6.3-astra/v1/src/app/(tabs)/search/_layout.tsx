@@ -1,9 +1,16 @@
 import { Stack } from 'expo-router';
-import { useReducedMotion } from 'react-native-reanimated';
+import { useEffect, useState } from 'react';
+import { AccessibilityInfo } from 'react-native';
 import { colors } from '@/theme';
 
 export default function SearchStackLayout() {
-  const reduceMotion = useReducedMotion();
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
+    const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => listener.remove();
+  }, []);
 
   return (
     <Stack

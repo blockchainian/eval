@@ -2,8 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { DEFAULT_EVENT_SLUG } from '@/config/env';
 import {
+  ApiRequestError,
   cancelEventRegistration,
   inviteFriendToEvent,
   reportEvent,
@@ -12,52 +12,57 @@ import {
   toggleCommunitySubscription,
   updateReminderPreference,
 } from '@/lib/api/client';
+import type { EventRegistration, ReminderChannel } from '@/types/event';
 
-const mutationSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('subscribe'), value: z.boolean() }),
-  z.object({ kind: z.literal('reminder'), value: z.enum(['Email', 'SMS', 'None']) }),
-  z.object({ kind: z.literal('invite'), value: z.string().trim().pipe(z.email()) }),
-  z.object({ kind: z.enum(['contact', 'report']), value: z.string().trim().min(1) }),
-  z.object({ kind: z.enum(['cancel', 'restore']) }),
-]);
-
-export type EventMutation = z.input<typeof mutationSchema>;
-
-export async function mutateEvent(input: EventMutation): Promise<boolean> {
-  const result = mutationSchema.safeParse(input);
+async function updateEvent<T>(
+  schema: z.ZodType<T>,
+  input: unknown,
+  mutate: (validated: T) => Promise<unknown>,
+): Promise<{ error?: string }> {
+  const result = schema.safeParse(input);
   if (!result.success) {
-    return false;
+    return { error: result.error.issues[0].message };
   }
 
-  const mutation = result.data;
   try {
-    switch (mutation.kind) {
-      case 'subscribe':
-        await toggleCommunitySubscription(DEFAULT_EVENT_SLUG, mutation.value);
-        break;
-      case 'reminder':
-        await updateReminderPreference(mutation.value);
-        break;
-      case 'invite':
-        await inviteFriendToEvent(mutation.value);
-        break;
-      case 'contact':
-        await sendHostMessage(mutation.value);
-        break;
-      case 'report':
-        await reportEvent(mutation.value);
-        break;
-      case 'cancel':
-        await cancelEventRegistration();
-        break;
-      case 'restore':
-        await restoreEventRegistration();
-        break;
-    }
-  } catch {
-    return false;
+    await mutate(result.data);
+  } catch (error) {
+    return {
+      error: error instanceof ApiRequestError ? error.message : 'Please try again later.',
+    };
   }
 
   revalidatePath('/');
-  return true;
+  return {};
+}
+
+export async function setSubscription(subscribed: boolean) {
+  return updateEvent(z.boolean(), subscribed, (nextSubscription) =>
+    toggleCommunitySubscription(undefined, nextSubscription),
+  );
+}
+
+export async function setRegistration(status: EventRegistration['status']) {
+  return updateEvent(z.enum(['going', 'cancelled']), status, (nextStatus) =>
+    nextStatus === 'going' ? restoreEventRegistration() : cancelEventRegistration(),
+  );
+}
+
+export async function setReminder(channel: ReminderChannel) {
+  return updateEvent(z.enum(['Email', 'SMS', 'None']), channel, updateReminderPreference);
+}
+
+export async function inviteFriend(form: FormData) {
+  const address = z.string().trim().pipe(z.email('Please provide a valid email address.'));
+  return updateEvent(address, form.get('email'), inviteFriendToEvent);
+}
+
+export async function contactHost(form: FormData) {
+  const message = z.string().trim().min(1, 'Message cannot be empty.');
+  return updateEvent(message, form.get('message'), sendHostMessage);
+}
+
+export async function submitReport(form: FormData) {
+  const reason = z.string().trim().min(1, 'Reason cannot be empty.');
+  return updateEvent(reason, form.get('reason'), reportEvent);
 }

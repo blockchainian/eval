@@ -1,8 +1,8 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { Tabs, usePathname } from 'expo-router';
+import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
+import { SymbolView } from 'expo-symbols';
 import { StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Icon } from '@/components/ui/controls';
 import { colors } from '@/theme';
 
 export const unstable_settings = {
@@ -11,21 +11,29 @@ export const unstable_settings = {
 
 export default function TabsLayout() {
   const pathname = usePathname();
-  const { bottom } = useSafeAreaInsets();
-  const background = pathname.startsWith('/search/artist/') ? '#121212' : colors.background;
+  const background = pathname.startsWith('/search/artist/') ? '#111111' : colors.background;
 
   return (
     <Tabs
       backBehavior="initialRoute"
+      screenListeners={{ tabPress: () => void Haptics.selectionAsync().catch(() => {}) }}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.textPrimary,
         tabBarInactiveTintColor: colors.textSecondary,
-        tabBarHideOnKeyboard: true,
-        tabBarStyle: [styles.bar, { height: 53 + bottom }],
-        tabBarLabelStyle: styles.label,
-        tabBarIconStyle: styles.icon,
-        tabBarBackground: () => <LinearGradient colors={[`${background}00`, `${background}EE`, background]} locations={[0, 0.53, 0.76]} style={styles.fade} />,
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '400', marginBottom: 1 },
+        tabBarBackground: () => (
+          <LinearGradient
+            colors={[`${background}00`, `${background}E8`, background]}
+            locations={[0, 0.54, 0.76]}
+            style={styles.shade}
+          />
+        ),
+        tabBarStyle: {
+          position: 'absolute',
+          borderTopWidth: 0,
+          elevation: 0,
+        },
       }}
     >
       <Tabs.Screen
@@ -33,7 +41,7 @@ export default function TabsLayout() {
         options={{
           title: 'Home',
           tabBarIcon: ({ color, focused }) => (
-            <Icon name={focused ? 'house.fill' : 'house'} color={color} size={30} />
+            <SymbolView name={focused ? 'house.fill' : 'house'} tintColor={color} size={28} weight="semibold" />
           ),
         }}
       />
@@ -41,8 +49,8 @@ export default function TabsLayout() {
         name="search"
         options={{
           title: 'Search',
-          tabBarIcon: ({ color }) => (
-            <Icon name="magnifyingglass" color={color} size={30} />
+          tabBarIcon: ({ color, focused }) => (
+            <SymbolView name="magnifyingglass" tintColor={color} size={29} weight={focused ? 'bold' : 'regular'} />
           ),
         }}
       />
@@ -50,8 +58,8 @@ export default function TabsLayout() {
         name="library"
         options={{
           title: 'Your Library',
-          tabBarIcon: ({ color }) => (
-            <Icon name="books.vertical" color={color} size={30} />
+          tabBarIcon: ({ color, focused }) => (
+            <SymbolView name={focused ? 'books.vertical.fill' : 'books.vertical'} tintColor={color} size={28} weight="semibold" />
           ),
         }}
       />
@@ -60,7 +68,7 @@ export default function TabsLayout() {
         options={{
           title: 'Create',
           tabBarIcon: ({ color }) => (
-            <Icon name="plus" color={color} size={31} />
+            <SymbolView name="plus" tintColor={color} size={30} weight="regular" />
           ),
         }}
       />
@@ -69,8 +77,5 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
-  bar: { position: 'absolute', backgroundColor: 'transparent', borderTopWidth: 0, elevation: 0 },
-  label: { fontSize: 11, paddingBottom: 1 },
-  icon: { marginTop: 3, height: 32 },
-  fade: { ...StyleSheet.absoluteFill, top: -58 },
+  shade: { position: 'absolute', left: 0, right: 0, top: -42, bottom: 0 },
 });

@@ -1,28 +1,28 @@
-use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::clock::{Clock, SystemClock};
-use crate::entry::{Entry, EntryMetadata, StoredEntry};
-use crate::error::StoreError;
-use crate::live_entries::LiveEntries;
-use crate::put_options::{check_expected_version, PutOptions};
-use crate::transaction::{Change, Transaction};
+use crate::entry::{Entry, WriteMetadata};
+use crate::error::KvError;
+use crate::record_table::{Record, RecordTable};
+use crate::undo_log::UndoLog;
+use crate::write_options::{check_version, WriteOptions};
 
 /// In-memory key-value store with TTLs, per-key versions and nested transactions.
 ///
-/// Every operation acts on the view of the innermost active transaction.
-/// Expired entries behave exactly like absent keys.
+/// `visible_records` always holds the view of the innermost transaction. Each open transaction
+/// keeps an undo log, so reads cost the same at any nesting depth.
 #[derive(Debug, Default)]
 pub struct KvStore<C: Clock = SystemClock> {
     clock: C,
-    committed: BTreeMap<String, StoredEntry>,
-    /// Active transactions, ordered from the outermost to the innermost.
-    transactions: Vec<Transaction>,
+    visible_records: RecordTable,
+    /// One log per open transaction, outermost first.
+    undo_logs: Vec<UndoLog>,
 }
 
-impl KvStore {
-    /// Creates an empty store that runs on system time.
+impl KvStore<SystemClock> {
+    /// Creates an empty store that runs on the system clock.
     pub fn new() -> Self {
-        Self::with_clock(SystemClock)
+        Self::default()
     }
 }
 
@@ -30,8 +30,8 @@ impl<C: Clock> KvStore<C> {
     pub fn with_clock(clock: C) -> Self {
         Self {
             clock,
-            committed: BTreeMap::new(),
-            transactions: Vec::new(),
+            visible_records: RecordTable::default(),
+            undo_logs: Vec::new(),
         }
     }
 
@@ -41,210 +41,181 @@ impl<C: Clock> KvStore<C> {
 
     // Reads
 
-    /// Returns the live entry for `key`, or `None` if it is missing or expired.
-    pub fn get(&self, key: &str) -> Result<Option<Entry>, StoreError> {
-        check_key(key)?;
+    /// Returns the live entry of `key`, or `None` if it is missing or expired.
+    pub fn get(&self, key: &str) -> Result<Option<Entry>, KvError> {
+        reject_empty_key(key)?;
 
-        let live_entry = self.find_live_entry(key, self.clock.now_ms());
-        Ok(live_entry.map(|stored_entry| stored_entry.to_entry(key)))
+        let live_record = self.visible_records.get_live(key, self.clock.now_ms());
+        Ok(live_record.map(|record| build_entry(key, record)))
     }
 
-    /// Returns the live entries whose keys start with `prefix`, in key order.
-    ///
-    /// An empty prefix matches every key, and a `limit` of `None` returns all matches.
+    /// Returns live entries whose key starts with `prefix`, ordered by key.
+    /// An empty prefix matches every key; a `limit` of `None` returns all matches.
     pub fn scan_prefix(&self, prefix: &str, limit: Option<usize>) -> Vec<Entry> {
-        self.live_entries(prefix)
+        self.visible_records
+            .iter_live_with_prefix(prefix, self.clock.now_ms())
             .take(limit.unwrap_or(usize::MAX))
-            .map(|(key, stored_entry)| stored_entry.to_entry(key))
+            .map(|(key, record)| build_entry(key, record))
             .collect()
     }
 
-    /// Counts the live entries.
+    /// Returns the number of live keys.
     pub fn len(&self) -> usize {
-        self.live_entries("").count()
+        self.visible_records.count_live(self.clock.now_ms())
     }
 
     pub fn is_empty(&self) -> bool {
-        self.live_entries("").next().is_none()
+        self.len() == 0
     }
 
-    // Writes and deletes
+    // Writes
 
-    /// Writes `value` unconditionally and without expiration.
-    pub fn put(
-        &mut self,
-        key: &str,
-        value: impl Into<Vec<u8>>,
-    ) -> Result<EntryMetadata, StoreError> {
-        self.put_with_options(key, value, PutOptions::default())
+    /// Writes unconditionally, without a TTL.
+    pub fn put(&mut self, key: &str, value: impl Into<Vec<u8>>) -> Result<WriteMetadata, KvError> {
+        self.put_with_options(key, value, WriteOptions::default())
     }
 
-    /// Writes `value` if every precondition in `options` holds.
-    ///
-    /// Preconditions are checked in this order: only-if-absent, only-if-present,
-    /// expected version.
+    /// Writes with an optional TTL if every precondition in `options` holds.
     pub fn put_with_options(
         &mut self,
         key: &str,
         value: impl Into<Vec<u8>>,
-        options: PutOptions,
-    ) -> Result<EntryMetadata, StoreError> {
-        check_key(key)?;
+        options: WriteOptions,
+    ) -> Result<WriteMetadata, KvError> {
+        reject_empty_key(key)?;
 
         let now_ms = self.clock.now_ms();
         let live_version = self.find_live_version(key, now_ms);
         options.check_preconditions(key, live_version)?;
 
-        let metadata = EntryMetadata {
+        let metadata = WriteMetadata {
             version: live_version.map_or(1, |version| version + 1),
-            expires_at_ms: options.ttl_ms.map(|ttl_ms| now_ms.saturating_add(ttl_ms)),
+            expires_at_ms: options.expires_at_ms(now_ms),
         };
-        let stored_entry = StoredEntry {
+        let record = Record {
             value: value.into(),
-            metadata,
+            version: metadata.version,
+            expires_at_ms: metadata.expires_at_ms,
         };
-        self.apply_change(key.to_owned(), Change::Put(stored_entry));
+        self.change_record(Arc::from(key), Some(record));
 
         Ok(metadata)
     }
 
-    /// Deletes `key` and returns whether a live entry was removed.
-    pub fn delete(&mut self, key: &str) -> Result<bool, StoreError> {
-        check_key(key)?;
+    /// Removes `key`. Returns whether a live entry was removed.
+    pub fn delete(&mut self, key: &str) -> Result<bool, KvError> {
+        reject_empty_key(key)?;
 
         let live_version = self.find_live_version(key, self.clock.now_ms());
         if live_version.is_none() {
             return Ok(false);
         }
 
-        self.apply_change(key.to_owned(), Change::Delete);
+        self.change_record(Arc::from(key), None);
         Ok(true)
     }
 
-    /// Deletes `key` if its live entry has version `expected_version`.
-    ///
-    /// Returns `true` on success; an absent key is a version mismatch.
-    pub fn delete_if_version(
-        &mut self,
-        key: &str,
-        expected_version: u64,
-    ) -> Result<bool, StoreError> {
-        check_key(key)?;
+    /// Removes `key` if its live entry has `expected_version`; fails otherwise.
+    /// Always returns `true` on success.
+    pub fn delete_if_version(&mut self, key: &str, expected_version: u64) -> Result<bool, KvError> {
+        reject_empty_key(key)?;
 
         let live_version = self.find_live_version(key, self.clock.now_ms());
-        check_expected_version(key, expected_version, live_version)?;
+        check_version(key, expected_version, live_version)?;
 
-        self.apply_change(key.to_owned(), Change::Delete);
+        self.change_record(Arc::from(key), None);
         Ok(true)
     }
 
-    /// Removes the expired entries of the innermost scope and returns how many
-    /// were removed.
+    /// Removes expired entries of the current scope and returns how many were removed.
     ///
-    /// The scope is the innermost active transaction, or the committed entries
-    /// when there is none. Entries that a removed one shadowed stay hidden.
+    /// Inside a transaction, the scope is the entries written by the innermost transaction,
+    /// including those of nested transactions committed into it. Entries they replaced in outer
+    /// scopes stay hidden.
     pub fn remove_expired(&mut self) -> usize {
         let now_ms = self.clock.now_ms();
+        let innermost_log = self.undo_logs.last();
 
-        if let Some(transaction) = self.transactions.last_mut() {
-            return transaction.remove_expired(now_ms);
+        let expired_keys: Vec<Arc<str>> = self
+            .visible_records
+            .iter_expired_keys(now_ms)
+            .filter(|key| innermost_log.is_none_or(|undo_log| undo_log.contains(key)))
+            .cloned()
+            .collect();
+        let removed_count = expired_keys.len();
+
+        for key in expired_keys {
+            self.change_record(key, None);
         }
 
-        let count_before = self.committed.len();
-        self.committed
-            .retain(|_, stored_entry| stored_entry.is_live_at(now_ms));
-        count_before - self.committed.len()
+        removed_count
     }
 
     // Transactions
 
-    /// Begins a transaction nested inside the innermost active one, if any.
+    /// Opens a transaction, nested in the current one if there is one.
     pub fn begin_transaction(&mut self) {
-        self.transactions.push(Transaction::default());
+        self.undo_logs.push(UndoLog::default());
     }
 
-    /// Returns the number of active transactions.
+    /// Returns the number of open transactions.
     pub fn transaction_depth(&self) -> usize {
-        self.transactions.len()
+        self.undo_logs.len()
     }
 
-    /// Moves the innermost transaction's changes into its enclosing scope.
-    pub fn commit_transaction(&mut self) -> Result<(), StoreError> {
-        let transaction = self.end_innermost_transaction()?;
+    /// Commits the innermost transaction into its parent, or into the store if it has none.
+    pub fn commit(&mut self) -> Result<(), KvError> {
+        let committed_log = self.undo_logs.pop().ok_or(KvError::NoActiveTransaction)?;
 
-        for (key, change) in transaction.changes {
-            self.apply_change(key, change);
+        if let Some(parent_log) = self.undo_logs.last_mut() {
+            parent_log.absorb_nested(committed_log);
         }
 
         Ok(())
     }
 
-    /// Discards the innermost transaction's changes.
-    pub fn rollback_transaction(&mut self) -> Result<(), StoreError> {
-        self.end_innermost_transaction()?;
+    /// Discards the changes of the innermost transaction.
+    pub fn rollback(&mut self) -> Result<(), KvError> {
+        let discarded_log = self.undo_logs.pop().ok_or(KvError::NoActiveTransaction)?;
+
+        for (key, original_record) in discarded_log.into_original_records() {
+            self.visible_records.replace(key, original_record);
+        }
+
         Ok(())
     }
 
-    // Internals
-
-    fn end_innermost_transaction(&mut self) -> Result<Transaction, StoreError> {
-        self.transactions
-            .pop()
-            .ok_or(StoreError::NoActiveTransaction)
-    }
-
-    fn live_entries<'a>(&'a self, prefix: &'a str) -> LiveEntries<'a> {
-        LiveEntries::with_prefix(
-            &self.committed,
-            &self.transactions,
-            prefix,
-            self.clock.now_ms(),
-        )
-    }
-
-    fn find_live_entry(&self, key: &str, now_ms: u64) -> Option<&StoredEntry> {
-        let innermost_change = self
-            .transactions
-            .iter()
-            .rev()
-            .find_map(|transaction| transaction.changes.get(key));
-
-        let visible_entry = match innermost_change {
-            Some(change) => change.stored_entry(),
-            None => self.committed.get(key),
-        };
-
-        visible_entry.filter(|stored_entry| stored_entry.is_live_at(now_ms))
-    }
+    // Helpers
 
     fn find_live_version(&self, key: &str, now_ms: u64) -> Option<u64> {
-        self.find_live_entry(key, now_ms)
-            .map(|stored_entry| stored_entry.metadata.version)
+        self.visible_records
+            .get_live(key, now_ms)
+            .map(|record| record.version)
     }
 
-    /// Records a change in the innermost transaction, or in the committed
-    /// entries when no transaction is active.
-    fn apply_change(&mut self, key: String, change: Change) {
-        if let Some(transaction) = self.transactions.last_mut() {
-            transaction.changes.insert(key, change);
-            return;
-        }
+    /// Sets or removes a record so that the innermost transaction can undo it.
+    fn change_record(&mut self, key: Arc<str>, record: Option<Record>) {
+        let previous_record = self.visible_records.replace(Arc::clone(&key), record);
 
-        match change {
-            Change::Put(stored_entry) => {
-                self.committed.insert(key, stored_entry);
-            }
-            Change::Delete => {
-                self.committed.remove(&key);
-            }
+        if let Some(innermost_log) = self.undo_logs.last_mut() {
+            innermost_log.remember(key, previous_record);
         }
     }
 }
 
-fn check_key(key: &str) -> Result<(), StoreError> {
+fn reject_empty_key(key: &str) -> Result<(), KvError> {
     if key.is_empty() {
-        return Err(StoreError::EmptyKey);
+        return Err(KvError::EmptyKey);
     }
 
     Ok(())
+}
+
+fn build_entry(key: &str, record: &Record) -> Entry {
+    Entry {
+        key: key.to_owned(),
+        value: record.value.clone(),
+        version: record.version,
+        expires_at_ms: record.expires_at_ms,
+    }
 }

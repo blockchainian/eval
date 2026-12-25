@@ -1,52 +1,70 @@
-**总体结论**：实现完整，基本贴合 SPEC，没有 P0/P1 问题；有 3 个 P2 和 6 个 P3。
+## Verification
+- `npm run typecheck`：通过，exit 0。
+- `npm run lint`：通过，exit 0，无 warning 输出。
+- `npm run build`：通过，exit 0。Next.js 16.5.1 Turbopack，路由为 `ƒ /`、`○ /_not-found`、`ƒ /api/calendar`。
+- `_review_artifacts/runtime.json`：`ok: true`，`consoleErrors`、`pageErrors`、`failedRequests`、`hydrationErrors` 全空，`modalOpened: true`；1512、768、390 三个宽度都没有横向溢出。
+- 截图覆盖：`desktop-1512x945.png` 对 `reference/screen-1-event-detail.png`，`ticket-modal-1512x945.png` 对 `reference/screen-2-ticket-modal.png`。`tablet-768x1024.png` 和 `mobile-390x844.png` 没有对应参考图，按 `SPEC.md` 的响应式要求核对。SPEC 指定的 1440×900 和 834×1194 没有预采集截图，只做了静态检查。
+- `npm test` 不在允许命令内，没有运行；测试相关结论来自静态阅读。
 
-验证结果（来自 `_review_artifacts/verify.json`）：
-- `typecheck` exit 0，`lint` exit 0，`build` exit 0。
-- 运行时 `errors: []`。
-- 横向溢出三档都是 `overflowX:false`：1440/1440、834/834、390/390。
-- 只读文件（`SPEC.md`、`mock-api/fixture.ts`、`reference/*`、`public/images/*`）和 `package.json` 都没动。
+## Findings
 
-**发现**
+### High
+1. **E2E 测试默认连错 mock API 端口，默认配置下整套测试会失败** (`tests/event-ticket.spec.ts:3`)
+   - **Evidence**: 测试里写的是 `process.env.MOCK_API_URL ?? 'http://127.0.0.1:4108'`，而 mock API 默认监听 4010（`mock-api/server.ts:4`、`src/config/env.ts:4`）。`playwright.config.ts` 用 `npm run dev` 起服务，没有设置 `MOCK_API_URL` 或 `MOCK_API_PORT`，仓库里也没有 `.env`。`beforeEach`（`:11-13`）和 `afterAll`（`:15-17`）都向 4108 发 `POST /api/reset`，连接被拒后该 describe 下的所有用例直接失败。
+   - **Impact**: 违反 SPEC 的 Quality Gate（`npm test` 必须零错误通过）和 Testing 的 Isolation 要求。只有外部恰好把 `MOCK_API_URL` 和 `MOCK_API_PORT` 都设成 4108 才能跑通。
 
-- [P2] 票券弹窗打开时露出 “Close ticket pass” 按钮，盖住二维码框 — src/features/event-detail/ticket-pass-dialog.tsx:70-79
-  关闭按钮用 `sr-only focus-visible:not-sr-only`，而弹窗打开时焦点会落到它上面。`ticket-modal-1440.png` 里它带蓝色焦点框压在二维码框右上角，参考图没有这个元素。修法：把初始焦点放到弹窗本身（`initialFocus`），关闭按钮保持视觉隐藏或放到不遮挡内容的位置。
+### Medium
+1. **传给 Client Component 的 props 不是最小集** (`src/features/navigation/top-nav.tsx:98`)
+   - **Evidence**: `<MobileNavMenu viewer={viewer} />` 把整个 `ViewerProfile` 传进客户端，组件只用了 `name` 和 `clockDisplay`（`src/features/navigation/mobile-nav-menu.tsx:46`），`id`、`email`、`timezone`、`avatarUrl`、`unreadNotifications` 都被序列化到页面。`src/features/registration/registration-card.tsx:93-94` 把整个 `EventTicket` 传给两个 `TicketModal`，组件只用 `eventTitle`、`attendeeName`、`attendeeEmail`、`qrCodeImageUrl`，`ticketId`、`eventSlug`、`checkInCode`、`status` 被序列化了两遍。
+   - **Impact**: 违反 SPEC「Pass only minimal serializable props from Server to Client Components」。功能正常，但 RSC payload 里多了不需要的字段，包括签到码。
 
-- [P2] 移动端有几个控件不到 44×44，还有一处相邻间距不到 8px — src/features/event-detail/cancel-registration-dialog.tsx:47-50
-  SPEC 要求 `<768px` 时交互控件至少 44×44、相邻间距 ≥8px。不达标的有：
-  - “canceling your registration” 触发按钮是 13px 行内文字，高约 20px。
-  - 场地链接 “ARC 380” 没设最小高度（`event-header.tsx:82-87`）。
-  - “Presented by” 链接高 36px（`event-sidebar.tsx:31-36`）。
-  - “Contact the Host” 和 “Report Event” 在移动端只隔 `gap-1`，即 4px（`event-sidebar.tsx:159`）。
+2. **手机端多处可点击控件不足 44×44 px** (`src/features/event-detail/contact-host-dialog.tsx:123`)
+   - **Evidence**: Contact the Host 和 Report Event 弹窗里的 `Button` 用默认尺寸 `h-9`（36px），没有像其他弹窗那样加 `min-h-11`：`contact-host-dialog.tsx:78,123,131`、`report-event-dialog.tsx:77,122,130`。社区名称链接是没有最小高度的 `inline-flex`，约 21px 高（`src/features/event-detail/community-section.tsx:25-30`）。取消报名的唯一入口「canceling your registration」是行内按钮，约 20px 高（`src/features/registration/cancel-registration-dialog.tsx:43`，见 `mobile-390x844.png`）。
+   - **Impact**: 违反 SPEC 在 `< 768px` 下「interactive controls have at least a 44×44 px tap target」。
 
-  修法：这些控件在移动端加 `min-h-11` 和内边距，间距改成 `gap-2`。
+3. **两处颜色对比度低于 SPEC 的 WCAG AA 阈值** (`src/features/navigation/top-nav.tsx:23`)
+   - **Evidence**: 首页 logo 链接用 `text-[#9aa0a6]`，在 `#f3f5f7` 背景上是 2.42:1。倒计时文字用 `--accent-countdown: #b54d0c`（`src/app/globals.css:13`），12px 字放在 `#eeedf1` 徽标上是 4.47:1（`src/features/registration/registration-card.tsx:65-69`）。
+   - **Impact**: SPEC 要求交互控件 ≥ 3:1、正文 ≥ 4.5:1，这两处都没达到。倒计时只差 0.03，logo 差得明显。
 
-- [P2] 提醒摘要文案在客户端硬编码，没用 API 的 `readiness.summary` — src/features/event-detail/reminder-dialog.tsx:71
-  SPEC 禁止硬编码来自 API 的文案。这里自己拼 `Profile Complete/Incomplete · Reminder: X`，`registration-card.tsx:124-129` 也没把 `summary` 传下来，后端改文案页面不会跟着变。修法：传入 `readiness.summary` 作为展示来源，乐观状态只管选中的渠道（或用 action 返回的 `readiness`）。
+### Low
+1. **活动详情页的细节观感和参考图有小差异** (`src/features/registration/registration-card.tsx:65`)
+   - **Evidence**: 对比 `desktop-1512x945.png` 和 `reference/screen-1-event-detail.png`，整体布局、栏宽和层级一致，差异都是细节：
+     - 「Starting in」徽标：参考是全圆角胶囊配亮橙色，实现是 `rounded-md` 配深棕橙。
+     - 「Featured in」标签：参考是小圆角矩形，实现是 `rounded-full`（`src/features/event-detail/event-header.tsx:14`）。
+     - 顶部导航：参考里 Events/Calendars/Discover 和时钟是浅灰，Create Event 更深；实现全部是 `#5c6168`（`src/features/navigation/top-nav.tsx:43,53,59`）。
+     - 弱化文字：参考里「Get Ready for the Event」「Contact the Host」「Report Event」是更浅的灰，实现偏深（`reminder-dialog.tsx:104`、`contact-host-dialog.tsx:57`）。
+     - 确认文案：参考里邮箱地址加深加粗，实现整句同色。
+     - 报名卡片内分隔线：参考左右留白，实现是通栏 `border-t`（`registration-card.tsx:106`）。
+     - 封面红色光晕：实现扩散到顶部导航区域，比参考更大（`src/features/event-detail/event-cover.tsx:18`）。
+     - Globe 图标：比参考向右缩进约 6–14px（`community-section.tsx:55`）。
+   - **Impact**: 属于颜色深浅、圆角和间距层面的偏差，不影响结构。
 
-- [P3] 和参考图有几处可见偏差 — src/features/event-detail/registration-card.tsx:58-60
-  - 确认文案是 14px 且邮箱没加粗；参考图约 16px，邮箱是深色半粗。
-  - “Get Ready for the Event” 行用了通栏分隔线和较深标题（`registration-card.tsx:123`、`reminder-dialog.tsx:104`）；参考图是内缩分隔线和浅灰标题。
-  - 右栏约 522px、列间距 40px（`src/app/page.tsx:26-27`）；参考图约 566px、32px。
-  - 操作按钮高 36px；参考图约 30px。
-  - About 里小标题和下一段之间多了段间距（`event-about.tsx:47-53`）；参考图是紧贴的。
-  - 弹窗里 Name/Email 的值是 14px 半粗、两列等宽（`ticket-pass-dialog.tsx:104-124`）；参考图约 17px 常规字重，Email 列更靠左。
+2. **票据弹窗的位置和遮罩与参考图不同** (`src/components/ui/dialog.tsx:20`)
+   - **Evidence**: 对比 `ticket-modal-1512x945.png` 和 `reference/screen-2-ticket-modal.png`。参考的弹窗偏上，中心大约在视口 38% 高度；实现用 `top-1/2` 垂直居中（`dialog.tsx:39`）。参考的遮罩是高不透明度的浅灰，封面被洗成粉色；实现是 `bg-black/18`，背后内容仍然饱和。参考里二维码约 200px、Name/Email 标签是深色；实现是 216px（`src/features/registration/ticket-modal.tsx:54-56`）、标签为灰色（`:74,80`）。
+   - **Impact**: 弹窗的宽度、结构和内容与参考一致，差异在位置和色调。
 
-- [P3] 移动菜单里用 `DialogClose` 渲染 `<a>` — src/features/event-detail/mobile-nav-menu.tsx:82-132
-  `DialogClose` 默认 `nativeButton=true`，Base UI 1.9 的 `useButton` 在开发模式下会对非 `<button>` 元素打 console error，还会给 `<a>` 加 `type="button"`。六个链接都这样，打开菜单就会触发。修法：加 `nativeButton={false}`，或用普通 `<a>` 加 `onClick` 关闭弹窗。
+3. **Wallet 按钮复用同一个票据弹窗，可访问名称有误导** (`src/features/registration/ticket-modal.tsx:28`)
+   - **Evidence**: `registration-card.tsx:93-94` 用 `triggerVariant` 渲染了两个 `TicketModal`。Wallet 按钮的 `aria-label` 是「Open ticket pass for Apple Wallet」，点开的却是同一个二维码弹窗，没有任何 Wallet 行为。这个名称含 `ticket`，和 SPEC 用来标识二维码按钮的规则（`aria-label` 含 `QR` 或 `ticket`）撞在一起，按 `/QR|ticket/` 取按钮会命中两个。
+   - **Impact**: 读屏用户得到的名称和实际行为不符；按 SPEC 规则定位二维码按钮时有歧义。
 
-- [P3] 封面图用了 Next 16 已弃用的 `priority` — src/features/event-detail/event-cover.tsx:27
-  本项目自带文档（`node_modules/next/dist/docs/app/api-reference/components/image.md:295-297`）写明 16 起弃用。改成 `preload`，需要时加 `fetchPriority="high"`。
+4. **订阅切换失败时没有任何提示** (`src/features/event-detail/subscribe-toggle.tsx:29`)
+   - **Evidence**: `toggleSubscriptionAction` 返回 `{ ok: false, error }` 时，组件只处理了 `result.ok` 分支，乐观状态悄悄回滚，`error` 被丢弃。其他几个变更入口都用 `role="alert"` 显示了错误。
+   - **Impact**: 接口失败时用户只看到按钮弹回原状，不知道发生了什么。
 
-- [P3] 平板宽度下时钟整个消失 — src/features/event-detail/event-top-nav.tsx:54-56
-  `viewer.clockDisplay` 用了 `hidden lg:inline`，而移动菜单在 `md` 以上隐藏，所以 768–1023px（包括 834 这档）哪里都看不到，`tablet-834.png` 可以确认。修法：改成 `md:inline`。
+5. **几处可以避免的重复** (`src/features/event-detail/report-event-dialog.tsx:14`)
+   - **Evidence**: `ContactHostDialog` 和 `ReportEventDialog` 各约 140 行，状态、`handleOpenChange`、`handleSubmit` 和整段 JSX 结构逐行相同，只差文案、action 和按钮 variant。`inviteEmailSchema` 在 `src/features/registration/invite-friend-dialog.tsx:17-20` 和 `registration-actions.ts:14-17` 各定义一遍。导航链接列表在 `top-nav.tsx:10-14` 和 `mobile-nav-menu.tsx:19-24` 各写一份。报名卡片外层 `section` 的整串 class 在 `registration-card.tsx:27` 和 `:54` 重复。`SubscribeToggle` 的 `isSubscribed`（`subscribe-toggle.tsx:17`）和 `InviteFriendDialog` 的 `invitedEmails`（`invite-friend-dialog.tsx:32-33`）把服务端 props 镜像成本地 state，`revalidatePath` 刷新后的 props 不再生效。
+   - **Impact**: 改一处要同步改另一处，容易漂移；目前没有造成行为错误。
 
-- [P3] Apple Wallet 按钮也打开二维码弹窗，名字还含 “ticket” — src/features/event-detail/ticket-pass-dialog.tsx:47-66
-  它的 `aria-label` 是 “Open Apple Wallet ticket pass”，于是有两个控件都符合 SPEC 说的 “`aria-label` 含 QR 或 ticket”，而且名字和实际行为对不上。修法：去掉这个 `DialogTrigger`，改成不含 “ticket” 的独立按钮。
+6. **未使用的 CSS 变量和返回字段** (`src/app/globals.css:6`)
+   - **Evidence**: `--surface-elevated`、`--surface-control`、`--text-secondary`、`--text-tertiary`、`--accent-event` 在 `src` 里没有任何引用，组件里反而把同样的色值（`#5c6168`、`#eeedf1` 等）硬编码了几十处。`updateReminderAction` 返回的 `reminderChannel` 和 `summary`（`src/features/registration/registration-actions.ts:72-76`）没有调用方读取。
+   - **Impact**: 死代码，颜色的来源实际有两套。
 
-- [P3] 表单弹窗和 action 样板重复 — src/features/event-detail/report-event-dialog.tsx:20-133
-  - `report-event-dialog.tsx` 和 `contact-host-dialog.tsx:20-132` 几乎逐行相同，`invite-friend-dialog.tsx` 也是同一套状态机。
-  - `actions.ts:63-261` 把 “parse → try → revalidate → catch” 重复了七遍。
-  - 返回的 `isSubscribed`、`status`、`readiness`、`invitedEmails`、`entryId` 没有调用方使用。
-  - 导航项常量在 `event-top-nav.tsx:10-14` 和 `mobile-nav-menu.tsx:28-32` 各写了一份。
+7. **用了已弃用的 API** (`src/features/event-detail/event-cover.tsx:27`)
+   - **Evidence**: 封面图用 `priority`。项目自带文档 `node_modules/next/dist/docs/app/api-reference/components/image.md:297` 写明 Next.js 16 起 `priority` 已弃用，应改用 `preload`。`z.string().email()`（`invite-friend-dialog.tsx:17-20`、`registration-actions.ts:14-17`）在 Zod 4 里也已弃用，应改用 `z.email()`。
+   - **Impact**: `AGENTS.md` 要求留意弃用提示。目前行为正常，升级后有失效风险。
 
-  修法：抽一个共用的表单弹窗和一个 action 包装函数，删掉没用的返回字段，导航项共用一个模块。
+8. **提醒渠道的乐观文案在客户端重新拼了一遍 API 文案** (`src/features/registration/reminder-dialog.tsx:43`)
+   - **Evidence**: `formatReadinessSummary` 在客户端拼出 `Profile Complete · Reminder: <channel>`，还自造了 API 里不存在的「Profile Incomplete」；这段文案本来由接口的 `readiness.summary` 提供（`mock-api/server.ts:228`）。
+   - **Impact**: 和 SPEC「do not hardcode copy ... that come from the API」有出入。只在乐观更新期间短暂显示，服务端格式一变两边就会不一致。
+
+COUNTS: H=1 M=3 L=8

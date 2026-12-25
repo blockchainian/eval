@@ -18,7 +18,6 @@ body {
   color: var(--text-primary);
   font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
-  overflow-x: clip;
 }
 
 @media (prefers-reduced-motion: reduce) {

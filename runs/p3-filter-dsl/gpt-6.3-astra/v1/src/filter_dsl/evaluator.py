@@ -7,13 +7,9 @@ from .ast_nodes import BinaryExpr, ComparisonExpr, Expr, FieldRef, ListLiteral, 
 from .errors import EvalError
 from .parser import parse
 
+
 _MISSING = object()
-_ORDERING = {
-    "<": operator.lt,
-    "<=": operator.le,
-    ">": operator.gt,
-    ">=": operator.ge,
-}
+_ORDERING = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge}
 
 
 def _resolve(field: FieldRef, record: Mapping[str, Any]) -> Any:
@@ -22,75 +18,79 @@ def _resolve(field: FieldRef, record: Mapping[str, Any]) -> Any:
         if not isinstance(current, Mapping) or key not in current:
             return _MISSING
         current = current[key]
-
     return current
 
 
-def _equal(left: object, right: object) -> bool:
-    if isinstance(left, bool) or isinstance(right, bool):
-        return left is right
-
-    return left == right
-
-
-def _is_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+def _strict_equal(left: object, right: object) -> bool:
+    if isinstance(left, bool) != isinstance(right, bool):
+        return False
+    return bool(left == right)
 
 
-def _contains(value: object, item: object) -> bool:
-    if isinstance(value, str):
-        if not isinstance(item, str):
+def _is_number(operand: object) -> bool:
+    return isinstance(operand, (int, float)) and not isinstance(operand, bool)
+
+
+def _contains(container: object, target: object) -> bool:
+    if isinstance(container, str):
+        if not isinstance(target, str):
             raise EvalError("String containment requires a string literal")
-        return item in value
-
-    if isinstance(value, (list, tuple)):
-        return any(_equal(element, item) for element in value)
-
-    raise EvalError("Containment requires a string, list, or tuple field")
+        return target in container
+    if isinstance(container, (list, tuple)):
+        return any(_strict_equal(element, target) for element in container)
+    raise EvalError("Containment requires a string, list or tuple field")
 
 
 def _compare(expr: ComparisonExpr, record: Mapping[str, Any]) -> bool:
-    left = _resolve(expr.field, record)
+    actual = _resolve(expr.field, record)
     op = expr.operator
-    if left is _MISSING:
+    if actual is _MISSING:
         return op == "!="
 
     if isinstance(expr.value, ListLiteral):
         if op != "in":
             raise EvalError("Only 'in' accepts a list literal")
-        return any(_equal(left, item.value) for item in expr.value.items)
+        return any(_strict_equal(actual, literal.value) for literal in expr.value.items)
 
-    right = expr.value.value
+    expected = expr.value.value
     if op == "==":
-        return _equal(left, right)
+        return _strict_equal(actual, expected)
     if op == "!=":
-        return not _equal(left, right)
+        return not _strict_equal(actual, expected)
     if op == "contains":
-        return _contains(left, right)
+        return _contains(actual, expected)
 
     if op not in _ORDERING:
-        raise EvalError(f"Invalid comparison operator: {op}")
-    if (_is_number(left) and _is_number(right)) or (
-        isinstance(left, str) and isinstance(right, str)
-    ):
-        return _ORDERING[op](left, right)
-
-    raise EvalError(f"Operator {op} requires two numbers or two strings")
+        raise EvalError(f"Invalid comparison with scalar literal: {op}")
+    both_strings = isinstance(actual, str) and isinstance(expected, str)
+    if not both_strings and not (_is_number(actual) and _is_number(expected)):
+        raise EvalError(f"Operator {op} requires two numbers or two strings")
+    return bool(_ORDERING[op](actual, expected))
 
 
 def evaluate(expr: Expr, record: Mapping[str, Any]) -> bool:
-    if isinstance(expr, ComparisonExpr):
-        return _compare(expr, record)
-    if isinstance(expr, UnaryExpr) and expr.operator == "NOT":
-        return not evaluate(expr.operand, record)
+    pending: list[BinaryExpr | UnaryExpr] = []
+    while True:
+        # Descend only into the first operand until a comparison is reached.
+        while not isinstance(expr, ComparisonExpr):
+            pending.append(expr)
+            expr = expr.operand if isinstance(expr, UnaryExpr) else expr.left
 
-    if isinstance(expr, BinaryExpr):
-        if expr.operator == "AND":
-            return evaluate(expr.left, record) and evaluate(expr.right, record)
-        if expr.operator == "OR":
-            return evaluate(expr.left, record) or evaluate(expr.right, record)
+        result = _compare(expr, record)
+        while pending:
+            parent = pending.pop()
+            if isinstance(parent, UnaryExpr):
+                result = not result
+                continue
 
-    raise EvalError("Invalid filter expression")
+            if (parent.operator == "AND" and result) or (
+                parent.operator == "OR" and not result
+            ):
+                # The right operand alone now determines the parent's result.
+                expr = parent.right
+                break
+        else:
+            return result
 
 
 @dataclass(frozen=True)

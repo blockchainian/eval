@@ -1,41 +1,44 @@
 import { CalendarPlus } from 'lucide-react';
+import Image from 'next/image';
 import { buttonVariants } from '@/components/ui/button';
-import { AppleWalletDialog } from '@/features/registration/components/apple-wallet-dialog';
+import { InfoDialog } from '@/components/ui/info-dialog';
 import { CancelRegistrationDialog } from '@/features/registration/components/cancel-registration-dialog';
 import { InviteFriendDialog } from '@/features/registration/components/invite-friend-dialog';
-import { ReminderChannelDialog } from '@/features/registration/components/reminder-channel-dialog';
+import { ReminderDialog } from '@/features/registration/components/reminder-dialog';
 import { TicketQrDialog } from '@/features/registration/components/ticket-qr-dialog';
 import type { EventRegistration, EventTicket } from '@/types/event';
+import { cn } from '@/utils/cn';
 
 interface ConfirmedRegistrationProps {
-  eventSlug: string;
   registration: EventRegistration;
   ticket: EventTicket;
 }
 
-export function ConfirmedRegistration({
-  eventSlug,
-  registration,
-  ticket,
-}: ConfirmedRegistrationProps) {
-  const { attendeeEmail, confirmationMessage, readiness, invitedEmails } = registration;
+const PASS_BUTTON_CLASS = cn(
+  buttonVariants({ variant: 'secondary', size: 'icon' }),
+  'size-[30px] cursor-pointer bg-[var(--surface-control)] text-[var(--text-secondary)] max-md:size-11',
+);
 
+export function ConfirmedRegistration({ registration, ticket }: ConfirmedRegistrationProps) {
   return (
     <>
+      <h2 className="mt-[11px] text-[22px] leading-7 font-semibold tracking-[-0.03em]">You’re In</h2>
       <ConfirmationMessage
-        confirmationMessage={confirmationMessage}
-        attendeeEmail={attendeeEmail}
+        message={registration.confirmationMessage}
+        attendeeEmail={registration.attendeeEmail}
       />
 
-      {/* Ticket controls */}
+      {/* Ticket actions */}
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        {/* A plain anchor, because the calendar is a Route Handler download. */}
         <a
           href="/api/calendar"
           download
-          className={buttonVariants({ variant: 'soft', size: 'responsive' })}
+          className={cn(
+            buttonVariants({ variant: 'secondary' }),
+            'h-[30px] gap-1.5 bg-[var(--surface-control)] px-[11px] text-[var(--text-secondary)] max-md:h-11',
+          )}
         >
-          <CalendarPlus aria-hidden className="size-4" />
+          <CalendarPlus aria-hidden="true" className="size-4" />
           Add to Calendar
         </a>
         <TicketQrDialog
@@ -43,40 +46,52 @@ export function ConfirmedRegistration({
           attendeeName={ticket.attendeeName}
           attendeeEmail={ticket.attendeeEmail}
           qrCodeImageUrl={ticket.qrCodeImageUrl}
+          triggerClassName={PASS_BUTTON_CLASS}
         />
-        <AppleWalletDialog />
-        <InviteFriendDialog eventSlug={eventSlug} invitedEmails={invitedEmails} />
+        <InfoDialog
+          title="Apple Wallet"
+          description="Apple Wallet passes are not available for this event. Use your QR code at check-in."
+          triggerLabel="Add to Apple Wallet"
+          triggerClassName={PASS_BUTTON_CLASS}
+        >
+          <Image src="/images/apple-wallet.svg" alt="" width={16} height={13} unoptimized />
+        </InfoDialog>
+        <div className="md:ml-auto">
+          <InviteFriendDialog invitedEmails={registration.invitedEmails} />
+        </div>
       </div>
 
-      <p className="mt-2 text-sm/[21px] text-secondary lg:mt-3">
-        No longer able to attend? Notify the host by{' '}
-        <CancelRegistrationDialog eventSlug={eventSlug} />.
+      <p className="mt-3 text-sm leading-[21px] text-[var(--text-secondary)]">
+        No longer able to attend? Notify the host by <CancelRegistrationDialog />.
       </p>
 
-      <ReminderChannelDialog
-        eventSlug={eventSlug}
-        readinessTitle={readiness.title}
-        readinessSummary={readiness.summary}
-        reminderChannel={readiness.reminderChannel}
+      <ReminderDialog
+        title={registration.readiness.title}
+        summary={registration.readiness.summary}
+        reminderChannel={registration.readiness.reminderChannel}
       />
     </>
   );
 }
 
-interface ConfirmationMessageProps {
-  confirmationMessage: string;
+function ConfirmationMessage({
+  message,
+  attendeeEmail,
+}: {
+  message: string;
   attendeeEmail: string;
-}
-
-/** Emphasizes the attendee email wherever the API copy mentions it. */
-function ConfirmationMessage({ confirmationMessage, attendeeEmail }: ConfirmationMessageProps) {
-  const [textBeforeEmail, ...textAfterEmail] = confirmationMessage.split(attendeeEmail);
+}) {
+  const [textBeforeEmail, textAfterEmail] = message.split(attendeeEmail);
 
   return (
-    <p className="mt-1 text-base/6 break-words text-secondary">
+    <p className="mt-0.5 leading-6 text-[var(--text-secondary)] [overflow-wrap:anywhere]">
       {textBeforeEmail}
-      {textAfterEmail.length > 0 && <strong className="font-medium">{attendeeEmail}</strong>}
-      {textAfterEmail.join(attendeeEmail)}
+      {textAfterEmail !== undefined && (
+        <>
+          <strong className="font-medium">{attendeeEmail}</strong>
+          {textAfterEmail}
+        </>
+      )}
     </p>
   );
 }

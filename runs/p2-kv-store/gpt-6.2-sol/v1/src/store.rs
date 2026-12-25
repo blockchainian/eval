@@ -1,19 +1,18 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Bound::{Included, Unbounded};
 
 use crate::{Clock, Entry, EntryMeta, SetOptions, StoreError};
 
-struct Record {
+struct StoredEntry {
     value: Vec<u8>,
     meta: EntryMeta,
 }
 
-impl Record {
+impl StoredEntry {
     fn is_live(&self, now_ms: u64) -> bool {
-        match self.meta.expires_at_ms {
-            Some(expires_at) => now_ms < expires_at,
-            None => true,
-        }
+        self.meta
+            .expires_at_ms
+            .is_none_or(|expires_at_ms| now_ms < expires_at_ms)
     }
 
     fn to_entry(&self, key: &str) -> Entry {
@@ -25,22 +24,19 @@ impl Record {
     }
 }
 
-enum Change {
-    Write(Record),
-    Delete,
-}
-
 pub struct KvStore<C: Clock> {
     clock: C,
-    base: BTreeMap<String, Record>,
-    transactions: Vec<BTreeMap<String, Change>>,
+    // Holds the topmost record for each key, including records that have expired.
+    entries: BTreeMap<String, StoredEntry>,
+    // Each layer saves the previous record for every key it changes.
+    transactions: Vec<HashMap<String, Option<StoredEntry>>>,
 }
 
 impl<C: Clock> KvStore<C> {
     pub fn new(clock: C) -> Self {
         Self {
             clock,
-            base: BTreeMap::new(),
+            entries: BTreeMap::new(),
             transactions: Vec::new(),
         }
     }
@@ -51,10 +47,10 @@ impl<C: Clock> KvStore<C> {
 
     pub fn get(&self, key: &str) -> Result<Option<Entry>, StoreError> {
         validate_key(key)?;
-
+        let now_ms = self.clock.now_ms();
         Ok(self
-            .find_live(key, self.clock.now_ms())
-            .map(|record| record.to_entry(key)))
+            .live_entry(key, now_ms)
+            .map(|entry| entry.to_entry(key)))
     }
 
     pub fn set(
@@ -65,42 +61,45 @@ impl<C: Clock> KvStore<C> {
     ) -> Result<EntryMeta, StoreError> {
         let key = key.into();
         validate_key(&key)?;
-
         let now_ms = self.clock.now_ms();
-        let version = self
-            .find_live(&key, now_ms)
-            .map(|record| record.meta.version);
-        if options.only_if_absent && version.is_some() {
+        let actual = self
+            .live_entry(&key, now_ms)
+            .map(|entry| entry.meta.version);
+
+        if options.only_if_absent && actual.is_some() {
             return Err(StoreError::KeyAlreadyExists { key });
         }
-        if options.only_if_present && version.is_none() {
+        if options.only_if_present && actual.is_none() {
             return Err(StoreError::KeyNotFound { key });
         }
         if let Some(expected) = options.expected_version {
-            check_version(&key, expected, version)?;
+            validate_version(&key, expected, actual)?;
         }
 
         let meta = EntryMeta {
-            version: version.map_or(1, |version| version + 1),
-            expires_at_ms: options.ttl_ms.map(|ttl| now_ms.saturating_add(ttl)),
+            version: actual.map_or(1, |version| version + 1),
+            expires_at_ms: options.ttl_ms.map(|ttl_ms| now_ms.saturating_add(ttl_ms)),
         };
-        self.apply(
-            key,
-            Change::Write(Record {
+        let previous = self.entries.insert(
+            key.clone(),
+            StoredEntry {
                 value,
                 meta: meta.clone(),
-            }),
+            },
         );
+        if let Some(transaction) = self.transactions.last_mut() {
+            transaction.entry(key).or_insert(previous);
+        }
         Ok(meta)
     }
 
     pub fn delete(&mut self, key: &str) -> Result<bool, StoreError> {
         validate_key(key)?;
-        if self.find_live(key, self.clock.now_ms()).is_none() {
+        let now_ms = self.clock.now_ms();
+        if self.live_entry(key, now_ms).is_none() {
             return Ok(false);
         }
-
-        self.apply(key.to_owned(), Change::Delete);
+        self.remove_live_entry(key);
         Ok(true)
     }
 
@@ -110,12 +109,10 @@ impl<C: Clock> KvStore<C> {
         expected_version: u64,
     ) -> Result<bool, StoreError> {
         validate_key(key)?;
-        let version = self
-            .find_live(key, self.clock.now_ms())
-            .map(|record| record.meta.version);
-        check_version(key, expected_version, version)?;
-
-        self.apply(key.to_owned(), Change::Delete);
+        let now_ms = self.clock.now_ms();
+        let actual = self.live_entry(key, now_ms).map(|entry| entry.meta.version);
+        validate_version(key, expected_version, actual)?;
+        self.remove_live_entry(key);
         Ok(true)
     }
 
@@ -123,15 +120,22 @@ impl<C: Clock> KvStore<C> {
         if limit == Some(0) {
             return Vec::new();
         }
-
-        self.list_live(prefix)
+        let now_ms = self.clock.now_ms();
+        self.entries
+            .range::<str, _>((Included(prefix), Unbounded))
+            .take_while(|(key, _)| key.starts_with(prefix))
+            .filter(|(_, entry)| entry.is_live(now_ms))
             .take(limit.unwrap_or(usize::MAX))
-            .map(|(key, record)| record.to_entry(key))
+            .map(|(key, entry)| entry.to_entry(key))
             .collect()
     }
 
     pub fn len(&self) -> usize {
-        self.list_live("").count()
+        let now_ms = self.clock.now_ms();
+        self.entries
+            .values()
+            .filter(|entry| entry.is_live(now_ms))
+            .count()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -140,44 +144,49 @@ impl<C: Clock> KvStore<C> {
 
     pub fn purge_expired(&mut self) -> usize {
         let now_ms = self.clock.now_ms();
-        if let Some(layer) = self.transactions.last_mut() {
-            let before = layer.len();
-            layer.retain(|_, change| match change {
-                Change::Write(record) => record.is_live(now_ms),
-                Change::Delete => true,
+        let entries = &mut self.entries;
+        if let Some(transaction) = self.transactions.last_mut() {
+            let before = transaction.len();
+            transaction.retain(|key, previous| {
+                let expired = entries.get(key).is_some_and(|entry| !entry.is_live(now_ms));
+                if expired {
+                    restore_entry(entries, key, previous.take());
+                }
+                !expired
             });
-            return before - layer.len();
+            return before - transaction.len();
         }
 
-        let before = self.base.len();
-        self.base.retain(|_, record| record.is_live(now_ms));
-        before - self.base.len()
+        let before = entries.len();
+        entries.retain(|_, entry| entry.is_live(now_ms));
+        before - entries.len()
     }
 
     pub fn begin(&mut self) {
-        self.transactions.push(BTreeMap::new());
+        self.transactions.push(HashMap::new());
     }
 
     pub fn commit(&mut self) -> Result<(), StoreError> {
-        let layer = self
+        let transaction = self
             .transactions
             .pop()
             .ok_or(StoreError::NoActiveTransaction)?;
         if let Some(parent) = self.transactions.last_mut() {
-            parent.extend(layer);
-        } else {
-            for (key, change) in layer {
-                self.apply(key, change);
+            for (key, previous) in transaction {
+                parent.entry(key).or_insert(previous);
             }
         }
-
         Ok(())
     }
 
     pub fn rollback(&mut self) -> Result<(), StoreError> {
-        self.transactions
+        let transaction = self
+            .transactions
             .pop()
             .ok_or(StoreError::NoActiveTransaction)?;
+        for (key, previous) in transaction {
+            restore_entry(&mut self.entries, &key, previous);
+        }
         Ok(())
     }
 
@@ -185,64 +194,15 @@ impl<C: Clock> KvStore<C> {
         self.transactions.len()
     }
 
-    fn apply(&mut self, key: String, change: Change) {
-        if let Some(layer) = self.transactions.last_mut() {
-            layer.insert(key, change);
-            return;
-        }
-
-        match change {
-            Change::Write(record) => {
-                self.base.insert(key, record);
-            }
-            Change::Delete => {
-                self.base.remove(&key);
-            }
-        }
+    fn live_entry(&self, key: &str, now_ms: u64) -> Option<&StoredEntry> {
+        self.entries.get(key).filter(|entry| entry.is_live(now_ms))
     }
 
-    fn find_live(&self, key: &str, now_ms: u64) -> Option<&Record> {
-        for layer in self.transactions.iter().rev() {
-            if let Some(change) = layer.get(key) {
-                // An expired write still shadows earlier layers until it is purged.
-                return match change {
-                    Change::Write(record) if record.is_live(now_ms) => Some(record),
-                    _ => None,
-                };
-            }
+    fn remove_live_entry(&mut self, key: &str) {
+        let previous = self.entries.remove(key);
+        if let Some(transaction) = self.transactions.last_mut() {
+            transaction.entry(key.to_owned()).or_insert(previous);
         }
-
-        self.base.get(key).filter(|record| record.is_live(now_ms))
-    }
-
-    fn list_live<'a>(&'a self, prefix: &str) -> impl Iterator<Item = (&'a str, &'a Record)> {
-        let now_ms = self.clock.now_ms();
-        let mut visible: BTreeMap<_, _> = self
-            .base
-            .range::<str, _>((Included(prefix), Unbounded))
-            .take_while(|(key, _)| key.starts_with(prefix))
-            .map(|(key, record)| (key.as_str(), record))
-            .collect();
-
-        for layer in &self.transactions {
-            let changes = layer
-                .range::<str, _>((Included(prefix), Unbounded))
-                .take_while(|(key, _)| key.starts_with(prefix));
-            for (key, change) in changes {
-                match change {
-                    Change::Write(record) => {
-                        visible.insert(key.as_str(), record);
-                    }
-                    Change::Delete => {
-                        visible.remove(key.as_str());
-                    }
-                }
-            }
-        }
-
-        visible
-            .into_iter()
-            .filter(move |(_, record)| record.is_live(now_ms))
     }
 }
 
@@ -250,11 +210,10 @@ fn validate_key(key: &str) -> Result<(), StoreError> {
     if key.is_empty() {
         return Err(StoreError::EmptyKey);
     }
-
     Ok(())
 }
 
-fn check_version(key: &str, expected: u64, actual: Option<u64>) -> Result<(), StoreError> {
+fn validate_version(key: &str, expected: u64, actual: Option<u64>) -> Result<(), StoreError> {
     if actual != Some(expected) {
         return Err(StoreError::VersionMismatch {
             key: key.to_owned(),
@@ -262,6 +221,20 @@ fn check_version(key: &str, expected: u64, actual: Option<u64>) -> Result<(), St
             actual,
         });
     }
-
     Ok(())
+}
+
+fn restore_entry(
+    entries: &mut BTreeMap<String, StoredEntry>,
+    key: &str,
+    previous: Option<StoredEntry>,
+) {
+    match previous {
+        Some(entry) => {
+            entries.insert(key.to_owned(), entry);
+        }
+        None => {
+            entries.remove(key);
+        }
+    }
 }

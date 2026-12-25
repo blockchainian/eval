@@ -1,19 +1,6 @@
-import { fetchEventCalendar } from '@/lib/api/client';
+import { DEFAULT_EVENT_SLUG, getMockApiBaseUrl } from '@/config/env';
 
 export async function GET() {
-  try {
-    const response = await fetchEventCalendar();
-    const headers = new Headers({ 'Cache-Control': 'no-store' });
-
-    for (const name of ['Content-Type', 'Content-Disposition']) {
-      const value = response.headers.get(name);
-      if (value) {
-        headers.set(name, value);
-      }
-    }
-
-    return new Response(response.body, { status: response.status, headers });
-  } catch {
-    return new Response('Calendar unavailable', { status: 502 });
-  }
+  const calendarUrl = new URL(`/api/events/${DEFAULT_EVENT_SLUG}/calendar.ics`, getMockApiBaseUrl());
+  return fetch(calendarUrl, { cache: 'no-store' });
 }

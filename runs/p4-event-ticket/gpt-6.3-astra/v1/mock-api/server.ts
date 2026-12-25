@@ -251,6 +251,16 @@ export function createMockApiServer() {
         return;
       }
 
+      if (method === 'GET' && pathname === `/api/events/${EVENT_SLUG}/contact-host`) {
+        sendJson(res, 200, state.hostMessages);
+        return;
+      }
+
+      if (method === 'GET' && pathname === `/api/events/${EVENT_SLUG}/report`) {
+        sendJson(res, 200, state.reports);
+        return;
+      }
+
       if (method === 'POST' && pathname === `/api/events/${EVENT_SLUG}/contact-host`) {
         const body = await readJsonBody(req);
         const message = typeof body.message === 'string' ? body.message.trim() : '';

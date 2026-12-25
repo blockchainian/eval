@@ -1,134 +1,138 @@
+from collections.abc import Generator
+from decimal import Decimal
+
 from .ast_nodes import BinaryExpr, ComparisonExpr, Expr, FieldRef, ListLiteral, Literal, UnaryExpr
 from .errors import ParseError
 from .lexer import Token, TokenType, tokenize
 
 
-_COMPARISONS = {
-    TokenType.EQ: "==",
-    TokenType.NEQ: "!=",
-    TokenType.LT: "<",
-    TokenType.LTE: "<=",
-    TokenType.GT: ">",
-    TokenType.GTE: ">=",
-    TokenType.IN: "in",
-    TokenType.CONTAINS: "contains",
+_COMPARISON_TYPES = {
+    TokenType.EQ, TokenType.NEQ, TokenType.LT, TokenType.LTE,
+    TokenType.GT, TokenType.GTE, TokenType.IN, TokenType.CONTAINS,
 }
-
-
-def _parse_number(value: str) -> int | float:
-    if "." in value:
-        return float(value)
-
-    try:
-        return int(value)
-    except ValueError:
-        # The lexer validated the digits. Convert in chunks if Python limits
-        # the length of a decimal-to-integer conversion.
-        digits = value.removeprefix("-")
-        result = 0
-        for start in range(0, len(digits), 18):
-            chunk = digits[start : start + 18]
-            result = result * (10 ** len(chunk)) + int(chunk)
-
-        return -result if value.startswith("-") else result
+_ExpressionRule = Generator[None, Expr, Expr]
 
 
 class _Parser:
     def __init__(self, tokens: list[Token]) -> None:
-        self._tokens = tokens
-        self._index = 0
-
-    @property
-    def _current(self) -> Token:
-        return self._tokens[self._index]
-
-    def _accept(self, token_type: TokenType) -> bool:
-        if self._current.type is not token_type:
-            return False
-
-        self._index += 1
-        return True
-
-    def _expect(self, token_type: TokenType) -> Token:
-        token = self._current
-        if not self._accept(token_type):
-            raise ParseError(f"Expected {token_type.value}, got {token.type.value}", token.position)
-
-        return token
+        self._tokens = iter(tokens)
+        self._current = next(self._tokens)
 
     def parse(self) -> Expr:
-        expr = self._parse_or()
+        # Suspend the enclosing grammar rules while parsing a parenthesized expression.
+        groups = [self._parse_or()]
+        completed: Expr | None = None
+        while groups:
+            try:
+                if completed is None:
+                    next(groups[-1])
+                else:
+                    groups[-1].send(completed)
+            except StopIteration as group:
+                groups.pop()
+                completed = group.value
+            else:
+                groups.append(self._parse_or())
+                completed = None
+
         self._expect(TokenType.EOF)
-        return expr
+        assert completed is not None
+        return completed
 
-    def _parse_or(self) -> Expr:
-        expr = self._parse_and()
-        while self._accept(TokenType.OR):
-            expr = BinaryExpr("OR", expr, self._parse_and())
+    def _advance(self) -> Token:
+        token = self._current
+        if token.type is not TokenType.EOF:
+            self._current = next(self._tokens)
+        return token
 
-        return expr
+    def _expect(self, token_type: TokenType) -> Token:
+        if self._current.type is not token_type:
+            raise ParseError(f"Expected {token_type.value}", self._current.position)
+        return self._advance()
 
-    def _parse_and(self) -> Expr:
-        expr = self._parse_not()
-        while self._accept(TokenType.AND):
-            expr = BinaryExpr("AND", expr, self._parse_not())
+    def _parse_or(self) -> _ExpressionRule:
+        left = yield from self._parse_and()
+        while self._current.type is TokenType.OR:
+            self._advance()
+            right = yield from self._parse_and()
+            left = BinaryExpr("OR", left, right)
+        return left
 
-        return expr
+    def _parse_and(self) -> _ExpressionRule:
+        left = yield from self._parse_not()
+        while self._current.type is TokenType.AND:
+            self._advance()
+            right = yield from self._parse_not()
+            left = BinaryExpr("AND", left, right)
+        return left
 
-    def _parse_not(self) -> Expr:
-        if self._accept(TokenType.NOT):
-            return UnaryExpr("NOT", self._parse_not())
+    def _parse_not(self) -> _ExpressionRule:
+        count = 0
+        while self._current.type is TokenType.NOT:
+            self._advance()
+            count += 1
+        operand = yield from self._parse_primary()
+        for _ in range(count):
+            operand = UnaryExpr("NOT", operand)
+        return operand
 
-        if self._accept(TokenType.LPAREN):
-            expr = self._parse_or()
+    def _parse_primary(self) -> _ExpressionRule:
+        if self._current.type is TokenType.LPAREN:
+            self._advance()
+            expression = yield
             self._expect(TokenType.RPAREN)
-            return expr
-
+            return expression
         return self._parse_comparison()
 
     def _parse_comparison(self) -> ComparisonExpr:
         path = [self._expect(TokenType.IDENT).value]
-        while self._accept(TokenType.DOT):
+        while self._current.type is TokenType.DOT:
+            self._advance()
             path.append(self._expect(TokenType.IDENT).value)
 
-        token = self._current
-        operator = _COMPARISONS.get(token.type)
-        if operator is None:
-            raise ParseError("Expected a comparison operator", token.position)
-        self._index += 1
-
-        value = self._parse_list() if operator == "in" else self._parse_literal()
-        return ComparisonExpr(FieldRef(tuple(path)), operator, value)
+        if self._current.type not in _COMPARISON_TYPES:
+            raise ParseError("Expected a comparison operator", self._current.position)
+        operator = self._advance()
+        if operator.type is TokenType.IN:
+            rhs: Literal | ListLiteral = self._parse_list()
+        else:
+            rhs = self._parse_literal()
+        return ComparisonExpr(FieldRef(tuple(path)), operator.value.lower(), rhs)
 
     def _parse_list(self) -> ListLiteral:
         self._expect(TokenType.LBRACKET)
-        if self._accept(TokenType.RBRACKET):
-            return ListLiteral(())
-
-        items = [self._parse_literal()]
-        while self._accept(TokenType.COMMA):
+        items: list[Literal] = []
+        if self._current.type is not TokenType.RBRACKET:
             items.append(self._parse_literal())
-
+            while self._current.type is TokenType.COMMA:
+                self._advance()
+                items.append(self._parse_literal())
         self._expect(TokenType.RBRACKET)
         return ListLiteral(tuple(items))
 
     def _parse_literal(self) -> Literal:
         token = self._current
-        value: str | int | float | bool | None
         match token.type:
             case TokenType.STRING:
-                value = token.value
+                literal = Literal(token.value)
             case TokenType.NUMBER:
-                value = _parse_number(token.value)
+                if "." in token.value:
+                    literal = Literal(float(token.value))
+                else:
+                    try:
+                        literal = Literal(int(token.value))
+                    except ValueError:
+                        # The lexer has validated the digits. Decimal bypasses Python's
+                        # configurable limit on direct decimal string-to-int conversion.
+                        literal = Literal(int(Decimal(token.value)))
             case TokenType.BOOL:
-                value = token.value == "true"
+                literal = Literal(token.value == "true")
             case TokenType.NULL:
-                value = None
+                literal = Literal(None)
             case _:
-                raise ParseError(f"Expected a literal, got {token.type.value}", token.position)
-
-        self._index += 1
-        return Literal(value)
+                raise ParseError("Expected a literal", token.position)
+        self._advance()
+        return literal
 
 
 def parse(source: str) -> Expr:

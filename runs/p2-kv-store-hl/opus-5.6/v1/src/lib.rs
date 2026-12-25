@@ -1,15 +1,15 @@
-//! Transactional in-memory key-value store with TTLs and per-key versions.
+//! Transactional in-memory key-value store with TTLs, per-key versions and ordered prefix scans.
 
 mod clock;
 mod entry;
 mod error;
-mod live_entries;
-mod put_options;
+mod record_table;
 mod store;
-mod transaction;
+mod undo_log;
+mod write_options;
 
 pub use clock::{Clock, ManualClock, SystemClock};
-pub use entry::{Entry, EntryMetadata};
-pub use error::StoreError;
-pub use put_options::PutOptions;
+pub use entry::{Entry, WriteMetadata};
+pub use error::KvError;
 pub use store::KvStore;
+pub use write_options::WriteOptions;

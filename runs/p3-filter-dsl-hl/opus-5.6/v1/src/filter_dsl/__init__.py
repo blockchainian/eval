@@ -1,6 +1,6 @@
-"""A query filter DSL evaluated against mapping records."""
+"""Parse and evaluate query filter expressions against mapping records."""
 
-from .compiled_filter import CompiledFilter, compile_filter, evaluate
+from .compiled_filter import CompiledFilter, compile_filter, evaluate_filter
 from .errors import FilterError, FilterEvaluationError, FilterSyntaxError
 
 __all__ = [
@@ -9,5 +9,5 @@ __all__ = [
     "FilterEvaluationError",
     "FilterSyntaxError",
     "compile_filter",
-    "evaluate",
+    "evaluate_filter",
 ]

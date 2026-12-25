@@ -1,8 +1,0 @@
-.next/
-.next-e2e/
-node_modules/
-out/
-next-env.d.ts
-*.tsbuildinfo
-playwright-report/
-test-results/

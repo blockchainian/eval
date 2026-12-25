@@ -1,38 +1,38 @@
 import { Alert, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
-import { FeedbackPressable } from '@/components/ui/feedback-pressable';
+import { PressableScale } from '@/components/ui/pressable-scale';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
 import { colors } from '@/theme';
-import type { ArtistProfileResponse } from '@/types/music';
+import type { ArtistClip, AssetKey } from '@/types/music';
 
 export interface ClipPreviewButtonProps {
-  artist: Pick<ArtistProfileResponse, 'name' | 'clips' | 'clipPreviewImageKey'>;
+  clip: ArtistClip | undefined;
+  previewImageKey: AssetKey;
 }
 
-export function ClipPreviewButton({ artist }: ClipPreviewButtonProps) {
-  function showClipPreview() {
-    const [featuredClip] = artist.clips;
-    if (featuredClip) {
-      Alert.alert(featuredClip.title, featuredClip.durationLabel);
-    } else {
-      Alert.alert(artist.name, 'No clips yet.');
-    }
+export function ClipPreviewButton({
+  clip,
+  previewImageKey,
+}: ClipPreviewButtonProps) {
+  if (!clip) {
+    return null;
   }
 
   return (
-    <FeedbackPressable
-      accessibilityLabel={`Preview clip from ${artist.name}`}
-      hapticFeedback="selection"
-      hitSlop={{ top: 2, right: 6, bottom: 2, left: 6 }}
-      onPress={showClipPreview}
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={`Preview clip: ${clip.title}`}
+      hitSlop={6}
+      onPress={() => Alert.alert(clip.title, clip.durationLabel)}
       style={styles.frame}
     >
       <Image
-        source={IMAGE_ASSETS[artist.clipPreviewImageKey]}
-        style={styles.thumbnail}
+        source={IMAGE_ASSETS[previewImageKey]}
         contentFit="cover"
+        accessible={false}
+        style={styles.image}
       />
-    </FeedbackPressable>
+    </PressableScale>
   );
 }
 
@@ -43,13 +43,13 @@ const styles = StyleSheet.create({
     padding: 2,
     borderWidth: 2,
     borderColor: colors.borderStrong,
-    borderRadius: 6,
+    borderRadius: 8,
     borderCurve: 'continuous',
   },
-  thumbnail: {
+  image: {
     width: 24,
     height: 32,
-    borderRadius: 3,
+    borderRadius: 4,
     borderCurve: 'continuous',
   },
 });

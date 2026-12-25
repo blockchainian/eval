@@ -1,72 +1,69 @@
 import Image from 'next/image';
-import { CalendarPlus, ScanQrCode } from 'lucide-react';
+import { CalendarPlus } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { cn } from '@/utils/cn';
 import type { EventRegistration, EventTicket } from '@/types/event';
-import { EventAction, Reminder } from './controls';
+import { InviteFriend } from './message-dialogs';
+import { CancelRegistration, RegisterAgain } from './registration-status';
+import { Reminder } from './reminder';
+import { TicketPass } from './ticket-pass';
 
-function TicketPass({ ticket }: { ticket: EventTicket }) {
-  return (
-    <Dialog>
-      <DialogTrigger className="action icon" aria-label="Show ticket QR code">
-        <ScanQrCode size={16} />
-      </DialogTrigger>
-      <DialogContent className="ticket-pass">
-        <div className="qr">
-          <Image src={ticket.qrCodeImageUrl} alt="Ticket QR code" width={200} height={200} unoptimized />
-        </div>
-        <DialogTitle>{ticket.eventTitle}</DialogTitle>
-        <dl>
-          <div><dt>Name</dt><dd>{ticket.attendeeName}</dd></div>
-          <div><dt>Email</dt><dd title={ticket.attendeeEmail}>{ticket.attendeeEmail}</dd></div>
-        </dl>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-interface RegistrationProps {
+type RegistrationProps = {
   registration: EventRegistration;
-  ticket: EventTicket;
   startsIn: string;
-}
+  ticket: EventTicket;
+};
 
-export function Registration({ registration, ticket, startsIn }: RegistrationProps) {
+const card = 'rounded-xl bg-[#f8f8fa] p-[19px] text-[#5c6168] shadow-[0_1px_4px_#0002]';
+
+export function Registration({ registration, startsIn, ticket }: RegistrationProps) {
   if (registration.status === 'cancelled') {
     return (
-      <section className="registration">
-        <h2>Registration cancelled</h2>
-        <EventAction kind="restore" />
+      <section className={card}>
+        <h2 className="mb-3 text-xl font-bold">Registration Cancelled</h2>
+        <RegisterAgain />
       </section>
     );
   }
 
-  const { attendeeEmail, confirmationMessage } = registration;
+  const { eventTitle, attendeeName, attendeeEmail, qrCodeImageUrl } = ticket;
+  const { confirmationMessage, attendeeAvatarUrl, readiness } = registration;
+  const [beforeEmail, afterEmail] = confirmationMessage.split(registration.attendeeEmail);
 
   return (
-    <section className="registration">
-      <div className="confirmation">
-        <div className="attendee">
-          <Image src={registration.attendeeAvatarUrl} alt={registration.attendeeName} width={40} height={40} />
-          <span>Starting in <strong>{startsIn}</strong></span>
-        </div>
-        <h2>You’re In</h2>
-        <p>{confirmationMessage.split(attendeeEmail).map((part, index) => (
-          <span key={index}>{index > 0 && <strong>{attendeeEmail}</strong>}{part}</span>
-        ))}</p>
-        <div className="actions">
-          <a href="/api/calendar" download className={buttonVariants({ variant: 'secondary', className: 'action' })}>
-            <CalendarPlus size={16} />Add to Calendar
-          </a>
-          {ticket.status === 'valid' && <TicketPass ticket={ticket} />}
-          <span className="action icon">
-            <Image src="/images/apple-wallet.svg" width={14} height={12} alt="Apple Wallet" />
-          </span>
-          <EventAction kind="invite" />
-        </div>
-        <p className="cancel">No longer able to attend? Notify the host by <EventAction kind="cancel" /><span className="period">.</span></p>
+    <section className={card}>
+      <div className="mb-2.5 flex items-start justify-between">
+        <Image unoptimized src={attendeeAvatarUrl} alt={registration.attendeeName} width={40} height={40} className="rounded-full" />
+        <p className="rounded-full bg-black/3 px-2.5 py-1 text-[13px] leading-[18px] font-medium">
+          Starting in <span className="text-[#ab490d]">{startsIn}</span>
+        </p>
       </div>
-      <Reminder readiness={registration.readiness} />
+      <h2 className="text-[22px] leading-[30px] font-[650] tracking-tight text-[#131517]">You’re In</h2>
+      <p className="tracking-[-0.025em]">
+        {beforeEmail}
+        {afterEmail !== undefined && <strong className="font-semibold">{registration.attendeeEmail}</strong>}
+        {afterEmail}
+      </p>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <a
+          href="/api/calendar"
+          download
+          className={cn(buttonVariants({ variant: 'secondary' }), 'h-11 gap-1.5 bg-[#f0eff2] px-3 text-[#5c6168] md:h-[30px]')}
+        >
+          <CalendarPlus size={16} /> Add to Calendar
+        </a>
+        <TicketPass ticket={{ eventTitle, attendeeName, attendeeEmail, qrCodeImageUrl }} />
+        <span className="grid size-11 place-items-center rounded-lg bg-[#f0eff2] md:size-[30px]">
+          <Image src="/images/apple-wallet.svg" width={15} height={13} alt="Apple Wallet" />
+        </span>
+        <div className="md:ml-auto"><InviteFriend /></div>
+      </div>
+
+      <p className="mt-3 text-sm">
+        No longer able to attend? Notify the host by <CancelRegistration />.
+      </p>
+      <Reminder readiness={readiness} />
     </section>
   );
 }

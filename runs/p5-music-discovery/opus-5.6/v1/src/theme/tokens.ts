@@ -1,21 +1,29 @@
 export const colors = {
   background: '#141115',
-  artistBackground: '#111111',
   surface: '#1F1B22',
-  surfaceElevated: '#211E21',
-  searchField: '#373438',
-  filterChip: '#403E41',
+  surfaceElevated: '#2A252E',
+  surfacePressed: '#342E39',
   textPrimary: '#FFFFFF',
   textSecondary: '#B3B3B3',
-  textOnLight: '#000000',
+  textMuted: '#8A868E',
   accent: '#1ED860',
-  borderStrong: '#8A868E',
+  accentPressed: '#17B951',
+  border: '#343038',
+  borderStrong: '#6A6570',
   verifiedBlue: '#1978F4',
-} as const;
-
-export const layout = {
-  minimumTouchTarget: 44,
-  screenGutter: 16,
+  tabBarBackground: '#111111',
+  tabBarBackgroundTransparent: 'rgba(17, 17, 17, 0)',
+  searchBar: '#FFFFFF',
+  searchBarText: '#141115',
+  searchHeader: '#211E21',
+  searchField: '#373438',
+  filterPill: '#403E41',
+  calendarTile: '#211E21',
+  artistBackground: '#111111',
+  artistBackgroundTransparent: 'rgba(17, 17, 17, 0)',
+  onAccent: '#000000',
+  scrimTransparent: 'rgba(0, 0, 0, 0)',
+  scrimStrong: 'rgba(0, 0, 0, 0.78)',
 } as const;
 
 export const spacing = {
@@ -36,9 +44,9 @@ export const radius = {
 
 export const typography = {
   heroTitle: {
-    fontSize: 50,
-    fontWeight: '900' as const,
-    letterSpacing: -1.5,
+    fontSize: 40,
+    fontWeight: '800' as const,
+    letterSpacing: -0.8,
   },
   screenTitle: {
     fontSize: 24,

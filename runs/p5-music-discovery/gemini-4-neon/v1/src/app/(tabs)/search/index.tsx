@@ -1,5 +1,5 @@
-import { SearchHomeScreen } from '@/screens/search-home-screen';
+import { SearchHomeScreen } from '@/features/search-home/search-home-screen';
 
-export default function SearchHomeRoute() {
+export default function SearchTabRoute() {
   return <SearchHomeScreen />;
 }

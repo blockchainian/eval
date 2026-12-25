@@ -1,79 +1,88 @@
 import { StyleSheet, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { FollowButton } from '@/components/music/follow-button';
-import { FeedbackPressable } from '@/components/ui/feedback-pressable';
 import { IconButton } from '@/components/ui/icon-button';
+import { PressableScale } from '@/components/ui/pressable-scale';
 import { ClipPreviewButton } from '@/features/artist-profile/clip-preview-button';
-import { showActionMenu } from '@/lib/show-action-menu';
-import { colors, layout, spacing } from '@/theme';
+import { useFollowArtist } from '@/hooks/use-follow-artist';
+import { showActionMenu } from '@/lib/action-menu';
+import { colors, spacing } from '@/theme';
 import type { ArtistProfileResponse } from '@/types/music';
 
 export interface ArtistActionRowProps {
   artist: ArtistProfileResponse;
-  onToggleFollow: () => void;
+  onTogglePlayback: () => void;
   onToggleShuffle: () => void;
-  onTogglePlay: () => void;
 }
 
 export function ArtistActionRow({
   artist,
-  onToggleFollow,
+  onTogglePlayback,
   onToggleShuffle,
-  onTogglePlay,
 }: ArtistActionRowProps) {
+  const changeFollow = useFollowArtist();
   const { isPlaying, shuffleEnabled } = artist.playback;
 
-  function showArtistMenu() {
+  function toggleFollow() {
+    changeFollow({ slug: artist.slug, isFollowing: !artist.isFollowing });
+  }
+
+  function openArtistMenu() {
     showActionMenu(artist.name, [
       {
         label: artist.isFollowing ? 'Unfollow' : 'Follow',
-        onSelect: onToggleFollow,
+        onSelect: toggleFollow,
       },
     ]);
   }
 
   return (
     <View style={styles.row}>
-      <View style={styles.leftCluster}>
-        <ClipPreviewButton artist={artist} />
+      <View style={styles.cluster}>
+        <ClipPreviewButton
+          clip={artist.clips[0]}
+          previewImageKey={artist.clipPreviewImageKey}
+        />
         <FollowButton
           artistName={artist.name}
           isFollowing={artist.isFollowing}
-          minHeight={32}
-          onToggleFollow={onToggleFollow}
+          onToggleFollow={toggleFollow}
+          style={styles.followPill}
         />
         <IconButton
-          accessibilityLabel={`More options for ${artist.name}`}
-          hapticFeedback="selection"
-          onPress={showArtistMenu}
           symbolName="ellipsis"
-          symbolSize={20}
           tintColor={colors.textSecondary}
+          accessibilityLabel={`More options for ${artist.name}`}
+          onPress={openArtistMenu}
         />
       </View>
 
-      <View style={styles.rightCluster}>
-        <IconButton
-          accessibilityLabel="Shuffle"
-          accessibilityState={{ selected: shuffleEnabled }}
-          hapticFeedback="impact"
-          onPress={onToggleShuffle}
-          symbolName="shuffle"
-          tintColor={shuffleEnabled ? colors.accent : colors.textSecondary}
-        />
-        <FeedbackPressable
-          accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
-          accessibilityState={{ selected: isPlaying }}
-          hapticFeedback="impact"
-          onPress={onTogglePlay}
+      <View style={styles.cluster}>
+        <View>
+          <IconButton
+            symbolName="shuffle"
+            iconSize={24}
+            tintColor={shuffleEnabled ? colors.accent : colors.textSecondary}
+            accessibilityLabel="Shuffle"
+            accessibilityState={{ selected: shuffleEnabled }}
+            onPress={onToggleShuffle}
+          />
+          {shuffleEnabled ? <View style={styles.shuffleDot} /> : null}
+        </View>
+
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={`${isPlaying ? 'Pause' : 'Play'} ${artist.name}`}
+          onPress={onTogglePlayback}
           style={styles.playButton}
         >
           <SymbolView
             name={isPlaying ? 'pause.fill' : 'play.fill'}
             size={22}
-            tintColor={colors.textOnLight}
+            tintColor={colors.onAccent}
+            resizeMode="scaleAspectFit"
           />
-        </FeedbackPressable>
+        </PressableScale>
       </View>
     </View>
   );
@@ -84,19 +93,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: layout.screenGutter,
-    paddingVertical: spacing.sm,
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.lg,
   },
-  leftCluster: {
-    flexShrink: 1,
+  cluster: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
   },
-  rightCluster: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
+  followPill: {
+    minWidth: 72,
+    minHeight: 32,
+    borderRadius: 16,
+  },
+  shuffleDot: {
+    position: 'absolute',
+    bottom: 4,
+    alignSelf: 'center',
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.accent,
+    pointerEvents: 'none',
   },
   playButton: {
     width: 49,

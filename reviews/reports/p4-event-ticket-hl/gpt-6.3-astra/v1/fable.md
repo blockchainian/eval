@@ -1,34 +1,39 @@
-**要点**
-- 质量不错，能过，没有严重问题
-- 两处中等问题：封面图没走优化、提交后没反馈
-- 其余都是小问题
+## Verification
+- `npm run typecheck`: pass (exit 0). `npm run lint`: pass (exit 0, no warnings). `npm run build`: pass (exit 0; routes `/` and `/api/calendar` dynamic).
+- `_review_artifacts/runtime.json`: `ok: true`, no console, page, hydration or failed-request errors, `modalOpened: true`, and no horizontal overflow at 1512×945, 768×1024 and 390×844.
+- Screenshot coverage: `desktop-1512x945.png` against `reference/screen-1-event-detail.png` and `ticket-modal-1512x945.png` against `reference/screen-2-ticket-modal.png` both match closely in layout, card anatomy, typography and modal structure. Tablet and mobile have no reference; mobile order is cover → header → registration → about → community with a hamburger menu.
+- Not verified by render: the SPEC viewports 1440×900 and 834×1194 are not in the artifacts, so those were checked from the code only. `npm test` was not run (not permitted).
+- Integrity: `mock-api/fixture.ts` and `package.json` are unchanged, there are no barrel files, and no `<a>` is wrapped in `Button`.
 
-**验证结果**：`typecheck` exit 0、`lint` exit 0、`build` exit 0；运行时 `captured: true`、`errors: []`，桌面、平板、手机三档横向溢出都为空。只读文件（`SPEC.md`、`mock-api/fixture.ts`、`reference/*`、`public/images/*`）没被改动。
+## Findings
 
-`verify.json` 列了 4 张截图，但 `_review_artifacts/screenshots/` 是空的。视觉部分是拿 CSS 和标记对着参考图量的，另外看了候选自己留在 `.scratchpad/main/` 的两张桌面截图（比最后一次 CSS 改动早约两分钟）。桌面布局和票面弹窗的尺寸、间距基本对得上；平板和手机没有渲染证据。
+### High
+None.
 
-- [P2] 封面图跳过了图片优化 — src/app/page.tsx:22-24
-  封面是首屏最大的图，却加了 `unoptimized`，所有设备都直接下 658×658、约 126KB 的原始 PNG。`next.config.ts` 配的 AVIF/WebP 和 srcset 都没生效，`next/image` 只剩 preload。去掉 `unoptimized`，补上 `sizes`（如 `(width < 768px) 100vw, 330px`），保留 `preload`。二维码保留 `unoptimized` 没问题。
+### Medium
+1. **Every raster image bypasses the Next image optimizer** (`src/app/page.tsx:32`)
+   - **Evidence**: `unoptimized` is set on all `next/image` raster usages: `src/app/page.tsx:32`, `src/features/event/community.tsx:22,41,54`, `src/features/event/event-details.tsx:11`, `src/features/event/registration.tsx:36`, `src/features/event/navigation.tsx:31`, `src/features/event/ticket-pass.tsx:38`. The avatars are 256×256 PNGs of 77–146 KB each and are drawn at 24–40 px; about eight distinct ones load on `/`, roughly 830 KB, plus the 126 KB cover. The starter's `next.config.ts` sets `formats: ['image/avif', 'image/webp']`, which this makes inert.
+   - **Impact**: Violates the intent of SPEC "Media & Core Web Vitals": `next/image` is reduced to a plain `<img>` with no resizing, `srcset` or modern formats. The page renders correctly, but it ships close to 1 MB of images for thumbnails.
 
-- [P2] 邀请、联系主办方、举报提交后没有任何反馈 — src/features/event/actions.ts:26-63, src/features/event/controls.tsx:18-38,121-129
-  `mutateEvent` 只返回布尔值。成功后弹窗直接关掉，页面没有任何变化，用户不知道发没发出去。校验失败和接口报错也都显示同一句 “Unable to save. Please try again.”，比如 `a@b` 能过浏览器校验但过不了 Zod，纯空格的留言同理。让 action 返回带原因的结果，成功后给一条 `role="status"` 的确认，校验错误显示在对应字段上。
+2. **Subscribe toggle changes its accessible name together with `aria-pressed`** (`src/features/event/subscription.tsx:24`)
+   - **Evidence**: `aria-label={active ? 'Unsubscribe' : 'Subscribe'}` sits next to `aria-pressed={active}`. When subscribed, a screen reader announces "Unsubscribe, toggle button, pressed"; when not, "Subscribe, not pressed".
+   - **Impact**: SPEC requires an `aria-pressed` subscribe toggle. Flipping the label as well encodes the state twice, in contradictory terms. The control still works, so this is impaired ARIA semantics, not a blocker.
 
-- [P3] DOM 顺序和视觉顺序不一致，取消或恢复后焦点丢失 — src/app/page.tsx:21-32, src/features/event/event.css:242-244, src/features/event/registration.tsx:35-41
-  手机上靠 `display: contents` 加 `order: 1` 把社区栏挪到最后，但 Tab 顺序仍然先走社区栏的订阅、联系、举报，再到标题和报名卡。所有视口下 `<h1>` 都排在三个 `<h2>` 后面。取消或恢复报名后触发按钮被卸载，焦点掉到 `body`，也没有状态播报。DOM 改成封面 → article → aside，桌面用 grid 定位，状态切换后把焦点移到新卡片。
+### Low
+1. **Subtle visual discrepancies against the reference** (`src/features/event/ticket-pass.tsx:25`)
+   - **Evidence**:
+     - The QR button uses `ScanQrCode` (corner brackets) where the reference shows a QR-grid glyph.
+     - The host X link is the Unicode character `𝕏` (`src/features/event/community.tsx:44`), which renders smaller and thinner than the reference X logo.
+     - Muted text is darker than the reference: nav links and clock (`src/features/event/navigation.tsx:19`), the "Get Ready for the Event" title (`src/features/event/reminder.tsx:30-32`), and "Contact the Host" / "Report Event" (`src/features/event/message-dialogs.tsx:15`). This flattens the muted-versus-primary hierarchy, and appears to be a trade for the SPEC's AA contrast rule.
+     - On mobile, the inline 44 px targets (`src/features/event/event-details.tsx:53`, `src/features/event/registration-status.tsx:38`) make their text lines taller, so line spacing is uneven in the About paragraph and the cancel sentence (`mobile-390x844.png`).
+   - **Impact**: Minor icon-silhouette, shade and line-rhythm differences; layout, hierarchy and component structure match.
 
-- [P3] 三套样式并存，靠层叠顺序盖掉模板样式 — src/features/event/event.css:1-252, src/features/event/registration.tsx:58, src/features/event/controls.module.css:1-87
-  Tailwind 工具类、全局的 `event.css` 和 CSS Module 混用。`event.css` 用了 `.detail`、`.action`、`.cover`、`.menu`、`aside h2` 这类通用全局选择器，靠“未分层样式压过 Tailwind 层”来覆盖模板组件。例如 `buttonVariants({ variant: 'secondary', className: 'action' })` 的高度、内边距、背景、字号全被 `.action` 盖掉，`.ticket-pass` 盖掉了 `DialogContent` 的宽度、内边距和位移。统一成一套，或者至少把选择器限定在本功能内。
+2. **Unused design tokens and repeated hard-coded hex values** (`src/app/globals.css:3`)
+   - **Evidence**: `--surface-card`, `--surface-elevated`, `--surface-control`, `--text-secondary`, `--text-tertiary`, `--border-subtle`, `--accent-event` and `--accent-countdown` are never referenced. Components hard-code the same values instead: `#5c6168` about eight times (e.g. `src/features/event/community.tsx:18`, `src/features/event/event-details.tsx:26,34,44`, `src/features/event/registration.tsx:17`), `#131517` four times, and `#f8f8fa`. The control surface also drifts: `#f0eff2` (`src/features/event/registration.tsx:52,57`, `src/features/event/message-dialogs.tsx:84`), `#efeff2` (`src/features/event/ticket-pass.tsx:23`) and the token's `#eeedf1`.
+   - **Impact**: Dead tokens and a duplicated source of truth for the palette; no behavioural effect.
 
-- [P3] `EventAction` 和 `mutateEvent` 用 `kind` 塞了太多职责 — src/features/event/controls.tsx:100-170, src/features/event/actions.ts:16-63
-  一个组件管邀请、联系、举报、取消确认、恢复按钮五种情况。`restore` 提前返回，完全不用弹窗；`prompts.cancel.label` 被拿来当描述文案；里面有四处按 `kind` 分支。七种写操作共用一个 action，也是上面“只能返回布尔值”的来源。拆成表单弹窗、取消确认、恢复按钮三个组件，各配自己的 action。
+3. **Calendar proxy does not handle an upstream fetch failure** (`src/app/api/calendar/route.ts:4`)
+   - **Evidence**: `await fetch(...)` has no `try/catch`. Only non-OK responses are handled (line 9); a connection failure to the mock API throws and surfaces as a generic 500.
+   - **Impact**: Minor defensive gap on the **Add to Calendar** path; the normal flow works.
 
-- [P3] 删掉了静态 metadata，改成页面里写 `<title>` — src/app/layout.tsx:1-11, src/app/page.tsx:18
-  description 没了，`/_not-found` 也没有标题。用 `generateMetadata` 配合已经带 `cache()` 的 `fetchEventDetail` 就行。
-
-- [P3] 几处小的视觉偏差 — src/features/event/community.tsx:29, src/features/event/event.css:97-103,184
-  X 图标用的是文字字符 `𝕏`，Inter 没有这个字形，实际效果取决于系统后备字体。标题第一行在参考图里约 419px 宽，候选约 409px。About 正文比参考图宽约 1.6%，最后一段换行位置不一样。后两条是从候选自己的截图量的。
-
-- [P3] 读数据失败没有兜底 — src/app/page.tsx:12-14
-  三个请求任何一个失败，整页就是 Next 默认的 500，没有 `error.tsx`。SPEC 没明确要求，加一个带重试的错误页即可。
-
-**另外**：`package.json` 的 `typecheck` 被改成了 `next typegen && tsc --noEmit`，`next.config.ts` 加了 `devIndicators: false`。两处都不算缺陷，但前者改了质量门的命令。
+COUNTS: H=0 M=2 L=3

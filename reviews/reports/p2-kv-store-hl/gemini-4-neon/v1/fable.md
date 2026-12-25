@@ -1,22 +1,21 @@
-**要点**
-- 没发现功能问题，只有 3 条 P3 小毛病。
-- `cargo test` 全过：26 passed，0 failed，退出码 0，无编译警告。
+## Verification
+- `cargo test`：通过，退出码 0。集成测试 23 个全过，0 失败，0 忽略；单元测试和文档测试各 0 个。编译没有任何 warning。
 
-单元测试和文档测试都是 0 个，26 个全在 `tests/kv_store.rs`。`Cargo.toml` 依赖仍为空，`SPEC.md` 没动。
+## Findings
 
-- [P3] 合并视图和墓碑逻辑各写了两遍 — src/store.rs:181-205
-  `scan_prefix` 的事务分支和 `collect_visible_view`（379-400）是同一段"底层 + 各层事务叠加"，只差一个前缀范围。`purge_expired`（279-287）又把 `apply_delete`（364-377）的"外层有就写墓碑，否则删掉"抄了一遍。另外事务内 `scan_prefix` 先把整个前缀范围物化再套 `limit`，`is_empty` 也要建完整视图。修法：让 `collect_visible_view` 接收前缀，三处共用；`purge_expired` 直接调 `apply_delete`。
+### High
+None.
 
-- [P3] 事务相关的几条分支没有测试 — tests/kv_store.rs:614-752
-  这些分支我读下来逻辑是对的，但没有测试守着：
-  - 事务内的 `is_empty`（src/store.rs:246-250），所有 `is_empty` 断言都在事务外。
-  - 删除本层或父层事务里写入的键（src/store.rs:355-359、374-376），现有删除全是删底层的键。
-  - 深度 3 的回滚，深度 3 只测了全提交。
-  - 事务内的条件写和条件删。
+### Medium
+None.
 
-  修法：在 `transactions` 模块补这几条用例。
+### Low
+1. **无事务时的快路径重复了合并迭代器已有的逻辑** (`src/store.rs:179`)
+   - **Evidence**: `scan_prefix`（`src/store.rs:179-191`）、`count_live`（`src/store.rs:206-212`）、`is_empty`（`src/store.rs:221-226`）各自为“没有活动事务”写了一条分支，手写前缀范围、`starts_with` 截断和过期过滤。`MergedPrefixIter::new`（`src/overlay.rs:89-121`）在事务层为空时只放入 base 一层，结果完全相同。
+   - **Impact**: 不违反 `SPEC.md` 的行为要求。前缀匹配和过期可见性规则有两处实现，属于局部可避免的重复。
 
-- [P3] 读时钟有重复的透传入口 — src/store.rs:51-54
-  `KvStore::now_ms` 只是转调 `self.clock.now_ms()`，而 `clock()` 已经公开。`ManualClock` 的固有 `now_ms`（src/clock.rs:50-53）和 trait 实现（74-78）也是同一件事的两个入口。修法：各留一个。
+2. **事务内的几条路径缺少测试** (`tests/kv_store.rs:617`)
+   - **Evidence**: `is_empty()` 事务分支、事务内条件写与 `delete_if_version`、深度 ≥2 的 `purge_expired` 以及三层全部提交落到 base 均未覆盖。
+   - **Impact**: 主要类别已覆盖且静态实现正确，缺少与事务组合的边界回归保护。
 
-**另外** 跑测试时我把输出重定向到了工作区外的 `/tmp/review-v1-cargo-test-neon.log`，这个文件是我建的；工作区内只有 `cargo test` 自己的 `target/` 产物。
+COUNTS: H=0 M=0 L=2

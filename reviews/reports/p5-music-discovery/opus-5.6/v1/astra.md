@@ -1,32 +1,46 @@
 ## Verification
-- `npm run typecheck` 通过，退出码 0，无诊断。
-- `npm run lint` 通过，退出码 0，无错误或警告。
-- `npm run build` 通过，退出码 0。`expo export --platform ios` 导出 1 个 iOS 包和 44 个资源。Node 提示 `FORCE_COLOR` 使 `NO_COLOR` 失效。
-- `_review_artifacts/runtime.json` 记录 5 项检查全部通过，包含测试套件。本次未另跑 `npm test`。模拟器能启动应用，访问本地 API，并通过 `p5music://search`、`p5music://search/results?q=laufey`、`p5music://search/artist/laufey` 打开对应页面。
-- 预录检查的 `stderr` 为空，未报告运行时错误。文件没有独立的控制台日志或溢出检测结果。三张 393×852 pt 截图均未见红屏、明显越界或安全区遮挡，Search 保持选中。下方异常路径和大字号问题来自静态检查。
-- 清单确认 22 张图片、只读数据和媒体映射均未改动。未发现禁用依赖或额外界面。
+- `npm run typecheck`：通过，退出码 0。
+- `npm run lint`：通过，退出码 0。
+- `npm run build`：通过，退出码 0，iOS 导出成功。仅出现环境变量颜色设置冲突的警告。
+- `runtime.json`：隐藏检查 4 项通过、1 项跳过。独立模拟器记录确认三屏均正常渲染，错误列表为空。截图未见明显的安全区冲突或横向溢出。
+- 三条 `p5music://` 深链的配置和路由静态检查通过。预录验证了默认启动、内部路由跳转和艺人行点击，未直接验证系统 URL 唤起，也未提供完整控制台日志。
+- 清单确认只读文件均未修改，未发现禁用依赖或替换素材。未自行运行 `npm test`。
+- 构建日志意外包含可能识别候选的依赖路径。未访问该路径，也未将其用于评判。
 
 ## Findings
 
 ### High
-1. **连续操作失败会恢复已经回滚的状态** (`src/hooks/use-optimistic-music-mutation.ts:39`)
-   - **Evidence**: 第 29 行的共享作用域串行发送请求，但排队操作也会先执行 `onMutate`。例如先打开随机播放，在请求结束前再点关注，第二份快照已包含开启的随机播放。两次请求依次失败时，第 47–50 行先恢复初始状态，再用第二份完整快照把随机播放重新打开。
-   - **Impact**: 断网时第 59 行的重新拉取也会失败。即使两个操作均已提示失败，艺人页仍会显示服务器未接受的播放状态，违反播放控件与 API 状态一致的要求。
-2. **筛选请求失败后无法取消当前筛选** (`src/screens/search-results-screen.tsx:93`)
-   - **Evidence**: 从已有结果首次点选 Songs 时，`activeFilter` 立即变为 `songs`。若该请求最终失败，临时占位数据消失，`search?.filters ?? []` 传入空数组。第 65–72 行只提供重试当前请求的按钮。空查询失败时，第 57–64 行还会先返回输入提示，连重试入口也没有。
-   - **Impact**: 已选筛选条件仍作用于后续搜索，用户却看不到选中项，也无法再次点它切回已有缓存的全部结果。结果页的筛选切换和错误恢复流程中断。
+
+1. **切换筛选后仍能操作旧结果** (`src/features/search-results/search-results-screen.tsx:44`)
+   - **Evidence**: 使用 `keepPreviousData`，第 62–64 行又在检查 `isPlaceholderData` 之前渲染已有结果。首次从全部结果切换到 **Albums** 时，筛选已高亮，旧歌曲、艺人和收藏按钮仍可操作，直到新请求完成。
+   - **Impact**: 违反 `SPEC.md:61–64` 的实时搜索和筛选要求。用户能对当前筛选范围之外的旧数据执行操作。
+
+2. **部分搜索失败被正常页面掩盖** (`src/features/search-results/search-results-screen.tsx:53`)
+   - **Evidence**: 空查询直接返回引导页。已有匹配数据时也直接返回列表。两条分支都早于第 76 行的 `isError` 判断。首次空查询失败时，筛选栏没有数据，也没有重试入口。已有缓存的查询刷新失败时，仍显示旧结果。
+   - **Impact**: 违反 `SPEC.md:41` 的错误处理要求。用户无法识别这些请求失败，也无法通过页面提供的重试操作恢复。
+
+3. **连续修改失败后可能回滚到错误状态** (`src/hooks/use-follow-artist.ts:44–64`)
+   - **Evidence**: Follow 和 Save 的失败处理直接写入本次目标值的反值，见 `src/hooks/use-save-item.ts:55–72`。连续关注、取消关注时，两次乐观更新都可先执行。若两次请求均失败，第二次回滚会留下已关注状态。播放控制也会恢复包含前一次未确认修改的快照，见 `src/features/artist-profile/use-playback-controls.ts:38–57`。
+   - **Impact**: 在请求及后续刷新持续失败时，界面会保留服务端从未接受的状态，违反 `SPEC.md:63–70` 的跨屏同步和播放状态要求。
 
 ### Medium
-1. **大字号下艺人菜单会挤到随机播放按钮上** (`src/features/artist-profile/artist-action-row.tsx:90`)
-   - **Evidence**: 393 pt 屏幕扣除两侧各 16 pt 后剩 361 pt。右组占 101 pt，左组的预览、菜单和间距占 100 pt，关注按钮只剩 160 pt。`src/components/music/follow-button.tsx:35` 的内边距和边框再占 30 pt。大字号下 Following 超过 130 pt 时，只有左组容器能收缩，内部按钮既不收缩也不换行。
-   - **Impact**: 左组最右侧的菜单会越过容器边界，与随机播放的触控区重叠。系统放大文字后，两个操作无法保持独立的 44×44 pt 触控区。
+
+1. **搜索输入框和清除按钮的实际点击区域不足** (`src/features/search-results/search-header.tsx:40–60`)
+   - **Evidence**: 第 109–130 行的搜索框默认高度为 32 pt，清除按钮也是 32×32 pt。虽然设置了 `hitSlop={6}`，但点击区域受父容器边界限制。输入框本身也没有 44 pt 的最小高度。
+   - **Impact**: 两个核心搜索控件无法保证 `SPEC.md:12` 要求的 44×44 pt 点击区域。
+
+2. **大字号下艺人操作栏会横向溢出** (`src/features/artist-profile/artist-action-row.tsx:92–108`)
+   - **Evidence**: 两组按钮都采用不可收缩、不可换行的横向布局。扣除左右边距、固定按钮、间距及关注按钮内边距后，393 pt 屏幕只剩约 130 pt 给关注文字。`src/components/music/follow-button.tsx:28–46` 的 **Following** 单行文字会随系统字号放大，容器没有限制宽度或调整布局。
+   - **Impact**: 较大的辅助功能字号会把右侧播放按钮挤出屏幕，违反 `SPEC.md:11–12` 的 Dynamic Type 和控件可用性要求。
 
 ### Low
-1. **切换筛选时旧结果仍可操作，且没有加载提示** (`src/screens/search-results-screen.tsx:52`)
-   - **Evidence**: 第 46 行保留前一次查询的数据。只要旧数据有匹配项，第 53–54 行就把它当作当前结果，第 118 行跳过含有 `isPlaceholderData` 判断的 `renderStatus()`。
-   - **Impact**: 从全部结果切到 Albums 后，请求返回前仍显示可关注的艺人和可收藏的歌曲。筛选已高亮，界面没有说明列表尚未更新。
-2. **错误用例断言失败后会影响后续测试** (`tests/artist-profile.test.tsx:163`)
-   - **Evidence**: 此处及 `tests/search-results.test.tsx:143` 都把 `EXPO_PUBLIC_API_URL` 改到不可用端口，恢复语句排在异步断言之后。两套测试的 `afterEach` 都只恢复 Jest 替身。
-   - **Impact**: 一旦等待超时或断言抛错，同套后续用例仍请求错误地址。即使 `beforeEach` 通过独立的服务器地址重置成功，也无法隔离这次失败。
 
-COUNTS: H=2 M=1 L=2
+1. **Profiles 结果封面圆角不符合规格** (`src/features/search-results/search-result-row.tsx:73–75`)
+   - **Evidence**: `profile` 类型将 48×48 pt 封面的圆角覆盖为 24 pt，显示为圆形。
+   - **Impact**: 与 `SPEC.md:41` 指定的混合结果封面 2–4 pt 圆角不符。
+
+2. **测试服务器存在端口竞争窗口** (`tests/support/mock-api-server.ts:7–14`)
+   - **Evidence**: 先申请空闲端口并关闭监听，再于第 45–52 行启动子进程重新绑定。期间端口可能被其他并行测试占用，健康检查也没有确认响应来自本次启动的进程。
+   - **Impact**: 并行执行时存在偶发启动失败或测试间状态串扰的风险，削弱 `SPEC.md:74–80` 要求的确定性和隔离性。
+
+COUNTS: H=3 M=2 L=2

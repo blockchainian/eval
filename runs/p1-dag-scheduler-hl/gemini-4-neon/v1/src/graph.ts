@@ -1,291 +1,318 @@
 import {
-  CyclicDependencyError,
+  CycleDetectedError,
   DuplicateTaskError,
-  InvalidConfigError,
+  InvalidConfigurationError,
   UnknownDependencyError,
 } from './errors.ts';
+import { LexicographicalMinHeap } from './min-heap.ts';
 import type {
   FailureMode,
   SchedulerOptions,
   TaskDefinition,
-  TaskFunction,
+  ValidatedGraphSummary,
 } from './types.ts';
-
-export interface NormalizedRetryPolicy {
-  readonly maxRetries: number;
-  readonly delayMs: number;
-}
 
 export interface NormalizedTask {
   readonly id: string;
   readonly dependencies: readonly string[];
-  readonly retry: NormalizedRetryPolicy;
-  readonly run: TaskFunction;
+  readonly maxRetries: number;
+  readonly retryDelayMs: number;
+  readonly run: TaskDefinition['run'];
 }
 
-export interface NormalizedSchedulerConfig {
+export interface NormalizedSchedulerOptions {
   readonly concurrency: number;
   readonly failureMode: FailureMode;
+  readonly signal: AbortSignal | undefined;
 }
 
-export interface ValidatedGraph {
-  readonly tasks: ReadonlyMap<string, NormalizedTask>;
-  readonly dependents: ReadonlyMap<string, readonly string[]>;
+export interface ValidatedTaskGraph {
+  readonly tasksById: ReadonlyMap<string, NormalizedTask>;
+  readonly dependentsByTaskId: ReadonlyMap<string, readonly string[]>;
   readonly topologicalOrder: readonly string[];
-  readonly config: NormalizedSchedulerConfig;
 }
 
-export function compareTaskIds(a: string, b: string): number {
-  if (a < b) {
-    return -1;
-  }
+const VALID_FAILURE_MODES: ReadonlySet<string> = new Set([
+  'fail-fast',
+  'continue-on-error',
+]);
 
-  if (a > b) {
-    return 1;
-  }
-
-  return 0;
-}
-
-export function insertSorted(list: string[], id: string): void {
-  let low = 0;
-  let high = list.length;
-
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    const candidate = list[mid]!;
-    if (compareTaskIds(candidate, id) < 0) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-
-  list.splice(low, 0, id);
-}
-
-function validateConfig(options?: SchedulerOptions): NormalizedSchedulerConfig {
-  const concurrency = options?.concurrency ?? Infinity;
+export function normalizeSchedulerOptions(
+  options: SchedulerOptions = {}
+): NormalizedSchedulerOptions {
+  const concurrency = options.concurrency ?? Infinity;
   const isValidConcurrency =
     concurrency === Infinity ||
-    (typeof concurrency === 'number' &&
-      Number.isInteger(concurrency) &&
-      concurrency >= 1);
+    (typeof concurrency === 'number' && Number.isInteger(concurrency) && concurrency >= 1);
 
   if (!isValidConcurrency) {
-    throw new InvalidConfigError(
+    throw new InvalidConfigurationError(
       'concurrency',
-      `Invalid concurrency limit: expected Infinity or an integer >= 1, got ${String(concurrency)}`
+      'must be Infinity or a positive integer >= 1'
     );
   }
 
-  const failureMode = options?.failureMode ?? 'fail-fast';
-  if (failureMode !== 'fail-fast' && failureMode !== 'continue-on-error') {
-    throw new InvalidConfigError(
+  const failureMode = options.failureMode ?? 'fail-fast';
+
+  if (typeof failureMode !== 'string' || !VALID_FAILURE_MODES.has(failureMode)) {
+    throw new InvalidConfigurationError(
       'failureMode',
-      `Invalid failureMode: expected "fail-fast" or "continue-on-error", got ${String(failureMode)}`
+      'must be "fail-fast" or "continue-on-error"'
     );
   }
 
-  return { concurrency, failureMode };
+  return {
+    concurrency,
+    failureMode: failureMode as FailureMode,
+    signal: options.signal,
+  };
 }
 
-function normalizeRetryPolicy(
-  task: TaskDefinition
-): NormalizedRetryPolicy {
-  if (task.retry === undefined) {
-    return { maxRetries: 0, delayMs: 0 };
+function normalizeTask(task: TaskDefinition): NormalizedTask {
+  if (typeof task.id !== 'string' || task.id.trim().length === 0) {
+    throw new InvalidConfigurationError('task.id', 'must be a non-empty, non-whitespace string');
   }
 
-  if (typeof task.retry !== 'object' || task.retry === null) {
-    throw new InvalidConfigError(
-      'retry',
-      `Invalid retry policy for task "${task.id}": expected an object`,
-      task.id
-    );
+  if (typeof task.run !== 'function') {
+    throw new InvalidConfigurationError('task.run', `task "${task.id}" must provide a run function`);
   }
 
-  const { maxRetries, delayMs = 0 } = task.retry;
+  let maxRetries = 0;
+  let retryDelayMs = 0;
 
-  if (
-    typeof maxRetries !== 'number' ||
-    !Number.isInteger(maxRetries) ||
-    maxRetries < 0
-  ) {
-    throw new InvalidConfigError(
-      'retry.maxRetries',
-      `Invalid retry.maxRetries for task "${task.id}": expected a finite integer >= 0, got ${String(maxRetries)}`,
-      task.id
-    );
-  }
-
-  if (
-    typeof delayMs !== 'number' ||
-    !Number.isFinite(delayMs) ||
-    delayMs < 0
-  ) {
-    throw new InvalidConfigError(
-      'retry.delayMs',
-      `Invalid retry.delayMs for task "${task.id}": expected a finite number >= 0, got ${String(delayMs)}`,
-      task.id
-    );
-  }
-
-  return { maxRetries, delayMs };
-}
-
-function findCycle(tasks: ReadonlyMap<string, NormalizedTask>): string[] {
-  const state = new Map<string, 0 | 1 | 2>();
-  const stack: string[] = [];
-  const stackIndex = new Map<string, number>();
-
-  const sortedIds = [...tasks.keys()].sort(compareTaskIds);
-  for (const id of sortedIds) {
-    state.set(id, 0);
-  }
-
-  function visit(id: string): string[] | undefined {
-    state.set(id, 1);
-    stackIndex.set(id, stack.length);
-    stack.push(id);
-
-    const task = tasks.get(id)!;
-    const sortedDeps = [...task.dependencies].sort(compareTaskIds);
-
-    for (const depId of sortedDeps) {
-      const depState = state.get(depId);
-      if (depState === 1) {
-        const startIdx = stackIndex.get(depId)!;
-        return [...stack.slice(startIdx), depId];
-      }
-
-      if (depState === 0) {
-        const found = visit(depId);
-        if (found !== undefined) {
-          return found;
-        }
-      }
-    }
-
-    stack.pop();
-    stackIndex.delete(id);
-    state.set(id, 2);
-    return undefined;
-  }
-
-  for (const id of sortedIds) {
-    if (state.get(id) === 0) {
-      const found = visit(id);
-      if (found !== undefined) {
-        return found;
-      }
-    }
-  }
-
-  return [];
-}
-
-export function buildValidatedGraph(
-  taskDefinitions: readonly TaskDefinition[],
-  options?: SchedulerOptions
-): ValidatedGraph {
-  const config = validateConfig(options);
-
-  const tasks = new Map<string, NormalizedTask>();
-  for (const def of taskDefinitions) {
-    if (typeof def.id !== 'string' || def.id.trim().length === 0) {
-      throw new InvalidConfigError(
-        'taskId',
-        `Invalid task ID: expected a non-empty, non-whitespace string, got ${JSON.stringify(def.id)}`
+  if (task.retry !== undefined) {
+    if (typeof task.retry !== 'object' || task.retry === null || Array.isArray(task.retry)) {
+      throw new InvalidConfigurationError(
+        'retry',
+        `task "${task.id}" retry policy must be an object`
       );
     }
 
-    if (tasks.has(def.id)) {
-      throw new DuplicateTaskError(def.id);
+    const configuredMaxRetries = task.retry.maxRetries;
+
+    if (
+      typeof configuredMaxRetries !== 'number' ||
+      !Number.isInteger(configuredMaxRetries) ||
+      configuredMaxRetries < 0
+    ) {
+      throw new InvalidConfigurationError(
+        'retry.maxRetries',
+        `task "${task.id}" maxRetries must be a finite integer >= 0`
+      );
     }
 
-    const retry = normalizeRetryPolicy(def);
-    const uniqueDeps = def.dependencies
-      ? [...new Set(def.dependencies)]
-      : [];
+    maxRetries = configuredMaxRetries;
 
-    tasks.set(def.id, {
-      id: def.id,
-      dependencies: Object.freeze(uniqueDeps),
-      retry,
-      run: def.run,
-    });
-  }
+    if (task.retry.delayMs !== undefined) {
+      const configuredDelayMs = task.retry.delayMs;
 
-  const dependentsMap = new Map<string, string[]>();
-  const inDegree = new Map<string, number>();
-
-  for (const id of tasks.keys()) {
-    dependentsMap.set(id, []);
-    inDegree.set(id, 0);
-  }
-
-  for (const task of tasks.values()) {
-    for (const depId of task.dependencies) {
-      if (!tasks.has(depId)) {
-        throw new UnknownDependencyError(task.id, depId);
+      if (
+        typeof configuredDelayMs !== 'number' ||
+        !Number.isFinite(configuredDelayMs) ||
+        configuredDelayMs < 0
+      ) {
+        throw new InvalidConfigurationError(
+          'retry.delayMs',
+          `task "${task.id}" delayMs must be a finite number >= 0`
+        );
       }
 
-      dependentsMap.get(depId)!.push(task.id);
-      inDegree.set(task.id, inDegree.get(task.id)! + 1);
+      retryDelayMs = configuredDelayMs;
     }
   }
 
-  const ready: string[] = [];
-  for (const [id, degree] of inDegree) {
+  const uniqueDependencies: string[] = [];
+  const seenDependencies = new Set<string>();
+
+  if (task.dependencies !== undefined) {
+    if (!Array.isArray(task.dependencies)) {
+      throw new InvalidConfigurationError(
+        'task.dependencies',
+        `task "${task.id}" dependencies must be an array`
+      );
+    }
+
+    for (const dependencyId of task.dependencies) {
+      if (typeof dependencyId !== 'string' || dependencyId.trim().length === 0) {
+        throw new InvalidConfigurationError(
+          'task.dependencies',
+          `task "${task.id}" contains an empty or whitespace dependency identifier`
+        );
+      }
+
+      if (!seenDependencies.has(dependencyId)) {
+        seenDependencies.add(dependencyId);
+        uniqueDependencies.push(dependencyId);
+      }
+    }
+  }
+
+  return {
+    id: task.id,
+    dependencies: Object.freeze(uniqueDependencies),
+    maxRetries,
+    retryDelayMs,
+    run: task.run,
+  };
+}
+
+function findCycle(tasksById: ReadonlyMap<string, NormalizedTask>): readonly string[] {
+  const sortedTaskIds = [...tasksById.keys()].sort((left, right) =>
+    left < right ? -1 : left > right ? 1 : 0
+  );
+
+  // 0 = unvisited, 1 = on active path, 2 = fully explored
+  const visitState = new Map<string, number>();
+
+  for (const startId of sortedTaskIds) {
+    if (visitState.get(startId) !== undefined) {
+      continue;
+    }
+
+    const path: string[] = [startId];
+    const pathIndex = new Map<string, number>([[startId, 0]]);
+    const stack: Array<{ readonly taskId: string; readonly neighbors: readonly string[]; nextIndex: number }> = [
+      {
+        taskId: startId,
+        neighbors: [...tasksById.get(startId)!.dependencies].sort((left, right) =>
+          left < right ? -1 : left > right ? 1 : 0
+        ),
+        nextIndex: 0,
+      },
+    ];
+    visitState.set(startId, 1);
+
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1]!;
+
+      if (frame.nextIndex >= frame.neighbors.length) {
+        visitState.set(frame.taskId, 2);
+        pathIndex.delete(frame.taskId);
+        path.pop();
+        stack.pop();
+        continue;
+      }
+
+      const dependencyId = frame.neighbors[frame.nextIndex]!;
+      frame.nextIndex += 1;
+
+      const state = visitState.get(dependencyId);
+
+      if (state === 1) {
+        const cycleStartIndex = pathIndex.get(dependencyId)!;
+        return [...path.slice(cycleStartIndex), dependencyId];
+      }
+
+      if (state === 2) {
+        continue;
+      }
+
+      visitState.set(dependencyId, 1);
+      pathIndex.set(dependencyId, path.length);
+      path.push(dependencyId);
+      stack.push({
+        taskId: dependencyId,
+        neighbors: [...tasksById.get(dependencyId)!.dependencies].sort((left, right) =>
+          left < right ? -1 : left > right ? 1 : 0
+        ),
+        nextIndex: 0,
+      });
+    }
+  }
+
+  // Unreachable when called after Kahn's algorithm detects a cycle
+  throw new Error('Cycle detection failed to locate a cycle');
+}
+
+export function buildValidatedTaskGraph(tasks: readonly TaskDefinition[]): ValidatedTaskGraph {
+  const tasksById = new Map<string, NormalizedTask>();
+
+  for (const task of tasks) {
+    const normalized = normalizeTask(task);
+
+    if (tasksById.has(normalized.id)) {
+      throw new DuplicateTaskError(normalized.id);
+    }
+
+    tasksById.set(normalized.id, normalized);
+  }
+
+  // Validate dependencies and construct adjacency lists
+  const dependentsMutable = new Map<string, string[]>();
+  const inDegree = new Map<string, number>();
+
+  for (const taskId of tasksById.keys()) {
+    dependentsMutable.set(taskId, []);
+    inDegree.set(taskId, 0);
+  }
+
+  for (const task of tasksById.values()) {
+    for (const dependencyId of task.dependencies) {
+      if (!tasksById.has(dependencyId)) {
+        throw new UnknownDependencyError(task.id, dependencyId);
+      }
+
+      dependentsMutable.get(dependencyId)!.push(task.id);
+    }
+
+    inDegree.set(task.id, task.dependencies.length);
+  }
+
+  // Compute deterministic topological order via Kahn's algorithm with min-heap tie-breaking
+  const readyHeap = new LexicographicalMinHeap();
+
+  for (const [taskId, degree] of inDegree) {
     if (degree === 0) {
-      insertSorted(ready, id);
+      readyHeap.push(taskId);
     }
   }
 
   const topologicalOrder: string[] = [];
-  while (ready.length > 0) {
-    const id = ready.shift()!;
-    topologicalOrder.push(id);
 
-    const dependents = dependentsMap.get(id)!;
-    for (const depOfId of dependents) {
-      const nextDegree = inDegree.get(depOfId)! - 1;
-      inDegree.set(depOfId, nextDegree);
+  while (readyHeap.size > 0) {
+    const currentId = readyHeap.pop()!;
+    topologicalOrder.push(currentId);
+
+    for (const dependentId of dependentsMutable.get(currentId)!) {
+      const nextDegree = inDegree.get(dependentId)! - 1;
+      inDegree.set(dependentId, nextDegree);
+
       if (nextDegree === 0) {
-        insertSorted(ready, depOfId);
+        readyHeap.push(dependentId);
       }
     }
   }
 
-  if (topologicalOrder.length !== tasks.size) {
-    throw new CyclicDependencyError(findCycle(tasks));
+  if (topologicalOrder.length < tasksById.size) {
+    throw new CycleDetectedError(findCycle(tasksById));
   }
 
-  const frozenDependents = new Map<string, readonly string[]>();
-  for (const [id, list] of dependentsMap) {
-    list.sort(compareTaskIds);
-    frozenDependents.set(id, Object.freeze(list));
+  const dependentsByTaskId = new Map<string, readonly string[]>();
+
+  for (const [taskId, dependents] of dependentsMutable) {
+    dependents.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+    dependentsByTaskId.set(taskId, Object.freeze(dependents));
   }
 
   return {
-    tasks,
-    dependents: frozenDependents,
+    tasksById,
+    dependentsByTaskId,
     topologicalOrder: Object.freeze(topologicalOrder),
-    config,
   };
 }
 
 export function validateTaskGraph(
   tasks: readonly TaskDefinition[],
   options?: SchedulerOptions
-): void {
-  buildValidatedGraph(tasks, options);
+): ValidatedGraphSummary {
+  normalizeSchedulerOptions(options);
+  const graph = buildValidatedTaskGraph(tasks);
+
+  return {
+    topologicalOrder: graph.topologicalOrder,
+  };
 }
 
-export function sortTasksTopologically(
-  tasks: readonly TaskDefinition[]
-): string[] {
-  const graph = buildValidatedGraph(tasks);
-  return [...graph.topologicalOrder];
+export function getTopologicalOrder(tasks: readonly TaskDefinition[]): readonly string[] {
+  return buildValidatedTaskGraph(tasks).topologicalOrder;
 }

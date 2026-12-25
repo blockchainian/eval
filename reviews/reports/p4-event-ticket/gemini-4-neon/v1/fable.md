@@ -1,45 +1,53 @@
-**要点**
-- 能合，没有 P0/P1 问题。
-- 先修封面光晕，它完全没显示出来。
+## Verification
+- `npm run typecheck`: 通过，exit 0。
+- `npm run lint`: 通过，exit 0，无 warning。
+- `npm run build`: 失败，exit 1。Turbopack 报 `Could not find the Next.js package (next/package.json)`，原因是评审目录里的 `node_modules` 是指向工作区外的软链接。`next.config.ts` 是未改动的起始文件，这属于评审环境问题，不计入 findings；候选代码能否构建我没能验证。
+- `_review_artifacts/runtime.json`: 只检查了 `/`。console 错误、页面错误、失败请求、hydration 错误均为 0。1512×945、768×1024、390×844 三个视口都没有横向溢出，但这不是 SPEC 指定的 1440×900 和 834×1194。票据弹窗能打开，二维码可见。
 
-**结论**：功能、数据接线、Server Actions、日历代理、三档响应式和票务弹窗都符合 SPEC；只读文件（`SPEC.md`、`mock-api/fixture.ts`、`public/images/*`）没被改动。
+## Findings
 
-**验证结果**（来自 `_review_artifacts/verify.json`）：
-- `typecheck` exit 0，`lint` exit 0，`build` exit 0。
-- 运行时 `errors: []`。
-- 横向溢出：1440、834、390 三档都是 `overflowX:false`，`scrollWidth` 等于 `innerWidth`。`globals.css` 新加的 `body { overflow-x: clip }` 会遮住溢出，不过静态检查没找到真实溢出源。
+### High
+None.
 
-**Findings**
+### Medium
+1. **提醒摘要没用接口的 `readiness.summary`，在客户端硬编码拼接** (`src/features/registration/reminder-settings-dialog.tsx:45`)
+   - **Evidence**: `formatReadinessSummary()` 在 45-53 行用 `profileComplete` 和 `reminderChannel` 拼出 `Profile Complete · Reminder: X`，还自造了 `Profile Incomplete` 文案。113-115 行只渲染这个拼接结果，整个组件没读过 `readiness.summary`。页面现在显示正确，只是因为拼接格式恰好和 `mock-api/server.ts:228` 一致。
+   - **Impact**: 违反 SPEC 的 “do not hardcode copy … that come from the API” 和 Card Footer 要显示 `readiness.summary` 的要求。摘要格式的事实来源变成两份，接口文案一改界面就不同步。
 
-- [P2] 封面氛围光晕实际不可见 — src/features/event-detail/components/event-cover.tsx:15-22
-  光晕层用了 `-z-10`，但外层 `relative` 容器不是层叠上下文，所以它被画到 `src/app/page.tsx:26` 那个不透明的 `bg-[var(--surface-canvas)]` 根容器下面。`desktop-1440.png` 封面四周采样全是纯画布色 `(243,245,247)`，SPEC 要求的 `themeColor` 径向光晕没有出现。修法：给外层容器加 `isolate`。渐变本身也偏弱（`opacity-25` 加 72% 透明止点），修完层级后看效果再调。
+2. **手机端多处可点控件小于 44×44** (`src/features/registration/ticket-pass-modal.tsx:48`)
+   - **Evidence**: 涉及三类控件，在 `< 768px` 下都没有补到 44px。
+     - 六个弹窗的关闭按钮都是 `size-8`，即 32px：`ticket-pass-modal.tsx:48`、`cancel-registration-dialog.tsx:75`、`invite-friend-dialog.tsx:99`、`reminder-settings-dialog.tsx:138`、`contact-host-dialog.tsx:73`、`report-event-dialog.tsx:73`。
+     - Contact 和 Report 弹窗的底部按钮用 `size: 'sm'`，高 32px：`contact-host-dialog.tsx:118,122`、`report-event-dialog.tsx:118,122`。
+     - 社区名链接和 `canceling your registration` 触发器没有 `min-h-11`，高约 20px：`community-card.tsx:35`、`cancel-registration-dialog.tsx:54`。
+   - **Impact**: 违反 SPEC 的 Touch Targets 要求，即 `< 768px` 时可点控件至少 `44×44 px`。
 
-- [P3] 提醒的乐观更新硬编码了 API 文案 — src/features/event-detail/components/reminder-preference-dialog.tsx:52-59
-  乐观态把 `summary` 拼成 `Profile Complete · Reminder: ${channel}`，照抄了服务端格式，违反“不硬编码来自 API 的文案”。`profileComplete` 为 false 或服务端改文案时会闪错内容。修法：乐观态只改 `reminderChannel`（单选选中态），`summary` 等 revalidate 后的服务端值。
+### Low
+1. **多处可避免的重复** (`src/features/event-overview/report-event-dialog.tsx:1`)
+   - **Evidence**: 共四处。
+     - `report-event-dialog.tsx` 和 `contact-host-dialog.tsx` 各 130 行，状态、处理函数和 JSX 几乎逐行相同，只差文案和调用的 action。
+     - `top-nav-bar.tsx:18-37` 和 `mobile-nav-menu.tsx:28-47` 是同一份导航数组。
+     - `registration-actions.ts:30-40` 和 `event-overview-actions.ts:31-37` 是两个错误格式化函数，行为还不一致：前者会把任意 `Error.message`，比如 `fetch failed`，直接显示给用户。
+     - `invite-friend-dialog.tsx:27,35,63` 用 `sentEmails` 状态镜像 `invitedEmails` prop，而 `revalidatePath('/')` 已经会刷新这个 prop。
+   - **Impact**: 局部重复和重复状态，改一处容易漏另一处，不影响当前行为。
 
-- [P3] 移动端有交互控件小于 44px — src/features/event-detail/components/cancel-registration-dialog.tsx:44-53
-  “canceling your registration” 是行内按钮，高约 20px。`presented-by-card.tsx:21-26` 的社区链接高 40px，`about-event-section.tsx:26-34` 的行内链接也一样偏小。其他控件都做了 `min-h-11`/`size-11`，只漏了这几处。修法：给取消触发器加纵向 padding 配负 margin 扩大点击区，社区链接加 `min-h-11`。
+2. **Server Action 里有没人用的返回值和可选参数** (`src/features/registration/registration-actions.ts:14`)
+   - **Evidence**: 返回的 `readiness`、`isSubscribed`、`messageId`、`reportId` 没有调用方读取，分别在 `registration-actions.ts:108` 和 `event-overview-actions.ts:58,88,118`。`slug` 和整个 `input` 都声明成可选，但所有调用方都传了。`event-overview-actions.ts:53,84,114` 的 `?? DEFAULT_EVENT_SLUG` 又重复了 `client.ts` 已有的默认值。
+   - **Impact**: 死代码和多余的灵活性。
 
-- [P3] 平板档导航栏不显示时钟 — src/features/event-detail/components/top-nav-bar.tsx:79-81
-  `viewer.clockDisplay` 是 `hidden lg:inline`，而移动菜单是 `md:hidden`，所以 768–1023px 哪里都看不到时钟（见 `tablet-834.png`）。修法：改成 `md:inline`。
+3. **订阅切换失败时没有任何提示** (`src/features/event-overview/subscribe-toggle-button.tsx:30`)
+   - **Evidence**: `await toggleSubscriptionAction(...)` 的返回值被丢弃。返回 `{ ok: false }` 时乐观状态悄悄回滚，界面没有错误反馈。
+   - **Impact**: 这条写入路径没有错误反馈，用户会以为点击没生效。
 
-- [P3] 取消链接后的句号在平板上单独掉到下一行 — src/features/event-detail/components/registration-card.tsx:111-118
-  触发器是不可断行的行内按钮，后面的 “.” 被挤到新行（见 `tablet-834.png`）。修法：把触发器和句号包进同一个 `whitespace-nowrap` 的 span，或让触发器文本可断行。
+4. **把整个 `EventTicket` 传给客户端组件** (`src/features/registration/registration-card.tsx:97`)
+   - **Evidence**: `<TicketPassModal ticket={ticket} />` 只用到 `qrCodeImageUrl`、`eventTitle`、`attendeeName`、`attendeeEmail`。`ticketId`、`eventSlug`、`checkInCode`、`status` 也被序列化到了客户端。
+   - **Impact**: 违反 SPEC 的 “Pass only minimal serializable props from Server to Client Components”，影响很小。
 
-- [P3] 用了已弃用的 `priority` 属性 — src/features/event-detail/components/event-cover.tsx:29
-  项目装的是 Next 16.5.1，自带文档写明 `priority` 从 v16 起弃用，`AGENTS.md` 也要求留意弃用提示。修法：换成 `preload`，需要时加 `fetchPriority="high"`。
+5. **两处视觉细节和 SPEC 有小出入** (`src/features/event-overview/event-header.tsx:54`)
+   - **Evidence**: `schedule.displayDate` 在 54 行没加 `tabular-nums`，`going-summary.tsx:34` 里带人数的 `summaryText` 也没加。`src/app/page.tsx:29-30` 的 `max-w-[980px]`、`lg:px-8`、330px 左栏和 `gap-x-10` 算下来右栏是 546px，`screen-1-event-detail.png` 实测也是约 546px。
+   - **Impact**: SPEC 要求日期和人数用 `tabular-nums`，桌面右栏约 `560–590px`；偏差都很小。
 
-- [P3] 传给客户端组件的 props 不是最小集 — src/features/event-detail/components/registration-card.tsx:96
-  `TicketQrModal` 收到整个 `ticket`，其中 `ticketId`、`eventSlug`、`checkInCode`、`status` 都没用到。`ReminderPreferenceDialog`（同文件 140-143）也收到整个 `readiness`，`profileComplete` 没用到。SPEC 要求只传最小可序列化 props。修法：只传用到的字段。
+6. **提醒渠道的单选组是手写的，不支持方向键** (`src/features/registration/reminder-settings-dialog.tsx:155`)
+   - **Evidence**: 147-191 行用 `<button role="radio">` 加 `role="radiogroup"` 自己实现，没有 roving tabindex 和方向键切换，三个选项都是独立的 Tab 停靠点。原生 `<input type="radio">` 或 Base UI 的 RadioGroup 自带这些行为。
+   - **Impact**: 键盘和读屏用户的操作方式和 `radio` 语义不符，Tab 加空格仍能操作，不阻塞流程。
 
-- [P3] 表单弹窗和导航项重复 — src/features/event-detail/components/utility-links.tsx:24-279
-  Contact 和 Report 两个弹窗几乎逐行相同，一个组件里塞了 10 个 state/transition hook，`invite-friend-dialog.tsx` 又是第三份同样的模式。导航项数组在 `top-nav-bar.tsx:15-19` 和 `mobile-nav-menu.tsx:22-26` 各定义了一遍。修法：抽一个按 action 和文案参数化的表单弹窗组件，导航项放到共享常量。
-
-- [P3] actions 里有死代码和重复样板 — src/features/event-detail/actions.ts:62-72
-  `formatActionError` 的 `ApiRequestError` 分支和后面的 `Error` 分支返回值相同，是多余的。多数 action 的返回数据没人用（96、167-173、201-207、235、263 行；只有 `invitedEmail` 被读取）。7 个 action 还各重复了一遍 parse → try → revalidate → catch。修法：删掉没用的返回值和多余分支，抽一个共享执行函数。
-
-- [P3] 导航栏加了 SPEC 没要求的假功能 — src/features/event-detail/components/nav-utility-controls.tsx:24-92
-  SPEC 只要带 `aria-label` 的 Search 和 Notifications 图标按钮。这里做了一个只对当前活动标题做本地过滤的“搜索”弹窗和一个通知弹窗，文案是自己编的，还多了一块客户端状态。修法：简化成纯图标按钮。
-
-- [P3] 提醒选项的 radiogroup 没有对应的键盘行为 — src/features/event-detail/components/reminder-preference-dialog.tsx:126-172
-  选项声明了 `role="radio"`，但每个都能 Tab 到，也不支持方向键，跟读屏器播报的行为对不上。修法：用原生 `<input type="radio">`，或实现 roving tabindex。
+COUNTS: H=0 M=2 L=6

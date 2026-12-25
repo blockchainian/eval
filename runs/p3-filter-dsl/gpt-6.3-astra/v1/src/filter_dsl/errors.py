@@ -1,5 +1,5 @@
 class FilterError(Exception):
-    """Base exception for filter errors."""
+    """Base class for filter errors."""
 
 
 class _SourceError(FilterError):
@@ -13,11 +13,11 @@ class _SourceError(FilterError):
 
 
 class LexError(_SourceError):
-    """Invalid character or malformed token."""
+    """Invalid token in a filter."""
 
 
 class ParseError(_SourceError):
-    """Unexpected token in a filter expression."""
+    """Unexpected token in a filter."""
 
 
 class EvalError(FilterError):

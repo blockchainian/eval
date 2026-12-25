@@ -1,6 +1,21 @@
-All 27 tests passed in 0.002s with 0 failures and 0 errors. The implementation appears behaviorally compliant, but the required left-associativity coverage does not detect an incorrect parser grouping.
+## Verification
+- `PYTHONPATH=src python3 -m unittest discover -s tests -v`：22 项测试全部通过，耗时 0.012 秒，退出码 0。
 
-Review comment:
+## Findings
 
-- [P2] Verify boolean associativity through the parsed expression tree — /tmp/review-v1/ws/p3-filter-dsl-hl/gpt-6.2-sol/tests/test_syntax.py:99-103
-  The current test cannot distinguish left-associative parsing from right-associative parsing because both `AND` and `OR` are associative. Changing the parser's precedence reduction from `>=` to `>` would incorrectly produce right-associated trees while this test still passes. Assert the parsed tree structure for both operators so the explicit left-associativity testing requirement in `SPEC.md` is genuinely covered.
+### High
+None.
+
+### Medium
+None.
+
+### Low
+1. **字段名大小写测试无法识别错误实现** (`tests/test_filters.py:16-20`)
+   - **Evidence**: 第二条断言同时改变了字段名大小写和 `Active` 的值，即使大小写处理失效结果仍为 `False`。
+   - **Impact**: 无法发现字段名大小写处理的回归。
+
+2. **排序比较缺少部分边界断言** (`tests/test_filters.py:168-180`)
+   - **Evidence**: `<`、`>`、`<=` 缺少相等边界的正反验证，错写成 `<=`/`>=` 仍可通过测试。
+   - **Impact**: 严格与非严格排序比较的边界回归保护不足。
+
+COUNTS: H=0 M=0 L=2

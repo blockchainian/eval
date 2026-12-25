@@ -1,3 +1,5 @@
+"""Exception hierarchy for the query filter DSL."""
+
 from __future__ import annotations
 
 
@@ -30,7 +32,7 @@ class ParseError(FilterError):
 
 
 class EvalError(FilterError):
-    """Raised when evaluating a filter expression fails."""
+    """Raised when evaluating an expression against a record fails."""
 
     message: str
 

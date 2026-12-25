@@ -1,50 +1,49 @@
-import { StyleSheet, Text } from 'react-native';
-import { FeedbackPressable } from '@/components/ui/feedback-pressable';
-import { colors, typography } from '@/theme';
+import { StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
+import { PressableScale } from '@/components/ui/pressable-scale';
+import { colors, spacing, typography } from '@/theme';
 
 export interface FollowButtonProps {
   artistName: string;
   isFollowing: boolean;
-  minHeight: number;
   onToggleFollow: () => void;
+  /** Sets the pill's minimum size and corner radius. */
+  style: StyleProp<ViewStyle>;
 }
 
 export function FollowButton({
   artistName,
   isFollowing,
-  minHeight,
   onToggleFollow,
+  style,
 }: FollowButtonProps) {
   return (
-    <FeedbackPressable
-      accessibilityLabel={
-        isFollowing ? `Following ${artistName}` : `Follow ${artistName}`
-      }
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={`${isFollowing ? 'Following' : 'Follow'} ${artistName}`}
       accessibilityState={{ selected: isFollowing }}
-      hapticFeedback="impact"
-      hitSlop={{ top: 6, bottom: 6 }}
+      hitSlop={6}
       onPress={onToggleFollow}
-      style={[styles.pill, { minHeight }]}
+      style={[styles.pill, style]}
     >
-      <Text style={styles.label}>{isFollowing ? 'Following' : 'Follow'}</Text>
-    </FeedbackPressable>
+      <Text numberOfLines={1} style={styles.label}>
+        {isFollowing ? 'Following' : 'Follow'}
+      </Text>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
   pill: {
-    minWidth: 73,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 14,
-    borderRadius: 18,
-    borderCurve: 'continuous',
+    paddingHorizontal: spacing.md,
     borderWidth: 1,
     borderColor: colors.borderStrong,
+    borderCurve: 'continuous',
   },
   label: {
     ...typography.caption,
-    color: colors.textPrimary,
     fontWeight: '700',
+    color: colors.textPrimary,
   },
 });

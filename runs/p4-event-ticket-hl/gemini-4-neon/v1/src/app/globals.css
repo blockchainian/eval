@@ -4,13 +4,13 @@
   --surface-canvas: #f3f5f7;
   --surface-card: #f8f8fa;
   --surface-elevated: #ffffff;
-  --surface-control: #e9e9ee;
+  --surface-control: #eeedf1;
   --text-primary: #131517;
-  --text-secondary: #555a62;
-  --text-tertiary: #636871;
+  --text-secondary: #5c6168;
+  --text-tertiary: #6a7078;
   --border-subtle: rgba(19, 21, 23, 0.08);
   --accent-event: #d9132d;
-  --accent-countdown: #a94709;
+  --accent-countdown: #b54d0c;
 }
 
 body {

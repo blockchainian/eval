@@ -1,6 +1,5 @@
-import { StyleSheet, Text } from 'react-native';
-import { Control } from '@/components/ui/controls';
-import { colors, radius, spacing } from '@/theme';
+import { Pressable, StyleSheet, Text } from 'react-native';
+import { colors, radius, spacing, typography } from '@/theme';
 
 export interface PillButtonProps {
   label: string;
@@ -16,37 +15,49 @@ export function PillButton({
   testID,
 }: PillButtonProps) {
   return (
-    <Control
+    <Pressable
       testID={testID}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      hitSlop={{ top: 6, bottom: 6, left: 0, right: 0 }}
+      hitSlop={6}
       onPress={onPress}
-      style={[styles.base, selected && styles.selected]}
+      style={({ pressed }) => [
+        styles.base,
+        selected ? styles.selected : styles.default,
+        pressed && styles.pressed,
+      ]}
     >
       <Text style={[styles.label, selected && styles.selectedLabel]}>
         {label}
       </Text>
-    </Control>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   base: {
     paddingHorizontal: spacing.lg,
-    paddingVertical: 6,
-    minHeight: 32,
-    justifyContent: 'center',
+    paddingVertical: spacing.sm,
     borderRadius: radius.pill,
     borderCurve: 'continuous',
-    backgroundColor: '#413f42',
+    borderWidth: 1,
+    alignSelf: 'flex-start',
+  },
+  default: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
   },
   selected: {
     backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  pressed: {
+    opacity: 0.78,
   },
   label: {
-    fontSize: 13,
+    ...typography.caption,
     color: colors.textPrimary,
+    fontWeight: '600',
   },
   selectedLabel: {
     color: colors.background,

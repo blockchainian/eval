@@ -1,36 +1,51 @@
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type AccessibilityState, type ColorValue } from 'react-native';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import {
-  FeedbackPressable,
-  type FeedbackPressableProps,
-} from '@/components/ui/feedback-pressable';
-import { colors, layout } from '@/theme';
+import { PressableScale } from '@/components/ui/pressable-scale';
+import { colors } from '@/theme';
 
-export interface IconButtonProps
-  extends Omit<FeedbackPressableProps, 'children' | 'style'> {
-  accessibilityLabel: string;
+export interface IconButtonProps {
   symbolName: SymbolViewProps['name'];
-  symbolSize?: number;
-  tintColor?: string;
+  accessibilityLabel: string;
+  accessibilityState?: AccessibilityState;
+  iconSize?: number;
+  tintColor?: ColorValue;
+  onPress: () => void;
+  testID?: string;
 }
 
+/** Icon with a 44 by 44 point touch target. */
 export function IconButton({
   symbolName,
-  symbolSize = 24,
+  accessibilityLabel,
+  accessibilityState,
+  iconSize = 22,
   tintColor = colors.textPrimary,
-  ...pressableProps
+  onPress,
+  testID,
 }: IconButtonProps) {
   return (
-    <FeedbackPressable {...pressableProps} style={styles.touchTarget}>
-      <SymbolView name={symbolName} size={symbolSize} tintColor={tintColor} />
-    </FeedbackPressable>
+    <PressableScale
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={accessibilityState}
+      onPress={onPress}
+      style={styles.touchTarget}
+    >
+      <SymbolView
+        name={symbolName}
+        size={iconSize}
+        tintColor={tintColor}
+        resizeMode="scaleAspectFit"
+      />
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
   touchTarget: {
-    width: layout.minimumTouchTarget,
-    height: layout.minimumTouchTarget,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },

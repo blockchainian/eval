@@ -4,9 +4,12 @@ interface EventAboutProps {
   about: EventDetail['about'];
 }
 
-function renderSegments(segments: EventRichTextSegment[]) {
+function renderRichTextSegments(
+  blockId: string,
+  segments: EventRichTextSegment[],
+) {
   return segments.map((segment, index) => {
-    const key = `${index}-${segment.text.slice(0, 16)}`;
+    const key = `${blockId}-${index}`;
 
     if (segment.href) {
       return (
@@ -15,7 +18,7 @@ function renderSegments(segments: EventRichTextSegment[]) {
           href={segment.href}
           target="_blank"
           rel="noopener noreferrer"
-          className="underline decoration-neutral-400 underline-offset-2 transition-colors hover:decoration-neutral-800"
+          className="text-[#5c6168] underline decoration-neutral-400 underline-offset-2 hover:text-[#131517]"
         >
           {segment.text}
         </a>
@@ -24,7 +27,7 @@ function renderSegments(segments: EventRichTextSegment[]) {
 
     if (segment.bold) {
       return (
-        <strong key={key} className="font-semibold text-[var(--text-primary)]">
+        <strong key={key} className="font-semibold text-[#131517]">
           {segment.text}
         </strong>
       );
@@ -36,23 +39,23 @@ function renderSegments(segments: EventRichTextSegment[]) {
 
 export function EventAbout({ about }: EventAboutProps) {
   return (
-    <section aria-labelledby="about-event-heading" className="pt-1">
+    <section aria-labelledby="event-about-heading">
       <h2
-        id="about-event-heading"
-        className="border-b border-[var(--border-subtle)] pb-2.5 text-[13.5px] font-semibold text-[var(--text-secondary)]"
+        id="event-about-heading"
+        className="mb-4 border-b border-black/[0.08] pb-2.5 text-[13px] font-medium text-[#5c6168]"
       >
         {about.heading}
       </h2>
 
-      <div className="mt-4 space-y-3.5">
+      <div>
         {about.blocks.map((block) => {
           if (block.type === 'subheading') {
             return (
               <h3
                 key={block.id}
-                className="pt-1 text-[15px] leading-snug font-semibold text-[var(--text-primary)]"
+                className="mt-5 mb-1 text-[15px] font-semibold text-[#131517]"
               >
-                {renderSegments(block.segments)}
+                {renderRichTextSegments(block.id, block.segments)}
               </h3>
             );
           }
@@ -60,9 +63,9 @@ export function EventAbout({ about }: EventAboutProps) {
           return (
             <p
               key={block.id}
-              className="text-[15px] leading-[1.6] text-[var(--text-primary)]"
+              className="mb-3.5 text-[15px] leading-[1.6] text-[#1f2328] last:mb-0"
             >
-              {renderSegments(block.segments)}
+              {renderRichTextSegments(block.id, block.segments)}
             </p>
           );
         })}

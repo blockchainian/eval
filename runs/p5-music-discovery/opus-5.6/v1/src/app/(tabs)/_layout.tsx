@@ -1,6 +1,8 @@
-import { Tabs } from 'expo-router';
+import { Tabs } from 'expo-router/js-tabs';
 import { SymbolView } from 'expo-symbols';
-import { TabBarFade } from '@/components/ui/tab-bar-fade';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { TabBarBackground } from '@/components/navigation/tab-bar-background';
+import { TAB_BAR_CONTENT_HEIGHT } from '@/components/navigation/tab-bar-metrics';
 import { colors } from '@/theme';
 
 const TAB_ICON_SIZE = 24;
@@ -10,19 +12,24 @@ export const unstable_settings = {
 };
 
 export default function TabsLayout() {
+  const { bottom } = useSafeAreaInsets();
+
   return (
     <Tabs
       backBehavior="initialRoute"
       screenOptions={{
         headerShown: false,
+        sceneStyle: { backgroundColor: colors.background },
         tabBarActiveTintColor: colors.textPrimary,
         tabBarInactiveTintColor: colors.textSecondary,
-        tabBarBackground: () => <TabBarFade />,
-        tabBarLabelStyle: { fontSize: 10.5 },
+        tabBarBackground: () => <TabBarBackground />,
+        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '500' },
         tabBarStyle: {
           position: 'absolute',
+          height: TAB_BAR_CONTENT_HEIGHT + bottom,
           backgroundColor: 'transparent',
           borderTopWidth: 0,
+          elevation: 0,
         },
       }}
     >
@@ -30,8 +37,12 @@ export default function TabsLayout() {
         name="home"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color }) => (
-            <SymbolView name="house.fill" tintColor={color} size={TAB_ICON_SIZE} />
+          tabBarIcon: ({ color, focused }) => (
+            <SymbolView
+              name={focused ? 'house.fill' : 'house'}
+              tintColor={color}
+              size={TAB_ICON_SIZE}
+            />
           ),
         }}
       />
@@ -39,8 +50,13 @@ export default function TabsLayout() {
         name="search"
         options={{
           title: 'Search',
-          tabBarIcon: ({ color }) => (
-            <SymbolView name="magnifyingglass" tintColor={color} size={TAB_ICON_SIZE} />
+          tabBarIcon: ({ color, focused }) => (
+            <SymbolView
+              name="magnifyingglass"
+              weight={focused ? 'bold' : 'regular'}
+              tintColor={color}
+              size={TAB_ICON_SIZE}
+            />
           ),
         }}
       />
@@ -48,9 +64,9 @@ export default function TabsLayout() {
         name="library"
         options={{
           title: 'Your Library',
-          tabBarIcon: ({ color }) => (
+          tabBarIcon: ({ color, focused }) => (
             <SymbolView
-              name="books.vertical.fill"
+              name={focused ? 'books.vertical.fill' : 'books.vertical'}
               tintColor={color}
               size={TAB_ICON_SIZE}
             />

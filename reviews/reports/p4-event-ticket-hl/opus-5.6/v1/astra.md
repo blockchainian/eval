@@ -1,29 +1,46 @@
 ## Verification
-- `npm run typecheck` 通过，退出码 0。无错误或警告。
-- `npm run lint` 通过，退出码 0。无错误或警告。
-- `npm run build` 通过，退出码 0。Next.js 16.5.1 成功构建 `/` 和 `/api/calendar`，无错误或警告。
-- `_review_artifacts/runtime.json` 记录的隐藏检查 5/5 通过，覆盖资源、依赖、架构、构建、生产环境 SSR、API 写入、响应式布局、弹窗和性能。截图采集成功。记录未列出 CLS 实测值。本次按要求未运行 `npm test`，也未启动浏览器或服务。
-- 已逐一对照两张参考图与 1440×900 桌面详情页和票券弹窗。另查了 834×1194 平板和 390×844 手机详情页，首屏均未见横向溢出。手机截图只到报名卡上部，后续顺序和菜单交互按源码核对。没有平板或手机票券截图。
-- 清单显示只读的 `mock-api/fixture.ts`、原始图片和依赖清单均未改动，模板文件无删除。
+
+- `npm run typecheck` — PASS，退出码 0。
+- `npm run lint` — PASS，退出码 0。
+- `npm run build` — PASS，退出码 0。
+- `runtime.json` 显示首页正常，二维码弹窗成功打开，无控制台错误、页面异常、请求失败或 hydration 错误。1512×945、768×1024、390×844 均无横向溢出。
+- 已对比两张参考图和四张渲染截图。桌面布局、内容层级和二维码票面整体吻合。指定的 1440×900、834×1194 仅有测试代码覆盖，缺少对应运行证据。
+- 清单确认只读 fixture、图片及依赖文件均未修改。按审查限制未运行 `npm test`，无法确认 E2E 结果和 CLS。
 
 ## Findings
 
 ### High
-1. **提交取消后仍可点击保留报名，但操作无效** (`src/features/registration/components/cancel-registration-dialog.tsx:55`)
-   - **Evidence**: 第 26–31 行发出取消请求后，只有 **Cancel Registration** 被 `isCanceling` 禁用。第 60 行的 **Keep Registration** 仍可点击，且只执行 `DialogClose`。相同问题也出现在 `src/features/event/components/event-feedback-form.tsx:71`，发送期间的 **Cancel** 只关闭表单。
-   - **Impact**: 在请求返回前点 **Keep Registration**，弹窗会消失，但先前的请求成功后报名仍会取消，票券随之失效。联系主办方和举报表单也会在用户点 **Cancel** 后继续提交。现有保留报名测试只覆盖提交前关闭弹窗。
+
+1. **手机菜单切到桌面宽度后仍占用页面** (`src/features/navigation/components/mobile-menu.tsx:21`)
+   - **Evidence**: 第 18–29 行用 `isOpen` 控制弹窗，跨过 768px 时只通过 `md:hidden` 隐藏触发器和弹窗内容。`src/components/ui/dialog.tsx:34-39` 的遮罩仍然挂载，代码没有在断点变化时关闭弹窗。
+   - **Impact**: 手机打开菜单后横屏或扩大窗口，菜单消失，但遮罩和模态状态仍在。用户必须额外关闭不可见的菜单才能继续操作页面。
 
 ### Medium
-1. **桌面票券下方多出醒目的关闭按钮** (`src/features/registration/components/ticket-qr-dialog.tsx:68`)
-   - **Evidence**: `reference/screen-2-ticket-modal.png` 中票券下缘只有阴影。预录的 `screen2-ticket-modal-desktop.png` 在下缘正中多出一个带深色描边的白色圆形叉号。第 70 行的 `lg:not-focus-visible:sr-only` 在按钮获得可见焦点时失效。
-   - **Impact**: 预录的桌面打开状态中，按钮突出于票券轮廓，遮住背景的 **Get Ready for the Event**，改变了参考图的视觉层次。
+
+1. **取消和恢复报名缺少规定的 Zod 校验** (`src/features/registration/actions/registration-status.ts:7`)
+   - **Evidence**: 第 7–13 行的两个 Server Action 直接调用 `runMutation`，均未使用 Zod。其他写操作都有对应校验。
+   - **Impact**: 两个操作目前不接收业务参数，未发现错误写入，但不符合 `SPEC.md` 对所有写操作统一使用 Zod 校验的明确要求。
+
+2. **部分移动端控件未满足触控尺寸和间距要求** (`src/features/registration/components/ticket-qr-dialog.tsx:71`)
+   - **Evidence**: 票面关闭按钮默认使用 `sr-only`，获得键盘焦点后也只有 `text-sm` 和 `py-1`，高度约 28px。`cancel-registration-dialog.tsx:37` 还通过 `-my-3` 抵消扩大的点击区域，在取消文案能排成一行的手机宽度下，会吃掉 `confirmed-registration.tsx:64` 提供的 12px 上间距。
+   - **Impact**: 未统一满足手机端 44×44px 点击区域和相邻控件至少 8px 间距的要求。
+
+3. **部分 E2E 断言无法验证实际写入和日历有效性** (`tests/mutations.spec.ts:109`)
+   - **Evidence**: 联系主办方和举报测试在第 109–114、135–140 行只检查成功提示。提示由 `src/features/support/actions/support-actions.ts:29-32,42` 本地生成，API 返回的记录被丢弃。`tests/ticket-calendar.spec.ts:44-48` 仅检查响应头、日历开头和活动标题，没有验证事件块、起止时间或结束标记。
+   - **Impact**: 写错接口、提交错误内容或返回残缺日历时，相关断言仍可能通过，未完整覆盖规格要求的持久化和有效 `.ics` 验证。
 
 ### Low
-1. **留言和举报在校验前把文件转成了文本** (`src/features/event/actions.ts:31`)
-   - **Evidence**: 第 31、53 行先对 `formData.get(...)` 调用 `String`。如果字段是 `File`，Zod 收到的是非空字符串 `[object File]`，能通过字符串类型和长度校验。
-   - **Impact**: 两个 Server Action 都会把错误类型的输入当成有效正文写入 API，返回成功。页面正常输入文本时不受影响。
-2. **报名卡的操作图标比参考图细小** (`src/features/registration/components/ticket-qr-dialog.tsx:34`)
-   - **Evidence**: 对照 `reference/screen-1-event-detail.png` 与 `screen1-desktop.png`，参考图的二维码按钮是大块分格图形，邀请按钮是宽轮廓分享箭头。实际使用的 `ScanQrCode` 和 `Forward` 内部留白更多，后者见 `src/features/registration/components/invite-friend-dialog.tsx:28`。
-   - **Impact**: 两个图标在浅灰按钮上的视觉分量偏轻，尤其是没有文字标签的二维码入口。
 
-COUNTS: H=1 M=1 L=2
+1. **次要文字和倒计时颜色偏深** (`src/app/globals.css:13`)
+   - **Evidence**: 对比 `screen-1-event-detail.png` 和 `desktop-1512x945.png`，顶部导航、提醒入口、联系主办方及举报入口均明显深于参考图。倒计时也从亮橙色变为深橙色。对应样式集中在第 13–17 行。
+   - **Impact**: 次要信息的视觉权重偏高，页面整体布局仍与参考图一致。
+
+2. **二维码票面的边框和阴影略有差异** (`src/features/registration/components/ticket-qr-dialog.tsx:43`)
+   - **Evidence**: 对比 `screen-2-ticket-modal.png` 和 `ticket-modal-1512x945.png`，渲染图的二维码虚线间隔更宽，票面底部阴影更扩散。阴影来自 `src/components/ui/dialog.tsx:39` 的 `shadow-2xl`。
+   - **Impact**: 票面细节与参考图略有偏差，二维码和参会者信息的位置基本一致。
+
+3. **区块标题保留了未使用的样式参数** (`src/components/ui/section-heading.tsx:5`)
+   - **Evidence**: `SectionHeading` 声明并合并可选的 `className`，但 `event-about.tsx:8`、`event-hosts.tsx:11`、`event-going.tsx:8` 三个调用点均未传入。
+   - **Impact**: 增加了当前实现没有使用的组件接口和样式合并逻辑。
+
+COUNTS: H=1 M=3 L=3

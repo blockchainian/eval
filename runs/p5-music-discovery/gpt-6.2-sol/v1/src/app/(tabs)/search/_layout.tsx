@@ -5,12 +5,13 @@ import { colors } from '@/theme';
 export const unstable_settings = { anchor: 'index' };
 
 export default function SearchStackLayout() {
-  const reducedMotion = useReducedMotion();
+  const reduceMotion = useReducedMotion();
+
   return (
     <Stack
       screenOptions={{
         headerShown: false,
-        animation: reducedMotion ? 'none' : 'default',
+        animation: reduceMotion ? 'none' : 'default',
         contentStyle: { backgroundColor: colors.background },
       }}
     />

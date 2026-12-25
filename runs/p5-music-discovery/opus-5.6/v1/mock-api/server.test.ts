@@ -1,20 +1,38 @@
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { createMockApiServer } from './server.ts';
 
+const server = createMockApiServer();
+let sharedBaseUrl = '';
+
+before(async () => {
+  const port = Number(process.env.MOCK_API_PORT ?? 0);
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', resolve);
+  });
+  const address = server.address() as AddressInfo;
+  sharedBaseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+after(async () => {
+  server.closeAllConnections?.();
+  await new Promise<void>((resolve, reject) => {
+    server.close((err) => {
+      if (err) {
+        reject(err);
+      } else {
+        resolve();
+      }
+    });
+  });
+});
+
 async function withServer(run: (baseUrl: string) => Promise<void>) {
-  const server = createMockApiServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  const baseUrl = `http://127.0.0.1:${port}`;
-  try {
-    await run(baseUrl);
-  } finally {
-    await new Promise<void>((resolve, reject) =>
-      server.close((err) => (err ? reject(err) : resolve())),
-    );
-  }
+  const resetRes = await fetch(`${sharedBaseUrl}/api/reset`, { method: 'POST' });
+  assert.equal(resetRes.status, 200);
+  await run(sharedBaseUrl);
 }
 
 describe('p5-music-discovery mock API server', () => {

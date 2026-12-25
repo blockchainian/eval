@@ -1,47 +1,42 @@
 ## Verification
-
-| 命令 | 结果 |
-|---|---|
-| `npm run typecheck` | 通过，退出码 0，无输出 |
-| `npm run lint` | 通过，退出码 0，无警告 |
-| `npm run build` | 通过，退出码 0，iOS bundle 1748 个模块，导出到 `dist/` |
-
-- 只读文件完好：`manifest.json` 把 `mock-api/fixture.ts`、`assets/images/*`、`src/lib/assets/media.ts` 都列为未改动，`package.json` 与 `package-lock.json` 也未改动，没有引入禁用依赖。
-- `runtime.json` 显示三条深链都能打开并渲染出非空页面，隐藏测试 5 项全过。
-- 按要求没有启动 Metro、mock API、模拟器，也没有跑 `npm test`；功能结论来自读代码和 `_review_artifacts/screenshots/`。
-- 评审提示把 `expo-image` 列进了禁用库，但 `SPEC.md` 明确要求用 `expo-image` 渲染图片，它也是起始模板自带依赖，这里按 `SPEC.md` 处理，不记为问题。
-- 三张截图与参考图整体吻合：布局、暗色表面、渐变底栏、层级都对得上，没有迷你播放条、横幅、抽屉这类多出来的界面。
-- 路由文件都很薄，`src/features/` 和 `src/components/` 下没有 barrel 文件，没有用旧版 `Animated` 或 RN 自带 `SafeAreaView`，`FlatList` 没有嵌在同方向的 `ScrollView` 里，搜索结果列表设了 `keyboardShouldPersistTaps="handled"`，没有任何地方关掉 `allowFontScaling`。
-- 设计复杂度：Low。候选新增 9 个源文件，最大的 158 行，没有多余抽象层。
+- `npm run typecheck`：通过（exit 0，无输出）。`npm run lint`：通过（exit 0，无 warning）。`npm run build`（`expo export --platform ios`）：通过（exit 0，导出 `dist`，iOS bundle 4.1MB）。
+- `runtime.json`：隐藏测试 5 项里 4 过、1 跳过（模拟器项按 `SKIP_IOS_SIM=1` 跳过，改由截图验证）；`simulator_capture.errors` 为空。三条路由 `index`、`results?q=laufey`、`artist/laufey` 都渲染成功，关键文案齐全。文件里没有 console 或溢出的遥测字段，安全区和溢出只能靠截图和代码判断。
+- 截图：三屏都有参考图和渲染图，逐屏对比过，布局、暗色表面、层级基本一致。右上角蓝色齿轮是开发构建的浮标，不算候选代码的问题。
+- 只读文件 `mock-api/fixture.ts`、`assets/images/*`、`src/lib/assets/media.ts` 都在 `unchanged_template_files` 里；`package.json` 没改，没有禁用依赖。
 
 ## Findings
 
 ### High
-
-无。
+None.
 
 ### Medium
-
-无。
+1. **多处触控目标不足 44pt** (`src/screens/search-results.tsx:95`)
+   - **Evidence**: 搜索框 `TextInput` 高 32pt（`field`/`input` 的 `minHeight: 32`，`search-results.tsx:160-164`），没有 `hitSlop`。搜索错误态的 `Retry`（`search-results.tsx:143`）和艺人页错误态的重试按钮（`src/screens/artist-profile.tsx:154-156`）只包了一行 `lineHeight: 21` 的文字，加上 `Button` 默认的 `hitSlop={8}` 也只有 37pt 高。
+   - **Impact**: 违反 SPEC 的 "ensure `44×44 pt` minimum touch targets"；搜索框是 Screen 2 的主入口，重试是错误恢复路径上唯一的控件。
 
 ### Low
+1. **`q` 参数只在首次挂载时读入本地状态** (`src/screens/search-results.tsx:78`)
+   - **Evidence**: `const [query, setQuery] = useState(q)`，之后路由参数变化不再同步；`autoFocus={!q.trim()}` 同理（`:97`）。
+   - **Impact**: 结果页已在栈顶（比如从搜索栏空着进来）时再收到 `p5music://search/results?q=laufey`，如果路由只更新参数而不新建页面，输入框和结果不会变。这一路由行为是静态推断，没有运行验证；从 Screen 1 `push` 进入的正常流程不受影响。
 
-1. **分类卡片的封面图被裁掉一截。** `src/screens/search-home.tsx:134-143` 把封面定位在 `right: -9`，大卡片是 `right: -16`，旋转后右侧超出卡片被 `overflow: 'hidden'` 切掉。参考图里 Podcasts 卡片能看到完整的 “GOOD HANG”，实际截图只剩 “GOO HAN”；六张卡片都有同样的偏移。
+2. **实时搜索没有防抖和取消，每次输入都把列表换成转圈** (`src/screens/search-results.tsx:82`)
+   - **Evidence**: `queryKey` 直接用 `term`，每敲一个字发一次请求，`queryFn` 没传 `signal`。`placeholderData: keepPreviousData` 只用来保留筛选条，结果被 `search.isPlaceholderData ? undefined : search.data`（`:88`）丢掉。
+   - **Impact**: 每次按键或切换筛选，整个列表闪成 `ActivityIndicator`，还有多余的并发请求；属于非关键的性能和体验问题。
 
-2. **底栏图标的字形和参考图不一样。** `src/app/(tabs)/_layout.tsx:47,56,65` 用了 `house`、`magnifyingglass`、`books.vertical`：Home 多了烟囱，Your Library 是一排书而不是参考图的三条竖线，选中的 Search 图标也没有参考图那种加粗效果。
+3. **艺人页对数据形状缺少防御，错误态没有返回控件** (`src/screens/artist-profile.tsx:57`)
+   - **Evidence**: `preview(artist.clips[0])`（`:57`）和 `artist.popularTracks[0].id`（`:175`）在数组为空时会抛错。"哪个标签是 Music" 有两套判断：列表数据用 `tab === 0`（`:170`），分区用标签文字 `switch`（`:106-131`）。错误态和加载态（`:152-158`）只有重试按钮或转圈，没有 `Back`。
+   - **Impact**: 现有 fixture 下不会触发；API 的标签顺序或数组内容一变就会错位或崩溃。深链到不存在的 slug 时没有返回入口。
 
-3. **`Cancel` 的点击区域高度不到 44pt。** `src/screens/search-results.tsx:92-94` 的 `Action` 只包了一行 `lineHeight: 18` 的文字，没有内边距，加上 `hitSlop={10}` 后高度是 38pt。其余控件都凑够了 44pt。
+4. **`library.tsx` 职责混杂，私有样式被当成公共样式导出** (`src/components/library.tsx:76`)
+   - **Evidence**: 一个文件同时导出变更 hook `useLibraryMutation`、`FollowButton`、`SaveButton`、`EventRow` 和整张 `styles`。两个屏幕以 `styles as row` 引入（`search-results.tsx:9`、`artist-profile.tsx:9`），把 `row.title` 用在标签文字、重试文字、错误文案上。另外 `ArtistHeader` 自己又建了一个关注 mutation（`artist-profile.tsx:26`），和 `FollowButton` 里的（`library.tsx:22`）互不知道对方的 pending 状态。
+   - **Impact**: 屏幕依赖组件文件的内部样式，改一行样式会影响不相干的地方；菜单和按钮可以同时触发关注切换，两次 toggle 会互相抵消。属于局部的模块化问题。
 
-4. **几处显式 `accessibilityLabel` 让 VoiceOver 读到的信息变少或前后不一致。**
-   - `src/features/artist/artist-row.tsx:23`：曲目行只读歌名，名次、播放量、Video 标记都被盖掉。
-   - `src/features/search/search-items.tsx:59`：艺人行只读名字，丢了 “Artist” 副标题。
-   - 同一场演出的保存按钮在 `search-items.tsx:79` 读作 “Save Laufey”，在 `artist-row.tsx:54` 读作 “Save Madison Square Garden, New York”。
-   - `src/features/artist/artist-header.tsx:70` 的标签页用了 `tab` 角色，但外层容器没有 `tablist`。
+5. **和参考图的细微视觉差异** (`src/app/(tabs)/_layout.tsx:54`)
+   - **Evidence**: 底栏 `Your Library` 用 `books.vertical`、`Home` 用带烟囱的 `house`（`_layout.tsx:36,54`），轮廓和参考图的图标不同，标签基线也高了约 4pt。`⊕` 图标 18pt，比参考略小（`library.tsx:51`）。Screen 2 封面带圆角，参考是直角（`search-results.tsx:182`）。随机播放图标比参考小且细（`artist-profile.tsx:66`）。
+   - **Impact**: 整体布局和层级吻合，只是图标轮廓、尺寸、圆角上的小偏差。
 
-5. **搜索每敲一个字都会发一次请求并重建整个列表。** `src/screens/search-results.tsx:20-25` 的查询键直接用输入值，没有防抖；`:120` 又给 `FlatList` 设了 `key={JSON.stringify([query, filter])}`，每次按键都会卸载重挂列表，`:28` 还把上一份结果丢掉换成转圈。数据量小，功能不受影响。
+6. **热门曲目行的无障碍标签盖掉了播放量** (`src/screens/artist-profile.tsx:84`)
+   - **Evidence**: `accessibilityLabel={track.title}` 覆盖了子节点文字，VoiceOver 读不到排名、`Video` 标记、播放量和已保存状态。
+   - **Impact**: 不影响操作，但行内信息对 VoiceOver 用户不可见，SPEC 的 VoiceOver 语义要求只满足了一部分。
 
-6. **艺人页的分区靠数组下标和字段嗅探来对应。** `src/screens/artist-screen.tsx:44` 用 `[popularTracks, clips, events, merch][section]` 按下标对应 `artist.tabs`，`artist-header.tsx:83` 用 `section === 0` 决定是否显示 “Popular”；接口一旦调整标签顺序或数量，内容就会错位或变空。`src/features/artist/artist-row.tsx:19,43,69` 用一个组件靠 `'rank' in item` 这类判断渲染四种行，`active` 和 `onPlay` 对其中三种没有意义。
-
-7. **颜色字面量散落在多个文件里，绕开了主题 token。** `#211E21` 同时出现在 `search-results.tsx:136` 和 `search-items.tsx:110`；`#111111` 同时出现在 `artist-screen.tsx:94` 和 `(tabs)/_layout.tsx:13`，后者还要靠 `usePathname().startsWith('/search/artist/')` 判断当前页面来选底栏渐变色。`#373438`、`#403E41`、`#999` 也是同样情况，而 `src/theme/tokens.ts` 里现成的 `surface`、`tabBarBackground` 没有用上。
-
-COUNTS: H=0 M=0 L=7
+COUNTS: H=0 M=1 L=6

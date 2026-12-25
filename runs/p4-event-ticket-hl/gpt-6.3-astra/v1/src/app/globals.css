@@ -1,18 +1,5 @@
 @import "tailwindcss";
 
-button:not(:disabled) { cursor: pointer; }
-:is(a, button, input, textarea):focus-visible {
-  outline: 2px solid #275bb1;
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-}
-
 :root {
   --surface-canvas: #f3f5f7;
   --surface-card: #f8f8fa;
@@ -31,4 +18,18 @@ body {
   color: var(--text-primary);
   font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.015em;
+}
+
+@layer base {
+  button:enabled {
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
 }

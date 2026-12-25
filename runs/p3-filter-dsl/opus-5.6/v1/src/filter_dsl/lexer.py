@@ -41,33 +41,30 @@ class Token:
 
 
 _WHITESPACE = frozenset(" \t\n\r")
-_QUOTES = frozenset("\"'")
 _DIGITS = frozenset(string.digits)
-_IDENTIFIER_START = frozenset(string.ascii_letters + "_")
-_IDENTIFIER_PART = _IDENTIFIER_START | _DIGITS
+_IDENT_START = frozenset(string.ascii_letters + "_")
+_IDENT_PART = _IDENT_START | _DIGITS
 
-_OPERATOR_KEYWORDS: dict[str, TokenType] = {
+_OPERATOR_KEYWORDS = {
     "and": TokenType.AND,
     "or": TokenType.OR,
     "not": TokenType.NOT,
     "in": TokenType.IN,
     "contains": TokenType.CONTAINS,
 }
-
-_LITERAL_KEYWORDS: dict[str, TokenType] = {
+_LITERAL_KEYWORDS = {
     "true": TokenType.BOOL,
     "false": TokenType.BOOL,
     "null": TokenType.NULL,
 }
 
-_TWO_CHARACTER_SYMBOLS: dict[str, TokenType] = {
+_TWO_CHAR_SYMBOLS = {
     "==": TokenType.EQ,
     "!=": TokenType.NEQ,
     "<=": TokenType.LTE,
     ">=": TokenType.GTE,
 }
-
-_ONE_CHARACTER_SYMBOLS: dict[str, TokenType] = {
+_ONE_CHAR_SYMBOLS = {
     "(": TokenType.LPAREN,
     ")": TokenType.RPAREN,
     "[": TokenType.LBRACKET,
@@ -78,7 +75,7 @@ _ONE_CHARACTER_SYMBOLS: dict[str, TokenType] = {
     ">": TokenType.GT,
 }
 
-_ESCAPES: dict[str, str] = {
+_ESCAPES = {
     "\\": "\\",
     '"': '"',
     "'": "'",
@@ -88,23 +85,23 @@ _ESCAPES: dict[str, str] = {
 
 
 def tokenize(source: str) -> list[Token]:
-    """Split source into tokens, always ending with an EOF token."""
+    """Split ``source`` into tokens, ending with an EOF token."""
     tokens: list[Token] = []
     position = 0
 
     while position < len(source):
-        character = source[position]
+        char = source[position]
 
-        if character in _WHITESPACE:
+        if char in _WHITESPACE:
             position += 1
             continue
 
-        if character in _IDENTIFIER_START:
+        if char in _IDENT_START:
             token, position = _scan_word(source, position)
-        elif character in _QUOTES:
-            token, position = _scan_string(source, position)
-        elif character in _DIGITS or character == "-":
+        elif char in _DIGITS or char == "-":
             token, position = _scan_number(source, position)
+        elif char in ('"', "'"):
+            token, position = _scan_string(source, position)
         else:
             token, position = _scan_symbol(source, position)
 
@@ -114,50 +111,22 @@ def tokenize(source: str) -> list[Token]:
     return tokens
 
 
-# Each scanner returns the token starting at `start` and the offset just after it.
+# Each scanner returns its token and the offset just past it.
 
 
 def _scan_word(source: str, start: int) -> tuple[Token, int]:
-    end = start
-    while end < len(source) and source[end] in _IDENTIFIER_PART:
+    end = start + 1
+    while end < len(source) and source[end] in _IDENT_PART:
         end += 1
 
     word = source[start:end]
-    lowercase_word = word.lower()
+    keyword = word.lower()
 
-    if lowercase_word in _LITERAL_KEYWORDS:
-        return Token(_LITERAL_KEYWORDS[lowercase_word], lowercase_word, start), end
+    if keyword in _LITERAL_KEYWORDS:
+        return Token(_LITERAL_KEYWORDS[keyword], keyword, start), end
 
-    token_type = _OPERATOR_KEYWORDS.get(lowercase_word, TokenType.IDENT)
+    token_type = _OPERATOR_KEYWORDS.get(keyword, TokenType.IDENT)
     return Token(token_type, word, start), end
-
-
-def _scan_string(source: str, start: int) -> tuple[Token, int]:
-    quote = source[start]
-    characters: list[str] = []
-    position = start + 1
-
-    while position < len(source):
-        character = source[position]
-
-        if character == quote:
-            return Token(TokenType.STRING, "".join(characters), start), position + 1
-
-        if character != "\\":
-            characters.append(character)
-            position += 1
-            continue
-
-        if position + 1 == len(source):
-            break
-
-        escaped_character = source[position + 1]
-        if escaped_character not in _ESCAPES:
-            raise LexError(f"Invalid escape sequence '\\{escaped_character}'", position)
-        characters.append(_ESCAPES[escaped_character])
-        position += 2
-
-    raise LexError("Unterminated string", start)
 
 
 def _scan_number(source: str, start: int) -> tuple[Token, int]:
@@ -167,30 +136,56 @@ def _scan_number(source: str, start: int) -> tuple[Token, int]:
         raise LexError("Expected a digit after '-'", start)
 
     if end < len(source) and source[end] == ".":
-        fraction_start = end + 1
+        dot_position = end
+        fraction_start = dot_position + 1
         end = _skip_digits(source, fraction_start)
         if end == fraction_start:
-            raise LexError("Expected a digit after '.' in number", start)
+            raise LexError("Expected a digit after the decimal point", dot_position)
 
     return Token(TokenType.NUMBER, source[start:end], start), end
 
 
-def _skip_digits(source: str, start: int) -> int:
-    end = start
-    while end < len(source) and source[end] in _DIGITS:
-        end += 1
-    return end
+def _skip_digits(source: str, position: int) -> int:
+    while position < len(source) and source[position] in _DIGITS:
+        position += 1
+    return position
+
+
+def _scan_string(source: str, start: int) -> tuple[Token, int]:
+    quote = source[start]
+    characters: list[str] = []
+    position = start + 1
+
+    while position < len(source):
+        char = source[position]
+
+        if char == quote:
+            return Token(TokenType.STRING, "".join(characters), start), position + 1
+
+        if char != "\\":
+            characters.append(char)
+            position += 1
+            continue
+
+        if position + 1 == len(source):
+            break
+
+        escaped_char = source[position + 1]
+        if escaped_char not in _ESCAPES:
+            raise LexError(f"Invalid escape sequence '\\{escaped_char}'", position)
+        characters.append(_ESCAPES[escaped_char])
+        position += 2
+
+    raise LexError("Unterminated string", start)
 
 
 def _scan_symbol(source: str, start: int) -> tuple[Token, int]:
-    two_characters = source[start : start + 2]
-    if two_characters in _TWO_CHARACTER_SYMBOLS:
-        token_type = _TWO_CHARACTER_SYMBOLS[two_characters]
-        return Token(token_type, two_characters, start), start + 2
+    two_chars = source[start : start + 2]
+    if two_chars in _TWO_CHAR_SYMBOLS:
+        return Token(_TWO_CHAR_SYMBOLS[two_chars], two_chars, start), start + 2
 
-    character = source[start]
-    if character in _ONE_CHARACTER_SYMBOLS:
-        token_type = _ONE_CHARACTER_SYMBOLS[character]
-        return Token(token_type, character, start), start + 1
+    one_char = source[start]
+    if one_char in _ONE_CHAR_SYMBOLS:
+        return Token(_ONE_CHAR_SYMBOLS[one_char], one_char, start), start + 1
 
-    raise LexError(f"Unexpected character {character!r}", start)
+    raise LexError(f"Unexpected character {one_char!r}", start)

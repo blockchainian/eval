@@ -1,4 +1,4 @@
-"""Query filter DSL: tokenize, parse and evaluate filters against mappings."""
+"""Query filter DSL: tokenize, parse and evaluate filters over mapping records."""
 
 from .ast_nodes import (
     BinaryExpr,

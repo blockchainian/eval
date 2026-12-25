@@ -1,7 +1,1 @@
-export {
-  colors,
-  layout,
-  radius,
-  spacing,
-  typography,
-} from '@/theme/tokens';
+export { colors, radius, spacing, typography } from '@/theme/tokens';

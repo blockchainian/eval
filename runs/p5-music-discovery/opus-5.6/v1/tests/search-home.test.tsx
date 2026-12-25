@@ -1,11 +1,10 @@
 import { Alert } from 'react-native';
 import { fireEvent, screen } from '@testing-library/react-native';
+import { startMockApiServer, type MockApiServer } from './support/mock-api-server';
+import { renderApp } from './support/render-app';
 import type { DiscoverPayload } from '@/types/music';
-import {
-  startMockApiServer,
-  type MockApiServer,
-} from './support/mock-api-server';
-import { getSearchInput, renderApp } from './support/render-app';
+
+const UNREACHABLE_API_URL = 'http://127.0.0.1:1';
 
 describe('Search Home', () => {
   let mockApi: MockApiServer;
@@ -26,73 +25,79 @@ describe('Search Home', () => {
     await mockApi.stop();
   });
 
-  describe('initial render', () => {
-    it('renders every section from the discover payload', async () => {
-      const discover = await mockApi.readJson<DiscoverPayload>('/api/discover');
-      const cardTitles = [
+  describe('content', () => {
+    it('renders the viewer, the search bar and every card from the API', async () => {
+      const discover = await mockApi.getJson<DiscoverPayload>('/api/discover');
+      const cards = [
         ...discover.startBrowsing,
         ...discover.discoverSomethingNew,
         ...discover.browseAll,
-      ].map((card) => card.title);
+      ];
 
       await renderApp('/search');
 
-      expect(await screen.findByText(discover.searchPlaceholder)).toBeTruthy();
-      expect(screen.getByText(discover.viewer.initial)).toBeTruthy();
-      for (const cardTitle of cardTitles) {
-        expect(screen.getByText(cardTitle)).toBeTruthy();
+      expect(
+        await screen.findByRole('button', { name: discover.searchPlaceholder }),
+      ).toBeOnTheScreen();
+      expect(screen.getByLabelText(discover.viewer.displayName)).toBeOnTheScreen();
+      for (const card of cards) {
+        expect(screen.getByRole('button', { name: card.title })).toBeOnTheScreen();
       }
-    });
-
-    it('fills the avatar and tiles with colors from the API', async () => {
-      const discover = await mockApi.readJson<DiscoverPayload>('/api/discover');
-      const [firstTile] = discover.startBrowsing;
-
-      await renderApp('/search');
-
-      const tile = await screen.findByRole('button', { name: firstTile.title });
-      expect(tile).toHaveStyle({ backgroundColor: firstTile.backgroundColor });
-      expect(screen.getByLabelText(discover.viewer.displayName)).toHaveStyle({
-        backgroundColor: discover.viewer.avatarBgColor,
-      });
     });
   });
 
   describe('navigation', () => {
-    it('opens an empty, focused search from the search bar', async () => {
+    it('opens an empty search from the search bar', async () => {
       await renderApp('/search');
 
-      await fireEvent.press(
-        await screen.findByText('What do you want to listen to?'),
-      );
+      const searchBar = await screen.findByRole('button', {
+        name: 'What do you want to listen to?',
+      });
+      await fireEvent.press(searchBar);
 
-      expect(await screen.findByText('Find something to play')).toBeTruthy();
-      expect(getSearchInput()).toHaveProp('value', '');
-      expect(getSearchInput()).toHaveProp('autoFocus', true);
+      expect(await screen.findByRole('button', { name: 'Cancel' })).toBeOnTheScreen();
+      expect(screen.getByDisplayValue('')).toBeOnTheScreen();
     });
 
-    it.each([
-      ['Start browsing', 'Music', 'laufey'],
-      ['Discover something new', '#sad girl', 'lover girl'],
-      ['Browse all', '2025 in Podcasts', 'podcasts'],
-    ])('searches the card query from %s', async (_section, cardTitle, query) => {
+    it('opens results for the query of the pressed card', async () => {
       await renderApp('/search');
 
-      await fireEvent.press(await screen.findByText(cardTitle));
+      const discoverCard = await screen.findByRole('button', { name: '#sad girl' });
+      await fireEvent.press(discoverCard);
 
-      expect(await screen.findByTestId('search-input')).toHaveProp(
-        'value',
-        query,
-      );
+      expect(await screen.findByDisplayValue('lover girl')).toBeOnTheScreen();
     });
   });
 
-  it('opens a native notice from the camera button', async () => {
-    const showAlert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    await renderApp('/search');
+  describe('camera', () => {
+    it('opens a native alert', async () => {
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      await renderApp('/search');
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Open camera' }));
+      const cameraButton = await screen.findByRole('button', { name: 'Open camera' });
+      await fireEvent.press(cameraButton);
 
-    expect(showAlert).toHaveBeenCalledTimes(1);
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('errors', () => {
+    it('shows an error and loads the content after a retry', async () => {
+      const reachableApiUrl = process.env.EXPO_PUBLIC_API_URL;
+      process.env.EXPO_PUBLIC_API_URL = UNREACHABLE_API_URL;
+
+      try {
+        await renderApp('/search');
+        expect(
+          await screen.findByText("Couldn't load Search", {}, { timeout: 3000 }),
+        ).toBeOnTheScreen();
+      } finally {
+        process.env.EXPO_PUBLIC_API_URL = reachableApiUrl;
+      }
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+
+      expect(await screen.findByText('Start browsing')).toBeOnTheScreen();
+    });
   });
 });

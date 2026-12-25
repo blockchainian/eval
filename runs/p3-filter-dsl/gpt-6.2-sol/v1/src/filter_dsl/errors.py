@@ -1,5 +1,5 @@
 class FilterError(Exception):
-    """Base exception for filter errors."""
+    """Base exception for filter failures."""
 
 
 class LexError(FilterError):

@@ -14,7 +14,7 @@ const features = fs.existsSync(featuresDir)
 
 const eslintConfig = [
   {
-    ignores: ['.next/**', 'out/**', 'build/**', 'next-env.d.ts', 'mock-api/**', 'scripts/**'],
+    ignores: ['.next/**', 'out/**', 'build/**', 'next-env.d.ts', 'mock-api/**', 'scripts/**', 'playwright-report/**', 'test-results/**'],
   },
   ...nextVitals,
   ...nextTs,

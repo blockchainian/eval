@@ -1,22 +1,22 @@
-// Binary min-heap using JavaScript's string comparison.
 export class ReadyQueue {
   private readonly ids: string[] = [];
 
-  push(id: string): void {
+  add(id: string): void {
     let index = this.ids.length;
+    this.ids.push(id);
     while (index > 0) {
-      const parent = Math.floor((index - 1) / 2);
-      const parentId = this.ids[parent]!;
-      if (parentId <= id) {
+      const parentIndex = Math.floor((index - 1) / 2);
+      const parent = this.ids[parentIndex]!;
+      if (parent <= id) {
         break;
       }
-      this.ids[index] = parentId;
-      index = parent;
+      this.ids[index] = parent;
+      index = parentIndex;
     }
     this.ids[index] = id;
   }
 
-  pop(): string | undefined {
+  take(): string | undefined {
     const first = this.ids[0];
     const last = this.ids.pop();
     if (last === undefined || this.ids.length === 0) {
@@ -25,15 +25,13 @@ export class ReadyQueue {
 
     let index = 0;
     while (index * 2 + 1 < this.ids.length) {
-      let child = index * 2 + 1;
-      if (child + 1 < this.ids.length && this.ids[child + 1]! < this.ids[child]!) {
-        child++;
-      }
-      const childId = this.ids[child]!;
-      if (last <= childId) {
+      const left = index * 2 + 1;
+      const right = left + 1;
+      const child = right < this.ids.length && this.ids[right]! < this.ids[left]! ? right : left;
+      if (last <= this.ids[child]!) {
         break;
       }
-      this.ids[index] = childId;
+      this.ids[index] = this.ids[child]!;
       index = child;
     }
     this.ids[index] = last;

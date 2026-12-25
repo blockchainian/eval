@@ -6,16 +6,17 @@ pub trait Clock: Send + Sync {
     fn now_ms(&self) -> u64;
 }
 
-/// Clock backed by the operating system's Unix time.
+/// Wall clock reporting Unix epoch time.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now_ms(&self) -> u64 {
-        SystemTime::now()
+        let since_epoch = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
-            .unwrap_or(0)
+            .unwrap_or_default();
+
+        u64::try_from(since_epoch.as_millis()).unwrap_or(u64::MAX)
     }
 }
 
@@ -36,7 +37,7 @@ impl ManualClock {
     pub fn advance(&self, delta_ms: u64) {
         let mut observed_ms = self.current_ms.load(Ordering::SeqCst);
 
-        // Retry until no other thread changed the clock between the read and the write.
+        // Retry until no other thread changes the timestamp between read and write.
         while let Err(changed_ms) = self.current_ms.compare_exchange_weak(
             observed_ms,
             observed_ms.saturating_add(delta_ms),

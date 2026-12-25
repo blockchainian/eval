@@ -1,7 +1,7 @@
 export const colors = {
   background: '#141115',
   surface: '#1F1B22',
-  surfaceElevated: '#211E21',
+  surfaceElevated: '#2A252E',
   surfacePressed: '#342E39',
   textPrimary: '#FFFFFF',
   textSecondary: '#B3B3B3',

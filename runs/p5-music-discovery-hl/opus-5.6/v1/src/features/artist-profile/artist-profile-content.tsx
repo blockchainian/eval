@@ -1,99 +1,58 @@
 import { useState } from 'react';
 import { FlatList } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EventRow } from '@/components/catalog/event-row';
-import { ArtistActions } from '@/features/artist-profile/artist-actions';
-import { ArtistHero } from '@/features/artist-profile/artist-hero';
-import { ArtistTabs } from '@/features/artist-profile/artist-tabs';
-import {
-  buildArtistTabRows,
-  type ArtistTabRow,
-} from '@/features/artist-profile/build-artist-tab-rows';
+import { StatusMessage } from '@/components/ui/status-message';
+import { ArtistHeader } from '@/features/artist-profile/artist-header';
 import { ClipRow } from '@/features/artist-profile/clip-row';
 import { MerchRow } from '@/features/artist-profile/merch-row';
-import { PopularHeading } from '@/features/artist-profile/popular-heading';
 import { PopularTrackRow } from '@/features/artist-profile/popular-track-row';
-import { showClipPreview } from '@/features/artist-profile/show-clip-preview';
-import { useArtistPlayback } from '@/features/artist-profile/use-artist-playback';
+import {
+  buildSectionEntries,
+  type ArtistSectionEntry,
+} from '@/features/artist-profile/section-entries';
 import { useTabBarInset } from '@/hooks/use-tab-bar-inset';
+import { spacing } from '@/theme';
 import type { ArtistProfileResponse } from '@/types/music';
 
-export interface ArtistProfileContentProps {
-  artist: ArtistProfileResponse;
-}
-
-export function ArtistProfileContent({ artist }: ArtistProfileContentProps) {
-  const [activeTab, setActiveTab] = useState(artist.tabs[0]);
+/** One list for every tab, so the header and scroll position survive a tab switch. */
+export function ArtistProfileContent({ artist }: { artist: ArtistProfileResponse }) {
   const tabBarInset = useTabBarInset();
-  const insets = useSafeAreaInsets();
-  const { togglePlaying, toggleShuffle, toggleTrack } =
-    useArtistPlayback(artist);
+  const [selectedTab, setSelectedTab] = useState<string | null>(null);
 
-  function openClipPreview() {
-    const previewClip =
-      artist.clips.find(
-        (clip) => clip.imageKey === artist.clipPreviewImageKey,
-      ) ?? artist.clips[0];
+  const activeTab = selectedTab ?? artist.tabs[0] ?? '';
+  const sectionEntries = buildSectionEntries(artist, activeTab);
 
-    if (previewClip) {
-      showClipPreview(previewClip);
-    }
-  }
-
-  function renderTabRow(row: ArtistTabRow) {
-    switch (row.kind) {
-      case 'popular-heading':
-        return <PopularHeading />;
+  function renderSectionEntry({ item: entry }: { item: ArtistSectionEntry }) {
+    switch (entry.kind) {
       case 'track':
-        return (
-          <PopularTrackRow
-            track={row.track}
-            isActive={row.track.id === artist.playback.activeTrackId}
-            isPlaying={artist.playback.isPlaying}
-            onPress={() => toggleTrack(row.track.id)}
-          />
-        );
+        return <PopularTrackRow track={entry.track} playback={artist.playback} />;
       case 'clip':
-        return (
-          <ClipRow
-            clip={row.clip}
-            onPress={() => showClipPreview(row.clip)}
-          />
-        );
+        return <ClipRow clip={entry.clip} />;
       case 'event':
-        return <EventRow event={row.event} />;
+        return <EventRow event={entry.event} />;
       case 'merch':
-        return <MerchRow merchItem={row.merchItem} />;
+        return <MerchRow merch={entry.merch} />;
     }
   }
 
   return (
     <FlatList
-      testID="artist-profile-list"
-      data={buildArtistTabRows(artist, activeTab)}
-      keyExtractor={(row) => row.key}
-      // The hero runs under the status bar, so insets are applied by hand.
-      contentInsetAdjustmentBehavior="never"
-      automaticallyAdjustsScrollIndicatorInsets={false}
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={{ paddingBottom: tabBarInset + insets.bottom }}
+      testID="artist-profile"
+      data={sectionEntries}
+      keyExtractor={(entry) => entry.id}
+      renderItem={renderSectionEntry}
       ListHeaderComponent={
-        <>
-          <ArtistHero name={artist.name} heroImageKey={artist.heroImageKey} />
-          <ArtistActions
-            artist={artist}
-            onPressClipPreview={openClipPreview}
-            onToggleShuffle={toggleShuffle}
-            onTogglePlaying={togglePlaying}
-          />
-          <ArtistTabs
-            tabs={artist.tabs}
-            activeTab={activeTab}
-            onSelectTab={setActiveTab}
-          />
-        </>
+        <ArtistHeader
+          artist={artist}
+          activeTab={activeTab}
+          sectionHeading={sectionEntries[0]?.kind === 'track' ? 'Popular' : null}
+          onSelectTab={setSelectedTab}
+        />
       }
-      renderItem={({ item: row }) => renderTabRow(row)}
+      ListEmptyComponent={<StatusMessage title={`No ${activeTab.toLowerCase()} available`} />}
+      contentInsetAdjustmentBehavior="never"
+      contentContainerStyle={{ paddingBottom: tabBarInset + spacing.lg }}
+      scrollIndicatorInsets={{ bottom: tabBarInset }}
     />
   );
 }

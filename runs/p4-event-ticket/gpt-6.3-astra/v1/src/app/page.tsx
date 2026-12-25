@@ -1,37 +1,65 @@
 import Image from 'next/image';
+import { Community } from '@/features/community/community';
+import { AboutEvent, EventOverview } from '@/features/event/event-details';
+import { ContactHost, InviteFriend, ReportEvent } from '@/features/messages/dialogs';
+import { Header } from '@/features/navigation/header';
+import { RegistrationCard } from '@/features/registration/registration-card';
 import { fetchEventDetail, fetchEventTicket, fetchViewer } from '@/lib/api/client';
-import { Navigation } from '@/features/event/navigation';
-import { EventDetails, About } from '@/features/event/details';
-import { Registration } from '@/features/event/registration';
-import { Community } from '@/features/event/community';
 
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
   const [viewer, event, ticket] = await Promise.all([
-    fetchViewer(), fetchEventDetail(), fetchEventTicket(),
+    fetchViewer(),
+    fetchEventDetail(),
+    fetchEventTicket(),
   ]);
 
   return (
     <>
-      <Navigation viewer={viewer} eventTitle={event.title} />
-      <main className="mx-auto grid max-w-[1016px] items-start gap-y-7 px-5 pt-5 pb-20 md:grid-cols-[minmax(240px,34%)_minmax(0,1fr)] md:grid-rows-[max-content_1fr] md:gap-x-9 md:pt-12 lg:grid-cols-[330px_1fr] lg:gap-x-16">
-        <div className="relative isolate mx-auto w-full max-w-md">
-          <div
-            aria-hidden
-            className="absolute -inset-[5%] -z-10 rounded-full opacity-30 blur-2xl"
-            style={{ background: `radial-gradient(${event.themeColor} 32%, transparent 72%)` }}
+      <title>{event.title}</title>
+      <Header viewer={viewer} />
+
+      <main className="mx-auto grid w-[calc(100%-2.5rem)] max-w-[976px] items-start gap-6 pt-4 pb-16 md:w-[calc(100%-4rem)] md:grid-cols-[33.8%_1fr] md:gap-x-[6%] md:pt-10">
+        <aside className="max-md:contents">
+          <div className="relative isolate">
+            <div
+              aria-hidden
+              className="absolute -inset-4 -z-10 opacity-25 blur-2xl"
+              style={{ background: `radial-gradient(ellipse, ${event.themeColor} 50%, transparent 85%)` }}
+            />
+            <Image
+              src={event.coverImageUrl}
+              alt={event.title}
+              width={658}
+              height={658}
+              sizes="(min-width: 1040px) 330px, (min-width: 768px) 34vw, 100vw"
+              className="aspect-square w-full rounded-3xl"
+              preload
+            />
+          </div>
+
+          <div className="order-last md:mt-6">
+            <Community presentedBy={event.presentedBy} hostedBy={event.hostedBy} going={event.going} />
+            <div className="mt-5 flex flex-col items-start gap-2 md:gap-0">
+              <ContactHost />
+              <ReportEvent />
+            </div>
+          </div>
+        </aside>
+
+        <article className="min-w-0 space-y-7">
+          <EventOverview featuredIn={event.featuredIn} title={event.title} schedule={event.schedule} venue={event.venue} />
+
+          <RegistrationCard
+            registration={event.registration}
+            ticket={ticket}
+            startsInLabel={event.schedule.startsInLabel}
+            invite={<InviteFriend />}
           />
-          <Image src={event.coverImageUrl} alt={event.title} width={660} height={660}
-            preload sizes="(min-width: 1024px) 330px, (min-width: 768px) 34vw, 100vw"
-            className="aspect-square w-full rounded-[22px] object-cover" />
-        </div>
-        <article className="min-w-0 space-y-8 md:col-start-2 md:row-span-2 md:row-start-1">
-          <EventDetails event={event} />
-          <Registration registration={event.registration} ticket={ticket} startsInLabel={event.schedule.startsInLabel} />
-          <About about={event.about} />
+
+          <AboutEvent about={event.about} />
         </article>
-        <Community event={event} />
       </main>
     </>
   );

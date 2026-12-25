@@ -1,1 +1,0 @@
-The implementation satisfies the specified behavior, including TTL expiration, conditional operations, ordered scans, and nested transaction semantics. `cargo test` passed all 14 integration tests with zero failures and no warnings. COUNTS: H=0 M=0 L=0

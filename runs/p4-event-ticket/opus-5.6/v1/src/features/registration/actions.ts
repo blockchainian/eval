@@ -2,55 +2,42 @@
 
 import { z } from 'zod';
 import {
+  friendEmailSchema,
+  reminderChannelSchema,
+} from '@/features/registration/schemas';
+import {
   cancelEventRegistration,
   inviteFriendToEvent,
   restoreEventRegistration,
   updateReminderPreference,
 } from '@/lib/api/client';
-import { eventSlugSchema } from '@/lib/api/event-slug-schema';
-import { runMutation, toTextFormState } from '@/lib/api/run-mutation';
-import type { MutationResult, TextFormState } from '@/types/mutation';
+import { runMutation, submitTextField } from '@/lib/api/mutation';
+import type { ActionResult, SubmissionState } from '@/types/action';
+import type { ReminderChannel } from '@/types/event';
 
-const reminderPreferenceSchema = z.object({
-  eventSlug: eventSlugSchema,
-  reminderChannel: z.enum(['Email', 'SMS', 'None'], 'Choose Email, SMS, or None.'),
-});
+const noInputSchema = z.undefined();
 
-const friendInvitationSchema = z.object({
-  eventSlug: eventSlugSchema,
-  email: z
-    .string('Please provide a valid email address.')
-    .trim()
-    .pipe(z.email('Please provide a valid email address.')),
-});
-
-export async function cancelRegistrationAction(eventSlug: string): Promise<MutationResult> {
-  return runMutation(eventSlugSchema, eventSlug, cancelEventRegistration);
+export async function cancelRegistration(): Promise<ActionResult> {
+  return runMutation(noInputSchema, undefined, () => cancelEventRegistration());
 }
 
-export async function restoreRegistrationAction(eventSlug: string): Promise<MutationResult> {
-  return runMutation(eventSlugSchema, eventSlug, restoreEventRegistration);
+export async function restoreRegistration(): Promise<ActionResult> {
+  return runMutation(noInputSchema, undefined, () => restoreEventRegistration());
 }
 
-export async function updateReminderChannelAction(
-  reminderPreference: z.infer<typeof reminderPreferenceSchema>,
-): Promise<MutationResult> {
-  return runMutation(
-    reminderPreferenceSchema,
-    reminderPreference,
-    ({ eventSlug, reminderChannel }) => updateReminderPreference(reminderChannel, eventSlug),
+export async function changeReminderChannel(
+  reminderChannel: ReminderChannel,
+): Promise<ActionResult> {
+  return runMutation(reminderChannelSchema, reminderChannel, (validChannel) =>
+    updateReminderPreference(validChannel),
   );
 }
 
-export async function inviteFriendAction(
-  _previousState: TextFormState,
+export async function inviteFriend(
+  _previous: SubmissionState,
   formData: FormData,
-): Promise<TextFormState> {
-  const result = await runMutation(
-    friendInvitationSchema,
-    Object.fromEntries(formData),
-    ({ eventSlug, email }) => inviteFriendToEvent(email, eventSlug),
+): Promise<SubmissionState> {
+  return submitTextField(formData, 'email', friendEmailSchema, (email) =>
+    inviteFriendToEvent(email),
   );
-
-  return toTextFormState(result, formData.get('email'));
 }

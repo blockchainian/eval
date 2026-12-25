@@ -4,10 +4,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
+import { useReducedMotion } from 'react-native-reanimated';
 import { colors } from '@/theme';
 
 export default function RootLayout() {
+  const reduceMotion = useReducedMotion();
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -21,12 +23,13 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={styles.root}>
-      <SafeAreaProvider>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <QueryClientProvider client={queryClient}>
           <StatusBar style="light" />
           <Stack
             screenOptions={{
               headerShown: false,
+              animation: reduceMotion ? 'none' : 'default',
               contentStyle: { backgroundColor: colors.background },
             }}
           />

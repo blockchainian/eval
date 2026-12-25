@@ -10,10 +10,30 @@ import {
   waitFor,
 } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { ArtistProfileScreen } from '@/screens/artist-profile-screen';
-import { SearchDiscoverScreen } from '@/screens/search-discover-screen';
-import { SearchResultsScreen } from '@/screens/search-results-screen';
-import type { ArtistProfileResponse, PlaybackState } from '@/types/music';
+import SearchDiscoverScreen from '@/app/(tabs)/search/index';
+import SearchResultsScreen from '@/app/(tabs)/search/results';
+import ArtistProfileScreen from '@/app/(tabs)/search/artist/[slug]';
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockRouteParams: Record<string, string> = {};
+
+jest.mock('expo-router', () => ({
+  router: {
+    push: (...args: unknown[]) => mockPush(...args),
+    back: (...args: unknown[]) => mockBack(...args),
+    replace: (...args: unknown[]) => mockReplace(...args),
+    canGoBack: () => true,
+  },
+  useRouter: () => ({
+    push: (...args: unknown[]) => mockPush(...args),
+    back: (...args: unknown[]) => mockBack(...args),
+    replace: (...args: unknown[]) => mockReplace(...args),
+    canGoBack: () => true,
+  }),
+  useLocalSearchParams: () => mockRouteParams,
+}));
 
 const INITIAL_METRICS = {
   frame: { x: 0, y: 0, width: 393, height: 852 },
@@ -47,7 +67,6 @@ function findAvailablePort(): Promise<number> {
 
 async function waitForHealth(baseUrl: string, timeoutMs = 5000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-
   while (Date.now() < deadline) {
     try {
       const response = await fetch(`${baseUrl}/api/health`);
@@ -78,25 +97,15 @@ function createTestQueryClient(): QueryClient {
   });
 }
 
-async function renderWithProviders(element: ReactElement) {
-  const queryClient = createTestQueryClient();
-  const result = await render(
+function renderWithProviders(ui: ReactElement, queryClient: QueryClient) {
+  return render(
     <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
-      <QueryClientProvider client={queryClient}>{element}</QueryClientProvider>
+      <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
     </SafeAreaProvider>,
   );
-
-  return {
-    ...result,
-    queryClient,
-    async cleanup() {
-      await result.unmount();
-      queryClient.clear();
-    },
-  };
 }
 
-describe('Music Discovery integration', () => {
+describe('Music Discovery integration flow', () => {
   let apiProcess: ChildProcess | null = null;
   let baseUrl = '';
   const previousApiUrl = process.env.EXPO_PUBLIC_API_URL;
@@ -120,9 +129,16 @@ describe('Music Discovery integration', () => {
   });
 
   beforeEach(async () => {
+    mockPush.mockReset();
+    mockBack.mockReset();
+    mockReplace.mockReset();
+    mockRouteParams = {};
     process.env.EXPO_PUBLIC_API_URL = baseUrl;
-    const response = await fetch(`${baseUrl}/api/reset`, { method: 'POST' });
-    expect(response.ok).toBe(true);
+
+    const resetResponse = await fetch(`${baseUrl}/api/reset`, {
+      method: 'POST',
+    });
+    expect(resetResponse.ok).toBe(true);
   });
 
   afterAll(async () => {
@@ -141,405 +157,251 @@ describe('Music Discovery integration', () => {
     }
   });
 
-  describe('Initial render and live data binding', () => {
-    it('renders live API-backed copy, categories, counts, and tracks across all three screens', async () => {
-      const screen1 = await renderWithProviders(<SearchDiscoverScreen />);
+  describe('Screen 1: Search Home', () => {
+    it('renders live discover sections and navigates on search bar and tile taps', async () => {
+      const queryClient = createTestQueryClient();
+      await renderWithProviders(<SearchDiscoverScreen />, queryClient);
 
       await waitFor(() => {
-        expect(
-          screen.getByText('What do you want to listen to?'),
-        ).toBeTruthy();
+        expect(screen.getByText('What do you want to listen to?')).toBeTruthy();
       });
 
       expect(screen.getByText('A')).toBeTruthy();
-      expect(screen.getByText('Start browsing')).toBeTruthy();
       expect(screen.getByText('Music')).toBeTruthy();
       expect(screen.getByText('Podcasts')).toBeTruthy();
-      expect(screen.getByText('Audiobooks')).toBeTruthy();
-      expect(screen.getByText('Live Events')).toBeTruthy();
-      expect(screen.getByText('Discover something new')).toBeTruthy();
       expect(screen.getByText('Music for you')).toBeTruthy();
       expect(screen.getByText('#avoidant')).toBeTruthy();
-      expect(screen.getByText('#sad girl')).toBeTruthy();
-      expect(screen.getByText('Browse all')).toBeTruthy();
       expect(screen.getByText('2025 in Music')).toBeTruthy();
-      expect(screen.getByText('2025 in Podcasts')).toBeTruthy();
-      await screen1.cleanup();
 
-      const screen2 = await renderWithProviders(
-        <SearchResultsScreen initialQuery="laufey" />,
-      );
+      await fireEvent.press(screen.getByTestId('search-home-search-bar'));
+      expect(mockPush).toHaveBeenCalledWith('/search/results');
+
+      await fireEvent.press(screen.getByTestId('browse-tile-cat_music'));
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/search/results',
+        params: { q: 'laufey' },
+      });
+
+      queryClient.clear();
+    });
+  });
+
+  describe('Screen 2: Search Results, Filters & Edge States', () => {
+    it('renders live search results, switches filter chips, and resets active chip to all', async () => {
+      mockRouteParams = { q: 'laufey' };
+      const queryClient = createTestQueryClient();
+      await renderWithProviders(<SearchResultsScreen />, queryClient);
 
       await waitFor(() => {
         expect(screen.getByText('Featuring Laufey')).toBeTruthy();
       });
 
-      expect(screen.getByText('Artist')).toBeTruthy();
-      expect(
-        screen.getByText('Event • Madison Square Garden, New York'),
-      ).toBeTruthy();
-      expect(screen.getByText('This Is Laufey')).toBeTruthy();
-      expect(screen.getByText('Laufey Radio')).toBeTruthy();
       expect(screen.getByText('From The Start')).toBeTruthy();
       expect(screen.getByText('A Very Laufey Holiday')).toBeTruthy();
-      expect(screen.getByText('Lover Girl')).toBeTruthy();
-      expect(screen.getByText('Best Laufey songs')).toBeTruthy();
-      expect(screen.getByText('Santa Baby')).toBeTruthy();
-      expect(screen.getByText('Songs')).toBeTruthy();
-      expect(screen.getByText('Artists')).toBeTruthy();
-      expect(screen.getByText('Albums')).toBeTruthy();
-      expect(screen.getByText('Playlists')).toBeTruthy();
-      expect(screen.getByText('Profiles')).toBeTruthy();
-      await screen2.cleanup();
+      expect(screen.getByText('This Is Laufey')).toBeTruthy();
 
-      const screen3 = await renderWithProviders(
-        <ArtistProfileScreen slug="laufey" />,
+      await fireEvent.press(screen.getByTestId('search-filter-chip-songs'));
+      await waitFor(() => {
+        expect(screen.getByText('Winter Wonderland')).toBeTruthy();
+      });
+      expect(screen.queryByText('A Very Laufey Holiday')).toBeNull();
+
+      await fireEvent.press(screen.getByTestId('search-filter-chip-albums'));
+      await waitFor(() => {
+        expect(screen.getByText('A Very Laufey Holiday')).toBeTruthy();
+      });
+      expect(screen.queryByText('From The Start')).toBeNull();
+
+      await fireEvent.press(screen.getByTestId('search-filter-chip-profiles'));
+      await waitFor(() => {
+        expect(screen.getByText('Laufey Listeners Club')).toBeTruthy();
+      });
+
+      // Tapping active filter resets back to 'all'.
+      await fireEvent.press(screen.getByTestId('search-filter-chip-profiles'));
+      await waitFor(() => {
+        expect(screen.getByText('Featuring Laufey')).toBeTruthy();
+      });
+
+      queryClient.clear();
+    });
+
+    it('handles clearing query, no-results state, and API error state', async () => {
+      mockRouteParams = { q: 'laufey' };
+      const queryClient = createTestQueryClient();
+      await renderWithProviders(<SearchResultsScreen />, queryClient);
+
+      await waitFor(() => {
+        expect(screen.getByText('From The Start')).toBeTruthy();
+      });
+
+      await fireEvent.press(screen.getByTestId('search-results-clear-button'));
+      await waitFor(() => {
+        expect(screen.queryByText('From The Start')).toBeNull();
+      });
+
+      await fireEvent.changeText(
+        screen.getByTestId('search-results-input'),
+        'zzzznonexistent',
       );
+      await waitFor(() => {
+        expect(screen.getByText(/No results/i)).toBeTruthy();
+      });
+
+      // Point to an unreachable port to verify real error handling.
+      process.env.EXPO_PUBLIC_API_URL = 'http://127.0.0.1:1';
+      await fireEvent.changeText(
+        screen.getByTestId('search-results-input'),
+        'trigger-error',
+      );
+      await waitFor(() => {
+        expect(screen.getByText(/Something went wrong/i)).toBeTruthy();
+      });
+
+      queryClient.clear();
+    });
+  });
+
+  describe('Cross-Screen Persistence: Follow & Save', () => {
+    it('persists Follow and Save mutations between Screen 2 and Screen 3', async () => {
+      mockRouteParams = { q: 'laufey' };
+      const queryClient = createTestQueryClient();
+      const firstRender = await renderWithProviders(
+        <SearchResultsScreen />,
+        queryClient,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('top-artist-follow-button')).toBeTruthy();
+      });
+
+      await fireEvent.press(screen.getByTestId('top-artist-follow-button'));
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('top-artist-follow-button').props.accessibilityState
+            .selected,
+        ).toBe(true);
+      });
+
+      await fireEvent.press(screen.getByTestId('upcoming-event-save-button'));
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('upcoming-event-save-button').props
+            .accessibilityState.selected,
+        ).toBe(true);
+      });
+
+      await firstRender.unmount();
+      queryClient.clear();
+
+      // Mount Screen 3 with a fresh QueryClient to prove server-side persistence.
+      mockRouteParams = { slug: 'laufey' };
+      const secondQueryClient = createTestQueryClient();
+      await renderWithProviders(<ArtistProfileScreen />, secondQueryClient);
 
       await waitFor(() => {
         expect(screen.getByText('36.2M monthly listeners')).toBeTruthy();
       });
 
-      expect(screen.getByText('Laufey')).toBeTruthy();
-      expect(screen.getByText('Popular')).toBeTruthy();
-      expect(screen.getByText('From The Start')).toBeTruthy();
-      expect(screen.getByText('937,554,546')).toBeTruthy();
-      expect(screen.getByText('Winter Wonderland')).toBeTruthy();
-      expect(screen.getByText('172,661,391')).toBeTruthy();
-      expect(screen.getByText('Lover Girl')).toBeTruthy();
-      expect(screen.getByText('Video • 126,318,780')).toBeTruthy();
-      expect(screen.getByText('Falling Behind')).toBeTruthy();
-      expect(screen.getByText('454,892,464')).toBeTruthy();
-      expect(screen.getByText('Santa Baby')).toBeTruthy();
-      expect(screen.getByText('68,819,412')).toBeTruthy();
-      await screen3.cleanup();
+      expect(
+        screen.getByTestId('artist-follow-button').props.accessibilityState
+          .selected,
+      ).toBe(true);
+
+      await fireEvent.press(screen.getByTestId('artist-tab-events'));
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('artist-event-save-event_laufey_msg_dec12').props
+            .accessibilityState.selected,
+        ).toBe(true);
+      });
+
+      secondQueryClient.clear();
     });
   });
 
-  describe('Search, filter chips, and edge states', () => {
-    it('updates results on live typing, toggles all filter chips, and resets to all', async () => {
-      const mounted = await renderWithProviders(
-        <SearchResultsScreen initialQuery="laufey" />,
-      );
+  describe('Screen 3: Artist Profile Tabs & Playback Controls', () => {
+    it('switches Music/Clips/Events/Merch tabs and persists playback controls', async () => {
+      mockRouteParams = { slug: 'laufey' };
+      const queryClient = createTestQueryClient();
+      await renderWithProviders(<ArtistProfileScreen />, queryClient);
 
       await waitFor(() => {
-        expect(screen.getByText('Featuring Laufey')).toBeTruthy();
-      });
-
-      const searchInput = screen.getByLabelText('Search catalog');
-      await fireEvent.changeText(searchInput, 'falling behind');
-
-      await waitFor(() => {
-        expect(screen.getByText('Falling Behind')).toBeTruthy();
-        expect(screen.queryByText('A Very Laufey Holiday')).toBeNull();
-      });
-
-      await fireEvent.changeText(searchInput, 'laufey');
-
-      await waitFor(() => {
-        expect(screen.getByText('Featuring Laufey')).toBeTruthy();
-      });
-
-      await fireEvent.press(screen.getByText('Songs'));
-      await waitFor(() => {
-        expect(screen.getByText('Winter Wonderland')).toBeTruthy();
-        expect(screen.queryByText('A Very Laufey Holiday')).toBeNull();
-        expect(screen.queryByText('Featuring Laufey')).toBeNull();
-      });
-
-      await fireEvent.press(screen.getByText('Artists'));
-      await waitFor(() => {
-        expect(screen.getByLabelText('Follow Laufey')).toBeTruthy();
-        expect(screen.queryByText('From The Start')).toBeNull();
-      });
-
-      await fireEvent.press(screen.getByText('Albums'));
-      await waitFor(() => {
-        expect(screen.getByText('A Very Laufey Holiday')).toBeTruthy();
-        expect(screen.queryByText('From The Start')).toBeNull();
-      });
-
-      await fireEvent.press(screen.getByText('Playlists'));
-      await waitFor(() => {
-        expect(screen.getByText('Best Laufey songs')).toBeTruthy();
-        expect(screen.getByText('This Is Laufey')).toBeTruthy();
-        expect(screen.queryByText('A Very Laufey Holiday')).toBeNull();
-      });
-
-      await fireEvent.press(screen.getByText('Profiles'));
-      await waitFor(() => {
-        expect(screen.getByText('Laufey Listeners Club')).toBeTruthy();
-        expect(screen.queryByText('Best Laufey songs')).toBeNull();
-      });
-
-      await fireEvent.press(screen.getByText('Profiles'));
-      await waitFor(() => {
-        expect(screen.getByText('Featuring Laufey')).toBeTruthy();
         expect(screen.getByText('From The Start')).toBeTruthy();
-        expect(screen.getByLabelText('Follow Laufey')).toBeTruthy();
       });
 
-      await mounted.cleanup();
-    });
+      expect(screen.getByText('937,554,546')).toBeTruthy();
 
-    it('renders empty prompt on clear, no-results for non-matching query, and error state when API is unreachable', async () => {
-      const mounted = await renderWithProviders(
-        <SearchResultsScreen initialQuery="laufey" />,
-      );
-
-      await waitFor(() => {
-        expect(screen.getByText('Featuring Laufey')).toBeTruthy();
-      });
-
-      await fireEvent.press(screen.getByLabelText('Clear search'));
-
+      // Toggle Shuffle.
+      await fireEvent.press(screen.getByTestId('artist-shuffle-button'));
       await waitFor(() => {
         expect(
-          screen.getByText('Search for songs, artists, albums, or playlists'),
-        ).toBeTruthy();
+          screen.getByTestId('artist-shuffle-button').props.accessibilityState
+            .selected,
+        ).toBe(true);
       });
 
-      const searchInput = screen.getByLabelText('Search catalog');
-      await fireEvent.changeText(searchInput, 'zzzznonexistent');
-
+      // Press Play -> starts track 1.
+      await fireEvent.press(screen.getByTestId('artist-play-button'));
       await waitFor(() => {
         expect(
-          screen.getByText('No results found for “zzzznonexistent”'),
-        ).toBeTruthy();
+          screen.getByTestId('artist-play-button').props.accessibilityState
+            .selected,
+        ).toBe(true);
       });
+      expect(
+        screen.getByTestId('artist-track-row-track_from_the_start').props
+          .accessibilityState.selected,
+      ).toBe(true);
 
-      await mounted.cleanup();
-
-      const unreachablePort = await findAvailablePort();
-      process.env.EXPO_PUBLIC_API_URL = `http://127.0.0.1:${unreachablePort}`;
-
-      try {
-        const errorScreen = await renderWithProviders(
-          <SearchResultsScreen initialQuery="laufey" />,
-        );
-
-        await waitFor(() => {
-          expect(
-            screen.getByText('Unable to load search results.'),
-          ).toBeTruthy();
-        });
-        expect(screen.getByText('Retry')).toBeTruthy();
-
-        await errorScreen.cleanup();
-      } finally {
-        process.env.EXPO_PUBLIC_API_URL = baseUrl;
-      }
-    });
-  });
-
-  describe('Cross-screen follow and save persistence', () => {
-    it('persists follow state bidirectionally between SearchResultsScreen and ArtistProfileScreen', async () => {
-      const resultsScreen = await renderWithProviders(
-        <SearchResultsScreen initialQuery="laufey" />,
-      );
-
-      await waitFor(() => {
-        expect(screen.getByLabelText('Follow Laufey')).toBeTruthy();
-      });
-
-      await fireEvent.press(screen.getByLabelText('Follow Laufey'));
-
-      await waitFor(() => {
-        expect(screen.getByLabelText('Unfollow Laufey')).toBeTruthy();
-        expect(screen.getByText('Following')).toBeTruthy();
-      });
-      await resultsScreen.cleanup();
-
-      const artistScreen = await renderWithProviders(
-        <ArtistProfileScreen slug="laufey" />,
-      );
-
-      await waitFor(() => {
-        expect(screen.getByLabelText('Unfollow Laufey')).toBeTruthy();
-        expect(screen.getByText('Following')).toBeTruthy();
-      });
-
-      await fireEvent.press(screen.getByLabelText('Unfollow Laufey'));
-
-      await waitFor(() => {
-        expect(screen.getByLabelText('Follow Laufey')).toBeTruthy();
-        expect(screen.getByText('Follow')).toBeTruthy();
-      });
-      await artistScreen.cleanup();
-
-      const resultsScreenAgain = await renderWithProviders(
-        <SearchResultsScreen initialQuery="laufey" />,
-      );
-
-      await waitFor(() => {
-        expect(screen.getByLabelText('Follow Laufey')).toBeTruthy();
-        expect(screen.getByText('Follow')).toBeTruthy();
-      });
-      await resultsScreenAgain.cleanup();
-    });
-
-    it('persists saved song and event state from SearchResultsScreen to ArtistProfileScreen', async () => {
-      const resultsScreen = await renderWithProviders(
-        <SearchResultsScreen initialQuery="laufey" />,
-      );
-
-      await waitFor(() => {
-        expect(
-          screen.getByLabelText('Save From The Start to library'),
-        ).toBeTruthy();
-        expect(screen.getByLabelText('Save Laufey to library')).toBeTruthy();
-      });
-
+      // Select track 3 -> becomes active track.
       await fireEvent.press(
-        screen.getByLabelText('Save From The Start to library'),
+        screen.getByTestId('artist-track-row-track_lover_girl'),
       );
-      await fireEvent.press(screen.getByLabelText('Save Laufey to library'));
-
       await waitFor(() => {
         expect(
-          screen.getByLabelText('Remove From The Start from library'),
-        ).toBeTruthy();
-        expect(
-          screen.getByLabelText('Remove Laufey from library'),
-        ).toBeTruthy();
-      });
-      await resultsScreen.cleanup();
-
-      const artistResponse = await fetch(`${baseUrl}/api/artists/laufey`);
-      const artistPayload =
-        (await artistResponse.json()) as ArtistProfileResponse;
-      const savedTrack = artistPayload.popularTracks.find(
-        (track) => track.id === 'track_from_the_start',
-      );
-      expect(savedTrack?.isSaved).toBe(true);
-
-      const artistScreen = await renderWithProviders(
-        <ArtistProfileScreen slug="laufey" />,
-      );
-
-      await waitFor(() => {
-        expect(screen.getByText('Events')).toBeTruthy();
+          screen.getByTestId('artist-track-row-track_lover_girl').props
+            .accessibilityState.selected,
+        ).toBe(true);
       });
 
-      await fireEvent.press(screen.getByText('Events'));
-
-      await waitFor(() => {
-        expect(screen.getByText('Upcoming Events')).toBeTruthy();
-        expect(
-          screen.getByLabelText('Remove Laufey from library'),
-        ).toBeTruthy();
-        expect(screen.getByLabelText('Save Laufey to library')).toBeTruthy();
-      });
-      await artistScreen.cleanup();
-    });
-  });
-
-  describe('Artist profile tabs and playback controls', () => {
-    it('switches Music, Clips, Events, and Merch tabs with live API-backed items', async () => {
-      const mounted = await renderWithProviders(
-        <ArtistProfileScreen slug="laufey" />,
-      );
-
-      await waitFor(() => {
-        expect(screen.getByText('Popular')).toBeTruthy();
-      });
-      expect(screen.getByText('From The Start')).toBeTruthy();
-
-      await fireEvent.press(screen.getByText('Clips'));
-      await waitFor(() => {
-        expect(screen.getByText('Behind the Scenes at Studio')).toBeTruthy();
-        expect(screen.getByText('0:28')).toBeTruthy();
-        expect(screen.getByText('Lover Girl Acoustic Preview')).toBeTruthy();
-        expect(screen.getByText('0:34')).toBeTruthy();
-      });
-
-      await fireEvent.press(screen.getByText('Events'));
-      await waitFor(() => {
-        expect(screen.getByText('Upcoming Events')).toBeTruthy();
-        expect(
-          screen.getByText('Madison Square Garden, New York'),
-        ).toBeTruthy();
-        expect(screen.getByText('Royal Albert Hall, London')).toBeTruthy();
-      });
-
-      await fireEvent.press(screen.getByText('Merch'));
-      await waitFor(() => {
-        expect(screen.getByText('A Very Laufey Holiday Vinyl')).toBeTruthy();
-        expect(screen.getByText('$34.00')).toBeTruthy();
-        expect(screen.getByText('From The Start Canvas Tote')).toBeTruthy();
-        expect(screen.getByText('$28.00')).toBeTruthy();
-      });
-
-      await fireEvent.press(screen.getByText('Music'));
-      await waitFor(() => {
-        expect(screen.getByText('Popular')).toBeTruthy();
-        expect(screen.getByText('Lover Girl')).toBeTruthy();
-      });
-
-      await mounted.cleanup();
-    });
-
-    it('toggles shuffle, plays track 1, switches active track, and pauses against the mock API', async () => {
-      const mounted = await renderWithProviders(
-        <ArtistProfileScreen slug="laufey" />,
-      );
-
-      await waitFor(() => {
-        expect(screen.getByLabelText('Toggle shuffle')).toBeTruthy();
-        expect(screen.getByLabelText('Play')).toBeTruthy();
-      });
-
-      await fireEvent.press(screen.getByLabelText('Toggle shuffle'));
-
-      await waitFor(async () => {
-        const res = await fetch(`${baseUrl}/api/playback/state`);
-        const state = (await res.json()) as PlaybackState;
-        expect(state.shuffleEnabled).toBe(true);
-      });
-
-      await fireEvent.press(screen.getByLabelText('Play'));
-
-      await waitFor(() => {
-        expect(screen.getByLabelText('Pause')).toBeTruthy();
-      });
-
-      const afterPlayRes = await fetch(`${baseUrl}/api/playback/state`);
-      const afterPlayState = (await afterPlayRes.json()) as PlaybackState;
-      expect(afterPlayState).toEqual({
-        activeTrackId: 'track_from_the_start',
+      // Verify server playback state directly.
+      const playbackRes = await fetch(`${baseUrl}/api/playback/state`);
+      const playbackJson = (await playbackRes.json()) as {
+        activeTrackId: string | null;
+        isPlaying: boolean;
+        shuffleEnabled: boolean;
+      };
+      expect(playbackJson).toEqual({
+        activeTrackId: 'track_lover_girl',
         isPlaying: true,
         shuffleEnabled: true,
       });
 
-      await fireEvent.press(
-        screen.getByLabelText('Lover Girl, 126,318,780 plays'),
-      );
-
-      await waitFor(async () => {
-        const res = await fetch(`${baseUrl}/api/playback/state`);
-        const state = (await res.json()) as PlaybackState;
-        expect(state).toEqual({
-          activeTrackId: 'track_lover_girl',
-          isPlaying: true,
-          shuffleEnabled: true,
-        });
-      });
-
-      await fireEvent.press(screen.getByLabelText('Pause'));
-
+      // Switch tabs: Clips -> Events -> Merch -> Music.
+      await fireEvent.press(screen.getByTestId('artist-tab-clips'));
       await waitFor(() => {
-        expect(screen.getByLabelText('Play')).toBeTruthy();
+        expect(screen.getByText('Behind the Scenes at Studio')).toBeTruthy();
       });
 
-      const afterPauseRes = await fetch(`${baseUrl}/api/playback/state`);
-      const afterPauseState = (await afterPauseRes.json()) as PlaybackState;
-      expect(afterPauseState).toEqual({
-        activeTrackId: 'track_lover_girl',
-        isPlaying: false,
-        shuffleEnabled: true,
+      await fireEvent.press(screen.getByTestId('artist-tab-events'));
+      await waitFor(() => {
+        expect(
+          screen.getByText('Event • Royal Albert Hall, London'),
+        ).toBeTruthy();
       });
 
-      await mounted.cleanup();
+      await fireEvent.press(screen.getByTestId('artist-tab-merch'));
+      await waitFor(() => {
+        expect(screen.getByText('A Very Laufey Holiday Vinyl')).toBeTruthy();
+      });
+
+      await fireEvent.press(screen.getByTestId('artist-tab-music'));
+      await waitFor(() => {
+        expect(screen.getByText('Popular')).toBeTruthy();
+      });
+
+      queryClient.clear();
     });
   });
 });

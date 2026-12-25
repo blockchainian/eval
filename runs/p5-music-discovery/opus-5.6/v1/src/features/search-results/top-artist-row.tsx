@@ -2,9 +2,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { FollowButton } from '@/components/music/follow-button';
-import { FeedbackPressable } from '@/components/ui/feedback-pressable';
+import { PressableScale } from '@/components/ui/pressable-scale';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { colors, layout, spacing, typography } from '@/theme';
+import { colors, spacing, typography } from '@/theme';
 import type { TopArtistSummary } from '@/types/music';
 
 export interface TopArtistRowProps {
@@ -18,30 +18,24 @@ export function TopArtistRow({
   onOpenArtist,
   onToggleFollow,
 }: TopArtistRowProps) {
-  const artistDescription = [
-    artist.name,
-    artist.verified ? 'Verified' : null,
-    artist.subtitle,
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const verifiedSuffix = artist.verified ? ', verified' : '';
 
   return (
     <View style={styles.row}>
-      <FeedbackPressable
-        accessibilityLabel={artistDescription}
-        accessibilityHint="Opens the artist profile"
+      <PressableScale
+        testID="top-artist-row"
+        accessibilityRole="button"
+        accessibilityLabel={`${artist.name}${verifiedSuffix}, ${artist.subtitle}`}
         onPress={onOpenArtist}
         style={styles.artistLink}
-        testID="top-artist-row"
       >
         <Image
           source={IMAGE_ASSETS[artist.imageKey]}
-          style={styles.avatar}
           contentFit="cover"
+          style={styles.avatar}
         />
 
-        <View style={styles.labels}>
+        <View style={styles.details}>
           <View style={styles.nameLine}>
             <Text numberOfLines={1} style={styles.name}>
               {artist.name}
@@ -49,7 +43,7 @@ export function TopArtistRow({
             {artist.verified ? (
               <SymbolView
                 name="checkmark.seal.fill"
-                size={16}
+                size={15}
                 tintColor={colors.verifiedBlue}
               />
             ) : null}
@@ -58,13 +52,13 @@ export function TopArtistRow({
             {artist.subtitle}
           </Text>
         </View>
-      </FeedbackPressable>
+      </PressableScale>
 
       <FollowButton
         artistName={artist.name}
         isFollowing={artist.isFollowing}
-        minHeight={35}
         onToggleFollow={onToggleFollow}
+        style={styles.followButton}
       />
     </View>
   );
@@ -76,21 +70,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    paddingHorizontal: layout.screenGutter,
+    paddingHorizontal: spacing.lg,
   },
   artistLink: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    paddingVertical: spacing.sm,
   },
   avatar: {
     width: 48,
     height: 48,
     borderRadius: 24,
   },
-  labels: {
+  details: {
     flex: 1,
     gap: 2,
   },
@@ -101,12 +94,18 @@ const styles = StyleSheet.create({
   },
   name: {
     flexShrink: 1,
-    color: colors.textPrimary,
     fontSize: 16,
     fontWeight: '700',
+    color: colors.textPrimary,
   },
   subtitle: {
     ...typography.caption,
+    fontWeight: '400',
     color: colors.textSecondary,
+  },
+  followButton: {
+    minWidth: 73,
+    minHeight: 35,
+    borderRadius: 18,
   },
 });

@@ -1,169 +1,170 @@
-"""Splits filter expression text into tokens."""
+"""Splits a filter expression into tokens."""
 
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from enum import Enum
+from decimal import Decimal
+from enum import Enum, auto
 
+from .comparisons import Scalar
 from .errors import FilterSyntaxError
-from .predicates import Scalar
 
 
 class TokenKind(Enum):
-    IDENTIFIER = "identifier"
-    LITERAL = "literal"
-    AND = "AND"
-    OR = "OR"
-    NOT = "NOT"
-    IN = "IN"
-    CONTAINS = "CONTAINS"
-    LEFT_PARENTHESIS = "("
-    RIGHT_PARENTHESIS = ")"
-    LEFT_BRACKET = "["
-    RIGHT_BRACKET = "]"
-    COMMA = ","
-    DOT = "."
-    EQUAL = "=="
-    NOT_EQUAL = "!="
-    LESS = "<"
-    LESS_OR_EQUAL = "<="
-    GREATER = ">"
-    GREATER_OR_EQUAL = ">="
-    END = "end of input"
+    IDENTIFIER = auto()
+    LITERAL = auto()
+    AND = auto()
+    OR = auto()
+    NOT = auto()
+    IN = auto()
+    CONTAINS = auto()
+    EQUAL = auto()
+    NOT_EQUAL = auto()
+    LESS = auto()
+    LESS_OR_EQUAL = auto()
+    GREATER = auto()
+    GREATER_OR_EQUAL = auto()
+    LEFT_PARENTHESIS = auto()
+    RIGHT_PARENTHESIS = auto()
+    LEFT_BRACKET = auto()
+    RIGHT_BRACKET = auto()
+    COMMA = auto()
+    DOT = auto()
+    END = auto()
 
 
 @dataclass(frozen=True, slots=True)
 class Token:
-    """A lexical unit; `literal` is meaningful only for LITERAL tokens."""
-
     kind: TokenKind
     text: str
-    offset: int
+    position: int
     literal: Scalar = None
+    """The parsed value; meaningful only for `LITERAL` tokens."""
 
 
-_WHITESPACE = " \t\n\r"
-_WORD_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_NUMBER_PATTERN = re.compile(r"-?[0-9]+(?P<fraction>\.[0-9]+)?")
-
-_KEYWORD_OPERATORS = {
-    "and": TokenKind.AND,
-    "or": TokenKind.OR,
-    "not": TokenKind.NOT,
-    "in": TokenKind.IN,
-    "contains": TokenKind.CONTAINS,
+_WHITESPACE = re.compile(r"[ \t\n\r]*")
+_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_NUMBER = re.compile(r"-?[0-9]+(?P<fraction>\.[0-9]+)?")
+_SYMBOL = re.compile(r"==|!=|<=|>=|[<>()\[\],.]")
+_UNESCAPED_TEXT = {
+    '"': re.compile(r'[^"\\]*'),
+    "'": re.compile(r"[^'\\]*"),
 }
-_KEYWORD_LITERALS: dict[str, Scalar] = {"true": True, "false": False, "null": None}
 
-# Two-character symbols come first so that "<=" is not read as "<".
-_SYMBOLS = (
-    TokenKind.EQUAL,
-    TokenKind.NOT_EQUAL,
-    TokenKind.LESS_OR_EQUAL,
-    TokenKind.GREATER_OR_EQUAL,
-    TokenKind.LESS,
-    TokenKind.GREATER,
-    TokenKind.LEFT_PARENTHESIS,
-    TokenKind.RIGHT_PARENTHESIS,
-    TokenKind.LEFT_BRACKET,
-    TokenKind.RIGHT_BRACKET,
-    TokenKind.COMMA,
-    TokenKind.DOT,
-)
-
+_OPERATOR_KEYWORDS = {
+    "AND": TokenKind.AND,
+    "OR": TokenKind.OR,
+    "NOT": TokenKind.NOT,
+    "IN": TokenKind.IN,
+    "CONTAINS": TokenKind.CONTAINS,
+}
+_LITERAL_KEYWORDS: dict[str, Scalar] = {"TRUE": True, "FALSE": False, "NULL": None}
+_SYMBOL_KINDS = {
+    "==": TokenKind.EQUAL,
+    "!=": TokenKind.NOT_EQUAL,
+    "<": TokenKind.LESS,
+    "<=": TokenKind.LESS_OR_EQUAL,
+    ">": TokenKind.GREATER,
+    ">=": TokenKind.GREATER_OR_EQUAL,
+    "(": TokenKind.LEFT_PARENTHESIS,
+    ")": TokenKind.RIGHT_PARENTHESIS,
+    "[": TokenKind.LEFT_BRACKET,
+    "]": TokenKind.RIGHT_BRACKET,
+    ",": TokenKind.COMMA,
+    ".": TokenKind.DOT,
+}
 _ESCAPED_CHARACTERS = {"\\": "\\", '"': '"', "'": "'", "n": "\n", "t": "\t"}
 
 
-def iterate_tokens(source: str) -> Iterator[Token]:
-    """Yield tokens lazily, ending with an END token.
+def tokenize(expression: str) -> Iterator[Token]:
+    """Yield tokens lazily, ending with one `END` token.
 
     Laziness lets the parser report an earlier grammar error before a later
     lexical one.
     """
-    offset = 0
-    while offset < len(source):
-        if source[offset] in _WHITESPACE:
-            offset += 1
-            continue
+    position = _skip_whitespace(expression, 0)
 
-        token = _read_token(source, offset)
+    while position < len(expression):
+        token = _read_token(expression, position)
         yield token
-        offset += len(token.text)
+        position = _skip_whitespace(expression, position + len(token.text))
 
-    yield Token(TokenKind.END, "", len(source))
+    yield Token(TokenKind.END, "", len(expression))
 
 
-def _read_token(source: str, offset: int) -> Token:
-    word_match = _WORD_PATTERN.match(source, offset)
-    if word_match:
-        return _create_word_token(word_match.group(), offset)
+def _skip_whitespace(expression: str, position: int) -> int:
+    whitespace = _WHITESPACE.match(expression, position)
+    return whitespace.end() if whitespace else position
 
-    character = source[offset]
-    if character in "\"'":
-        return _read_string(source, offset)
 
-    number_match = _NUMBER_PATTERN.match(source, offset)
-    if number_match:
-        return _create_number_token(source, number_match)
+def _read_token(expression: str, position: int) -> Token:
+    if word := _WORD.match(expression, position):
+        return _create_word_token(word.group(), position)
 
-    for symbol in _SYMBOLS:
-        if source.startswith(symbol.value, offset):
-            return Token(symbol, symbol.value, offset)
+    if number := _NUMBER.match(expression, position):
+        return _create_number_token(number)
+
+    if symbol := _SYMBOL.match(expression, position):
+        return Token(_SYMBOL_KINDS[symbol.group()], symbol.group(), position)
+
+    character = expression[position]
+    if character in _UNESCAPED_TEXT:
+        return _read_string(expression, position)
 
     if character == "-":
-        raise FilterSyntaxError("expected a digit after '-'", offset)
-    raise FilterSyntaxError(f"unexpected character {character!r}", offset)
+        raise FilterSyntaxError("Expected a digit after '-'", position)
+
+    raise FilterSyntaxError(f"Unexpected character {character!r}", position)
 
 
-def _create_word_token(word: str, offset: int) -> Token:
-    keyword = word.lower()
-    if keyword in _KEYWORD_OPERATORS:
-        return Token(_KEYWORD_OPERATORS[keyword], word, offset)
-    if keyword in _KEYWORD_LITERALS:
-        return Token(TokenKind.LITERAL, word, offset, _KEYWORD_LITERALS[keyword])
-    return Token(TokenKind.IDENTIFIER, word, offset)
+def _create_word_token(word: str, position: int) -> Token:
+    keyword = word.upper()
+
+    if keyword in _OPERATOR_KEYWORDS:
+        return Token(_OPERATOR_KEYWORDS[keyword], word, position)
+
+    if keyword in _LITERAL_KEYWORDS:
+        return Token(TokenKind.LITERAL, word, position, _LITERAL_KEYWORDS[keyword])
+
+    return Token(TokenKind.IDENTIFIER, word, position)
 
 
-def _create_number_token(source: str, number_match: re.Match[str]) -> Token:
-    text = number_match.group()
-    offset = number_match.start()
-    if number_match.group("fraction"):
-        return Token(TokenKind.LITERAL, text, offset, float(text))
+def _create_number_token(number: re.Match[str]) -> Token:
+    text = number.group()
 
-    if source.startswith(".", number_match.end()):
-        raise FilterSyntaxError("expected a digit after '.'", number_match.end())
+    if number["fraction"]:
+        return Token(TokenKind.LITERAL, text, number.start(), float(text))
 
-    try:
-        integer = int(text)
-    except ValueError as error:
-        # Python caps the number of digits it converts from text.
-        raise FilterSyntaxError("integer literal is too long", offset) from error
-    return Token(TokenKind.LITERAL, text, offset, integer)
+    if number.string.startswith(".", number.end()):
+        raise FilterSyntaxError("Expected a digit after the decimal point", number.end())
+
+    # int(text) rejects literals above the interpreter's digit limit; Decimal is exact.
+    return Token(TokenKind.LITERAL, text, number.start(), int(Decimal(text)))
 
 
-def _read_string(source: str, start: int) -> Token:
-    quote = source[start]
-    characters: list[str] = []
+def _read_string(expression: str, start: int) -> Token:
+    quote = expression[start]
+    unescaped_text = _UNESCAPED_TEXT[quote]
+    parts: list[str] = []
     position = start + 1
 
-    while position < len(source):
-        character = source[position]
+    while text := unescaped_text.match(expression, position):
+        parts.append(text.group())
+        position = text.end()
 
-        if character == quote:
-            text = source[start : position + 1]
-            return Token(TokenKind.LITERAL, text, start, "".join(characters))
+        if expression.startswith(quote, position):
+            source_text = expression[start : position + 1]
+            return Token(TokenKind.LITERAL, source_text, start, "".join(parts))
 
-        if character != "\\":
-            characters.append(character)
-            position += 1
-            continue
-
-        escape_code = source[position + 1 : position + 2]
-        if not escape_code:
+        # Only a backslash or the end of input can stop the match here.
+        escape = expression[position : position + 2]
+        if len(escape) < 2:
             break
-        if escape_code not in _ESCAPED_CHARACTERS:
-            raise FilterSyntaxError(f"invalid escape sequence '\\{escape_code}'", position)
-        characters.append(_ESCAPED_CHARACTERS[escape_code])
+
+        if escape[1] not in _ESCAPED_CHARACTERS:
+            raise FilterSyntaxError(f"Invalid escape sequence {escape!r}", position)
+
+        parts.append(_ESCAPED_CHARACTERS[escape[1]])
         position += 2
 
-    raise FilterSyntaxError("unterminated string", start)
+    raise FilterSyntaxError("Unterminated string", start)

@@ -3,8 +3,11 @@ import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { FollowPillButton } from '@/components/ui/follow-pill-button';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { triggerImpactHaptic, triggerSelectionHaptic } from '@/lib/haptics';
-import { colors, radius, spacing } from '@/theme';
+import {
+  triggerImpactHaptic,
+  triggerSelectionHaptic,
+} from '@/lib/feedback/haptics';
+import { colors, radius, spacing, typography } from '@/theme';
 import type { AssetKey, PlaybackState } from '@/types/music';
 
 export interface ArtistActionBarProps {
@@ -12,14 +15,14 @@ export interface ArtistActionBarProps {
   monthlyListenersLabel: string;
   clipPreviewImageKey: AssetKey;
   isFollowing: boolean;
+  isFollowPending: boolean;
   playback: PlaybackState;
-  isFollowPending?: boolean;
-  isPlaybackPending?: boolean;
+  isPlaybackPending: boolean;
   onPressClipPreview: () => void;
-  onToggleFollow: () => void;
-  onPressOverflow: () => void;
-  onToggleShuffle: () => void;
-  onTogglePlay: () => void;
+  onPressToggleFollow: () => void;
+  onPressMoreMenu: () => void;
+  onPressToggleShuffle: () => void;
+  onPressTogglePlay: () => void;
 }
 
 export function ArtistActionBar({
@@ -27,18 +30,38 @@ export function ArtistActionBar({
   monthlyListenersLabel,
   clipPreviewImageKey,
   isFollowing,
+  isFollowPending,
   playback,
-  isFollowPending = false,
-  isPlaybackPending = false,
+  isPlaybackPending,
   onPressClipPreview,
-  onToggleFollow,
-  onPressOverflow,
-  onToggleShuffle,
-  onTogglePlay,
+  onPressToggleFollow,
+  onPressMoreMenu,
+  onPressToggleShuffle,
+  onPressTogglePlay,
 }: ArtistActionBarProps) {
+  const handlePressClipPreview = () => {
+    triggerSelectionHaptic();
+    onPressClipPreview();
+  };
+
+  const handlePressMoreMenu = () => {
+    triggerSelectionHaptic();
+    onPressMoreMenu();
+  };
+
+  const handlePressToggleShuffle = () => {
+    triggerSelectionHaptic();
+    onPressToggleShuffle();
+  };
+
+  const handlePressTogglePlay = () => {
+    triggerImpactHaptic();
+    onPressTogglePlay();
+  };
+
   return (
     <View style={styles.container}>
-      <Text testID="artist-monthly-listeners" style={styles.listeners}>
+      <Text style={styles.listenersText} numberOfLines={1}>
         {monthlyListenersLabel}
       </Text>
 
@@ -48,11 +71,8 @@ export function ArtistActionBar({
             testID="artist-clip-preview-button"
             accessibilityRole="button"
             accessibilityLabel={`Preview ${artistName} clip`}
-            hitSlop={6}
-            onPress={() => {
-              triggerSelectionHaptic();
-              onPressClipPreview();
-            }}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            onPress={handlePressClipPreview}
             style={({ pressed }) => [
               styles.clipFrame,
               pressed && styles.pressed,
@@ -60,29 +80,27 @@ export function ArtistActionBar({
           >
             <Image
               source={IMAGE_ASSETS[clipPreviewImageKey]}
-              style={styles.clipImage}
+              style={styles.clipThumbnail}
               contentFit="cover"
+              accessible={false}
             />
           </Pressable>
 
           <FollowPillButton
             testID="artist-follow-button"
+            compact
             isFollowing={isFollowing}
             artistName={artistName}
-            size="compact"
             disabled={isFollowPending}
-            onPress={onToggleFollow}
+            onPress={onPressToggleFollow}
           />
 
           <Pressable
-            testID="artist-overflow-button"
+            testID="artist-header-menu-button"
             accessibilityRole="button"
             accessibilityLabel={`More options for ${artistName}`}
-            hitSlop={10}
-            onPress={() => {
-              triggerSelectionHaptic();
-              onPressOverflow();
-            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onPress={handlePressMoreMenu}
             style={({ pressed }) => [
               styles.iconButton,
               pressed && styles.pressed,
@@ -90,8 +108,8 @@ export function ArtistActionBar({
           >
             <SymbolView
               name="ellipsis"
-              tintColor={colors.textSecondary}
               size={20}
+              tintColor={colors.textSecondary}
             />
           </Pressable>
         </View>
@@ -106,11 +124,8 @@ export function ArtistActionBar({
               selected: playback.shuffleEnabled,
               disabled: isPlaybackPending,
             }}
-            hitSlop={10}
-            onPress={() => {
-              triggerImpactHaptic();
-              onToggleShuffle();
-            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onPress={handlePressToggleShuffle}
             style={({ pressed }) => [
               styles.shuffleButton,
               pressed && styles.pressed,
@@ -118,14 +133,12 @@ export function ArtistActionBar({
           >
             <SymbolView
               name="shuffle"
+              size={22}
               tintColor={
                 playback.shuffleEnabled ? colors.accent : colors.textSecondary
               }
-              size={22}
             />
-            {playback.shuffleEnabled ? (
-              <View style={styles.shuffleDot} testID="shuffle-active-dot" />
-            ) : null}
+            {playback.shuffleEnabled ? <View style={styles.shuffleDot} /> : null}
           </Pressable>
 
           <Pressable
@@ -137,10 +150,7 @@ export function ArtistActionBar({
               selected: playback.isPlaying,
               disabled: isPlaybackPending,
             }}
-            onPress={() => {
-              triggerImpactHaptic();
-              onTogglePlay();
-            }}
+            onPress={handlePressTogglePlay}
             style={({ pressed }) => [
               styles.playButton,
               pressed && styles.playButtonPressed,
@@ -148,8 +158,8 @@ export function ArtistActionBar({
           >
             <SymbolView
               name={playback.isPlaying ? 'pause.fill' : 'play.fill'}
+              size={20}
               tintColor={colors.black}
-              size={21}
             />
           </Pressable>
         </View>
@@ -161,14 +171,13 @@ export function ArtistActionBar({
 const styles = StyleSheet.create({
   container: {
     paddingHorizontal: spacing.lg,
-    paddingTop: 4,
-    paddingBottom: 14,
-    gap: 12,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.sm,
+    gap: spacing.md,
   },
-  listeners: {
-    fontSize: 13.5,
-    lineHeight: 18,
-    fontWeight: '500',
+  listenersText: {
+    ...typography.caption,
+    fontSize: 13,
     color: colors.textSecondary,
     fontVariant: ['tabular-nums'],
   },
@@ -180,12 +189,12 @@ const styles = StyleSheet.create({
   leftCluster: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: spacing.md,
   },
   rightCluster: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: spacing.lg,
   },
   clipFrame: {
     width: 32,
@@ -193,17 +202,15 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     borderCurve: 'continuous',
     borderWidth: 2,
-    borderColor: colors.clipBorder,
+    borderColor: colors.borderStrong,
     padding: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  clipImage: {
+  clipThumbnail: {
     width: 24,
     height: 32,
     borderRadius: 3,
-    borderCurve: 'continuous',
-    backgroundColor: colors.surface,
   },
   iconButton: {
     width: 28,
@@ -212,8 +219,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   shuffleButton: {
-    width: 32,
-    height: 32,
+    width: 28,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -229,13 +236,13 @@ const styles = StyleSheet.create({
     width: 49,
     height: 49,
     borderRadius: 24.5,
+    borderCurve: 'continuous',
     backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playButtonPressed: {
     backgroundColor: colors.accentPressed,
-    transform: [{ scale: 0.96 }],
   },
   pressed: {
     opacity: 0.72,

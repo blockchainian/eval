@@ -1,54 +1,70 @@
-use p2_kv_store::{PutOptions, StoreError};
+use p2_kv_store::KvError;
 
-use crate::{create_store, read_version};
+use crate::support::{entry, put_with_ttl, store_at};
 
-fn version_mismatch(expected: u64, actual: Option<u64>) -> StoreError {
-    StoreError::VersionMismatch {
-        key: "user".to_owned(),
-        expected,
-        actual,
-    }
+#[test]
+fn matching_version_removes_the_key() {
+    let mut store = store_at(0);
+    store.put("key", "first").unwrap();
+    store.put("key", "second").unwrap();
+
+    let was_removed = store.delete_if_version("key", 2);
+
+    assert_eq!(was_removed, Ok(true));
+    assert_eq!(store.get("key"), Ok(None));
 }
 
 #[test]
-fn removes_the_key_on_a_matching_version() {
-    let mut store = create_store();
-    store.put("user", "alice").unwrap();
-    store.put("user", "bob").unwrap();
+fn mismatched_version_fails_and_keeps_the_entry() {
+    let mut store = store_at(0);
+    put_with_ttl(&mut store, "key", "value", 100);
 
-    assert_eq!(store.delete_if_version("user", 2), Ok(true));
-    assert_eq!(store.get("user"), Ok(None));
+    let result = store.delete_if_version("key", 2);
+
+    assert_eq!(
+        result,
+        Err(KvError::VersionMismatch {
+            key: "key".to_owned(),
+            expected: 2,
+            actual: Some(1),
+        })
+    );
+    assert_eq!(
+        store.get("key"),
+        Ok(Some(entry("key", "value", 1, Some(100))))
+    );
 }
 
 #[test]
-fn keeps_the_key_on_a_different_version() {
-    let mut store = create_store();
-    store.put("user", "alice").unwrap();
+fn absent_key_fails_with_no_actual_version() {
+    let mut store = store_at(0);
 
-    let result = store.delete_if_version("user", 2);
+    let result = store.delete_if_version("key", 1);
 
-    assert_eq!(result, Err(version_mismatch(2, Some(1))));
-    assert_eq!(read_version(&store, "user"), Some(1));
+    assert_eq!(
+        result,
+        Err(KvError::VersionMismatch {
+            key: "key".to_owned(),
+            expected: 1,
+            actual: None,
+        })
+    );
 }
 
 #[test]
-fn fails_on_an_absent_key() {
-    let mut store = create_store();
+fn expired_key_fails_even_with_its_former_version() {
+    let mut store = store_at(0);
+    put_with_ttl(&mut store, "key", "value", 100);
+    store.clock().advance_ms(100);
 
-    let result = store.delete_if_version("user", 1);
+    let result = store.delete_if_version("key", 1);
 
-    assert_eq!(result, Err(version_mismatch(1, None)));
-}
-
-#[test]
-fn fails_on_an_expired_key() {
-    let mut store = create_store();
-    store
-        .put_with_options("user", "alice", PutOptions::new().ttl_ms(10))
-        .unwrap();
-    store.clock().advance_ms(10);
-
-    let result = store.delete_if_version("user", 1);
-
-    assert_eq!(result, Err(version_mismatch(1, None)));
+    assert_eq!(
+        result,
+        Err(KvError::VersionMismatch {
+            key: "key".to_owned(),
+            expected: 1,
+            actual: None,
+        })
+    );
 }

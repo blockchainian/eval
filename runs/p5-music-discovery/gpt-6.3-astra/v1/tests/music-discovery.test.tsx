@@ -1,20 +1,19 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import net from 'node:net';
 import path from 'node:path';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { renderRouter } from 'expo-router/testing-library';
-import { fetchArtistProfile, fetchPlaybackState, searchCatalog } from '@/lib/api/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import type { PropsWithChildren, ReactElement } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { fetchArtistProfile, fetchDiscover, fetchPlaybackState, searchCatalog } from '@/lib/api/client';
+import ArtistProfile from '@/screens/artist-profile';
+import SearchHome from '@/screens/search-home';
+import SearchResults from '@/screens/search-results';
 
-// Expo Router's Jest fallback omits this native accessibility hook.
-Object.assign(jest.requireMock('react-native-reanimated'), { useReducedMotion: () => true });
-
-async function openApp(initialUrl: string) {
-  await renderRouter(path.resolve(__dirname, '../src/app'), { initialUrl });
-}
-
-async function press(label: string) {
-  await fireEvent.press(await screen.findByLabelText(label));
-}
+const INITIAL_METRICS = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 47, left: 0, right: 0, bottom: 34 },
+};
 
 function findAvailablePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -59,7 +58,26 @@ async function waitForHealth(baseUrl: string, timeoutMs = 5000): Promise<void> {
   throw new Error(`Mock API server did not become healthy at ${baseUrl}`);
 }
 
-describe('Music Discovery', () => {
+function renderScreen(screenElement: ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Infinity },
+      mutations: { gcTime: Infinity },
+    },
+  });
+
+  function Providers({ children }: PropsWithChildren) {
+    return (
+      <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      </SafeAreaProvider>
+    );
+  }
+
+  return render(screenElement, { wrapper: Providers });
+}
+
+describe('Music discovery', () => {
   let apiProcess: ChildProcess | null = null;
   let baseUrl: string;
   const previousApiUrl = process.env.EXPO_PUBLIC_API_URL;
@@ -83,8 +101,8 @@ describe('Music Discovery', () => {
 
   beforeEach(async () => {
     process.env.EXPO_PUBLIC_API_URL = baseUrl;
-    const reset = await fetch(`${baseUrl}/api/reset`, { method: 'POST' });
-    expect(reset.ok).toBe(true);
+    const response = await fetch(`${baseUrl}/api/reset`, { method: 'POST' });
+    expect(response.ok).toBe(true);
   });
 
   afterAll(async () => {
@@ -103,131 +121,198 @@ describe('Music Discovery', () => {
     }
   });
 
-  describe('Search', () => {
-    it('opens the query attached to a discovery card and returns on Cancel', async () => {
-      await openApp('/search');
-      expect(await screen.findByText('What do you want to listen to?')).toBeVisible();
-      expect(screen.getByText('Audiobooks')).toBeVisible();
-      expect(screen.getByText('2025 in Music')).toBeVisible();
-      await fireEvent.press(screen.getByText('#avoidant'));
+  describe('Search home', () => {
+    it('renders the viewer and all three discovery sections', async () => {
+      const feed = await fetchDiscover();
+      await renderScreen(<SearchHome />);
 
-      expect(await screen.findByText('Falling Behind')).toBeVisible();
-      expect(screen.getByDisplayValue('falling behind')).toBeVisible();
-      await press('Cancel');
-      expect(await screen.findByText('Music for you')).toBeVisible();
-    });
-
-    it('updates the catalog as the user types, filters and clears', async () => {
-      await openApp('/search/results');
-      expect(await screen.findByText('Search for music')).toBeVisible();
-      await fireEvent.changeText(screen.getByRole('search'), 'missing song');
-      expect(await screen.findByText(/No results/)).toBeVisible();
-      await fireEvent.changeText(screen.getByRole('search'), 'laufey');
-      expect(await screen.findByText('Featuring Laufey')).toBeVisible();
-
-      for (const [filter, match, excluded] of [
-        ['Songs', 'Winter Wonderland', 'A Very Laufey Holiday'],
-        ['Artists', 'Artist', 'From The Start'],
-        ['Albums', 'A Very Laufey Holiday', 'Artist'],
-        ['Playlists', 'Laufey Radio', 'A Very Laufey Holiday'],
-        ['Profiles', 'Laufey Listeners Club', 'Laufey Radio'],
-      ]) {
-        await press(filter);
-        expect(await screen.findByText(match)).toBeVisible();
-        expect(screen.queryByText(excluded)).toBeNull();
+      await screen.findByText(feed.searchPlaceholder);
+      expect(screen.getByText(feed.viewer.initial)).toBeOnTheScreen();
+      const cards = [...feed.startBrowsing, ...feed.discoverSomethingNew, ...feed.browseAll];
+      for (const card of cards) {
+        expect(screen.getByText(card.title)).toBeOnTheScreen();
       }
+    });
+  });
 
-      await press('Profiles');
-      expect(await screen.findByText('Featuring Laufey')).toBeVisible();
-      expect(screen.getByText('From The Start')).toBeVisible();
-      await press('Clear search');
-      expect(await screen.findByText('Search for music')).toBeVisible();
-      expect(screen.queryByText('From The Start')).toBeNull();
+  describe('Search results', () => {
+    it('shows the initial query, top artist, event, playlists and mixed results', async () => {
+      const catalog = await searchCatalog('laufey');
+      await renderScreen(<SearchResults initialQuery="laufey" />);
+
+      await screen.findByText(catalog.topArtist!.subtitle);
+      expect(screen.getByDisplayValue('laufey')).toBeOnTheScreen();
+      expect(screen.getByText(catalog.upcomingEvent!.subtitle)).toBeOnTheScreen();
+      expect(screen.getByText(catalog.featuring!.heading)).toBeOnTheScreen();
+      expect(screen.getByText(catalog.featuring!.items[0].title)).toBeOnTheScreen();
+      for (const result of catalog.results) {
+        expect(screen.getByText(result.title)).toBeOnTheScreen();
+      }
     });
 
-    it('recovers from an HTTP error on retry', async () => {
-      process.env.EXPO_PUBLIC_API_URL = `${baseUrl}/missing`;
-      await openApp('/search/results?q=laufey');
-      expect(await screen.findByText('Unable to load search results.')).toBeVisible();
+    it('updates while typing and distinguishes no matches from a cleared query', async () => {
+      await renderScreen(<SearchResults initialQuery="" />);
+      await screen.findByText('Search for music');
+      const input = screen.getByLabelText('Search');
 
-      process.env.EXPO_PUBLIC_API_URL = baseUrl;
-      await press('Retry');
-      expect(await screen.findByText('Featuring Laufey')).toBeVisible();
+      await fireEvent.changeText(input, 'falling behind');
+      await screen.findByText('Falling Behind');
+
+      await fireEvent.changeText(input, 'missing-title-xyz');
+      await screen.findByText('No results');
+      expect(screen.queryByText('Falling Behind')).toBeNull();
+
+      await fireEvent.press(screen.getByLabelText('Clear'));
+      await screen.findByText('Search for music');
+      expect(input).toHaveDisplayValue('');
+      expect(screen.queryByLabelText('Clear')).toBeNull();
+    });
+
+    it.each([
+      ['Songs', 'Winter Wonderland'],
+      ['Artists', 'Artist'],
+      ['Albums', 'A Very Laufey Holiday'],
+      ['Playlists', 'Laufey Radio'],
+      ['Profiles', 'Laufey Listeners Club'],
+    ])('filters by %s and restores mixed results on a second press', async (label, title) => {
+      await renderScreen(<SearchResults initialQuery="laufey" />);
+      await screen.findByText('Featuring Laufey');
+
+      await fireEvent.press(screen.getByText(label));
+      await waitFor(() => {
+        expect(screen.queryByText('Featuring Laufey')).toBeNull();
+        expect(screen.getByText(title)).toBeOnTheScreen();
+      });
+      expect(screen.getByRole('button', { name: label })).toBeSelected();
+
+      await fireEvent.press(screen.getByText(label));
+      await screen.findByText('Featuring Laufey');
+      expect(screen.getByRole('button', { name: label })).not.toBeSelected();
+    });
+
+    it('reports an HTTP error separately from an empty response', async () => {
+      process.env.EXPO_PUBLIC_API_URL = `${baseUrl}/missing`;
+      await renderScreen(<SearchResults initialQuery="laufey" />);
+
+      await screen.findByText('Unable to load search results.');
+      expect(screen.queryByText('No results')).toBeNull();
+    });
+  });
+
+  describe('Library across search and artist screens', () => {
+    it('follows in results and unfollows on the artist profile', async () => {
+      const results = <SearchResults initialQuery="laufey" />;
+      const view = await renderScreen(results);
+      const follow = await screen.findByLabelText('Follow');
+      await fireEvent.press(follow);
+      await screen.findByLabelText('Following');
+
+      await view.rerender(<ArtistProfile slug="laufey" />);
+      const unfollow = await screen.findByLabelText('Following');
+      await fireEvent.press(unfollow);
+      await screen.findByLabelText('Follow');
+
+      await view.rerender(results);
+      await screen.findByLabelText('Follow');
+      const catalog = await searchCatalog('laufey');
+      expect(catalog.topArtist?.isFollowing).toBe(false);
+    });
+
+    it('saves an event in results and removes it from the Events tab', async () => {
+      const results = <SearchResults initialQuery="laufey" />;
+      const view = await renderScreen(results);
+      const saveEvent = await screen.findByLabelText('Save to Library: Laufey');
+      await fireEvent.press(saveEvent);
+      await screen.findByLabelText('Remove from Library: Laufey');
+
+      await view.rerender(<ArtistProfile slug="laufey" />);
+      const eventsTab = await screen.findByRole('tab', { name: 'Events' });
+      await fireEvent.press(eventsTab);
+      const removeEvent = await screen.findByLabelText('Remove from Library: Laufey');
+      await fireEvent.press(removeEvent);
+      await waitFor(() => {
+        expect(screen.getAllByLabelText('Save to Library: Laufey')).toHaveLength(2);
+      });
+
+      await view.rerender(results);
+      await screen.findByLabelText('Save to Library: Laufey');
+      const catalog = await searchCatalog('laufey');
+      expect(catalog.upcomingEvent?.isSaved).toBe(false);
     });
   });
 
   describe('Artist profile', () => {
-    it('shares follows and event saves with search in both directions', async () => {
-      await openApp('/search/results?q=laufey');
-      await press('Follow');
-      expect(await screen.findByText('Following')).toBeVisible();
-      await press('Save Laufey');
-      expect(await screen.findByLabelText('Remove Laufey')).toBeVisible();
-      const artist = await fetchArtistProfile('laufey');
-      expect(artist.isFollowing).toBe(true);
-      expect(artist.events[0].isSaved).toBe(true);
+    it('renders the artist and switches between live sections', async () => {
+      const profile = await fetchArtistProfile('laufey');
+      await renderScreen(<ArtistProfile slug={profile.slug} />);
+      await screen.findByText(profile.monthlyListenersLabel);
+      expect(screen.getByText(profile.name)).toBeOnTheScreen();
+      expect(screen.getByText(profile.popularTracks[0].playCountDisplay)).toBeOnTheScreen();
 
-      await press('Laufey');
-      expect(await screen.findByText(artist.monthlyListenersLabel)).toBeVisible();
-      await press('Following');
-      expect(await screen.findByText('Follow')).toBeVisible();
+      await fireEvent.press(screen.getByText('Clips'));
+      expect(screen.getByText(profile.clips[0].title)).toBeOnTheScreen();
       await fireEvent.press(screen.getByText('Events'));
-      expect(await screen.findByText(artist.events[0].subtitle)).toBeVisible();
-      await press('Remove Laufey');
-      await waitFor(async () => {
-        const results = await searchCatalog('laufey');
-        expect(results.topArtist?.isFollowing).toBe(false);
-        expect(results.upcomingEvent?.isSaved).toBe(false);
-      });
+      expect(screen.getByText(profile.events[1].subtitle)).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Merch'));
+      expect(screen.getByText(profile.merch[0].priceDisplay)).toBeOnTheScreen();
 
-      await press('Back');
-      expect(await screen.findByText('Featuring Laufey')).toBeVisible();
-      expect(await screen.findByLabelText('Save Laufey')).toBeVisible();
-      expect(screen.getByText('Follow')).toBeVisible();
+      await fireEvent.press(screen.getByText('Music'));
+      for (const track of profile.popularTracks) {
+        expect(screen.getByText(track.title)).toBeOnTheScreen();
+      }
     });
 
-    it('switches sections and controls the active track and shuffle', async () => {
-      const { clips, merch, popularTracks } = await fetchArtistProfile('laufey');
-      const [first, second] = popularTracks;
-      await openApp('/search/artist/laufey');
-      expect(await screen.findByText(first.playCountDisplay)).toBeVisible();
-      for (const [tab, title] of [
-        ['Clips', clips[0].title],
-        ['Merch', merch[0].title],
-        ['Music', first.title],
-      ]) {
-        await fireEvent.press(screen.getByText(tab));
-        expect(await screen.findByText(title)).toBeVisible();
-      }
+    it('starts the first track and pauses without losing the active track', async () => {
+      const profile = await fetchArtistProfile('laufey');
+      const firstTrack = profile.popularTracks[0];
+      await renderScreen(<ArtistProfile slug="laufey" />);
+      const play = await screen.findByLabelText('Play');
 
-      await press('Play');
-      expect(await screen.findByLabelText(`Pause ${first.title}`)).toBeVisible();
-      expect(screen.getByText(first.title)).toHaveStyle({ color: '#1ED860' });
-      expect(await fetchPlaybackState()).toMatchObject({ activeTrackId: first.id, isPlaying: true });
-      await press('Pause');
-      expect(await screen.findByLabelText('Play')).toBeVisible();
-      expect((await fetchPlaybackState()).isPlaying).toBe(false);
+      await fireEvent.press(play);
+      const pause = await screen.findByLabelText('Pause');
+      expect(screen.getByLabelText(firstTrack.title)).toBeSelected();
+      const playing = await fetchPlaybackState();
+      expect(playing).toMatchObject({ isPlaying: true, activeTrackId: firstTrack.id });
 
-      await press('Shuffle');
-      expect(await screen.findByRole('button', { name: 'Shuffle', selected: true })).toBeVisible();
-      await press(`Play ${second.title}`);
-      expect(await screen.findByLabelText(`Pause ${second.title}`)).toBeVisible();
-      expect(await fetchPlaybackState()).toEqual({
-        activeTrackId: second.id,
-        isPlaying: true,
-        shuffleEnabled: true,
-      });
+      await fireEvent.press(pause);
+      await screen.findByLabelText('Play');
+      expect(screen.getByLabelText(firstTrack.title)).not.toBeSelected();
+      const paused = await fetchPlaybackState();
+      expect(paused).toMatchObject({ isPlaying: false, activeTrackId: firstTrack.id });
+    });
 
-      await press(`Pause ${second.title}`);
-      expect(await screen.findByLabelText('Play')).toBeVisible();
-      expect(screen.getByText(second.title)).not.toHaveStyle({ color: '#1ED860' });
-      await press('Shuffle');
-      expect(await screen.findByRole('button', { name: 'Shuffle', selected: false })).toBeVisible();
-      expect(await fetchPlaybackState()).toEqual({
-        activeTrackId: second.id,
-        isPlaying: false,
-        shuffleEnabled: false,
-      });
+    it('toggles shuffle on the server and the control', async () => {
+      await renderScreen(<ArtistProfile slug="laufey" />);
+      const shuffle = await screen.findByLabelText('Shuffle');
+
+      await fireEvent.press(shuffle);
+      await waitFor(() => expect(screen.getByLabelText('Shuffle')).toBeChecked());
+      const enabled = await fetchPlaybackState();
+      expect(enabled.shuffleEnabled).toBe(true);
+
+      await fireEvent.press(screen.getByLabelText('Shuffle'));
+      await waitFor(() => expect(screen.getByLabelText('Shuffle')).not.toBeChecked());
+      const disabled = await fetchPlaybackState();
+      expect(disabled.shuffleEnabled).toBe(false);
+    });
+
+    it('selects a track directly and pauses it on a second press', async () => {
+      const profile = await fetchArtistProfile('laufey');
+      const track = profile.popularTracks[2];
+      await renderScreen(<ArtistProfile slug="laufey" />);
+      const trackRow = await screen.findByLabelText(track.title);
+
+      await fireEvent.press(trackRow);
+      await screen.findByLabelText('Pause');
+      expect(screen.getByText(track.title)).toHaveStyle({ color: '#1ED860' });
+      const playing = await fetchPlaybackState();
+      expect(playing).toMatchObject({ isPlaying: true, activeTrackId: track.id });
+
+      await fireEvent.press(screen.getByLabelText(track.title));
+      await screen.findByLabelText('Play');
+      expect(screen.getByText(track.title)).not.toHaveStyle({ color: '#1ED860' });
+      const paused = await fetchPlaybackState();
+      expect(paused.isPlaying).toBe(false);
     });
   });
 });

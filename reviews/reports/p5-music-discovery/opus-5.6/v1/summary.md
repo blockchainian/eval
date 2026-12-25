@@ -1,21 +1,24 @@
-# 评审汇总：p5-music-discovery / opus-5.6 (v1)
+# Calibrated Review Summary — `p5-music-discovery` / `opus-5.6` / `v1`
 
-- **去重校准后问题数**：`0/1/6`
-- **原始报告**：[astra.md](astra.md) · [fable.md](fable.md)
+- **Astra (high)**: H=3, M=2, L=2
+- **Fable (high)**: H=0, M=1, L=1
+- **Calibrated**: **H=0, M=4, L=4**
 
-## High
+## Findings
 
+### High
 None.
 
-## Medium
+### Medium
+1. **空查询首次失败或已有缓存查询刷新失败被前置分支掩盖** (`src/features/search-results/search-results-screen.tsx:53,76`) — Astra H2（校准为 Medium：仅影响空查询断网或缓存刷新失败边界）。
+2. **连续反向乐观操作均失败且刷新失败时可能回滚到错误状态** (`src/hooks/use-follow-artist.ts:44-64`, `src/hooks/use-save-item.ts:55-72`, `src/features/artist-profile/use-playback-controls.ts:38-57`) — Astra H3（校准为 Medium：需并发连击且双失败+刷新失败）。
+3. **搜索输入框和清除按钮的实际点击区域不足 44×44 pt** (`src/features/search-results/search-header.tsx:40-60,109-130`) — Astra M1 + Fable M1。
+4. **大字号下艺人操作栏缺少收缩换行策略会横向溢出** (`src/features/artist-profile/artist-action-row.tsx:92-108`, `src/components/music/follow-button.tsx:28-46`) — Astra M2。
 
-1. 艺人操作栏为不可折行横排，放大 Dynamic Type 下 `Following` 变宽会将 `•••` 按钮挤入随机播放按钮触控区 (`src/features/artist-profile/artist-action-row.tsx:90`, `src/components/music/follow-button.tsx:35`) (astra)
+### Low
+1. **切换筛选期间 `keepPreviousData` 仍允许短暂点击旧筛选结果** (`src/features/search-results/search-results-screen.tsx:44,62-64`) — Astra H1（校准为 Low：`keepPreviousData` 属常规防闪烁写法，仅请求中短暂窗口）。
+2. **清空搜索框后 200ms 内立刻重新输入会短暂闪现上一次查询缓存结果** (`src/features/search-results/use-debounced-query.ts:19`) — Fable L1。
+3. **Profiles 结果封面圆角设为 24 pt 圆形，与规格指定的 2–4 pt 圆角略有差异** (`src/features/search-results/search-result-row.tsx:73-75`) — Astra L1。
+4. **测试辅助服务器先释放空闲端口再由子进程绑定，存在并行端口竞争窗口** (`tests/support/mock-api-server.ts:7-14`) — Astra L2。
 
-## Low
-
-1. 共享串行作用域下连续乐观更新各自快照全量缓存，排队操作失败回滚时可能冲掉或恢复其他未完成操作的乐观状态 (`src/hooks/use-optimistic-music-mutation.ts:39-50`) (astra, fable)
-2. 筛选条依赖当前查询响应 `search?.filters`，首次请求失败时整排消失导致失败态下无法取消当前筛选 (`src/screens/search-results-screen.tsx:93`) (astra, fable)
-3. 搜索入口栏写在 `/api/discover` 成功分支内，发现页加载中或失败时首屏缺少进入搜索的入口 (`src/screens/search-home-screen.tsx:48-59`) (fable)
-4. 多处标题设置较紧的 `maxFontSizeMultiplier`（`1.1`–`1.3`），限制了大字号下的 Dynamic Type 缩放 (`src/features/discover/start-browsing-card.tsx:24`, `src/features/search-results/event-row.tsx:19,22`, `src/features/discover/browse-all-card.tsx:26`) (fable)
-5. 切换筛选时通过 `keepPreviousData` 保留旧结果且无加载提示，响应返回前界面未表明列表尚未更新 (`src/screens/search-results-screen.tsx:46-54,118`) (astra)
-6. 错误路径测试修改 `EXPO_PUBLIC_API_URL` 后未用 `try/finally` 恢复，若断言失败会污染后续用例 (`tests/artist-profile.test.tsx:163`, `tests/search-results.test.tsx:143`) (astra)
+COUNTS: H=0 M=4 L=4

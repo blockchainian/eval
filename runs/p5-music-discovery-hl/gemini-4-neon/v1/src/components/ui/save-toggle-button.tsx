@@ -1,65 +1,70 @@
-import { StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 import { SymbolView } from 'expo-symbols';
-import { PressableScale } from '@/components/ui/pressable-scale';
+import { useReducedMotionPreference } from '@/hooks/use-reduced-motion';
+import { triggerLightHaptic } from '@/lib/haptics';
 import { colors } from '@/theme';
 
 interface SaveToggleButtonProps {
   isSaved: boolean;
-  itemTitle: string;
   onPress: () => void;
+  itemTitle: string;
+  disabled?: boolean;
   testID?: string;
 }
 
 export function SaveToggleButton({
   isSaved,
-  itemTitle,
   onPress,
+  itemTitle,
+  disabled = false,
   testID,
 }: SaveToggleButtonProps) {
+  const reducedMotion = useReducedMotionPreference();
+
+  function handlePress() {
+    triggerLightHaptic();
+    onPress();
+  }
+
   return (
-    <PressableScale
+    <Pressable
       testID={testID}
-      onPress={onPress}
-      haptic="selection"
-      hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+      disabled={disabled}
+      onPress={handlePress}
       accessibilityRole="button"
       accessibilityLabel={
         isSaved
-          ? `Remove ${itemTitle} from library`
-          : `Save ${itemTitle} to library`
+          ? `Remove ${itemTitle} from Library`
+          : `Save ${itemTitle} to Library`
       }
-      accessibilityState={{ selected: isSaved }}
-      style={styles.button}
+      accessibilityState={{ selected: isSaved, disabled }}
+      style={({ pressed }) => [
+        styles.button,
+        disabled && styles.disabled,
+        pressed && !reducedMotion && styles.pressed,
+      ]}
     >
       <SymbolView
         name={isSaved ? 'checkmark.circle.fill' : 'plus.circle'}
         tintColor={isSaved ? colors.accent : colors.textSecondary}
         size={22}
-        weight="medium"
-        fallback={
-          <Text
-            style={[
-              styles.fallback,
-              { color: isSaved ? colors.accent : colors.textSecondary },
-            ]}
-          >
-            {isSaved ? '✓' : '⊕'}
-          </Text>
-        }
       />
-    </PressableScale>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   button: {
-    width: 24,
-    height: 24,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fallback: {
-    fontSize: 18,
-    fontWeight: '600',
+  disabled: {
+    opacity: 0.5,
+  },
+  pressed: {
+    opacity: 0.75,
+    transform: [{ scale: 0.9 }],
   },
 });

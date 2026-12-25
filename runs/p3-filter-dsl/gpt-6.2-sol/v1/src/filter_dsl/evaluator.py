@@ -1,6 +1,6 @@
+import operator
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from operator import ge, gt, le, lt
 from typing import Any, TypeGuard
 
 from .ast_nodes import BinaryExpr, ComparisonExpr, Expr, FieldRef, ListLiteral, Literal, UnaryExpr
@@ -9,81 +9,84 @@ from .parser import parse
 
 
 _MISSING = object()
-_ORDER = {"<": lt, "<=": le, ">": gt, ">=": ge}
+_ORDERING = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge}
 
 
-def _resolve(field: FieldRef, record: Mapping[str, Any]) -> Any:
+def _resolve_field(field: FieldRef, record: Mapping[str, Any]) -> Any:
     current: Any = record
     for key in field.path:
         if not isinstance(current, Mapping) or key not in current:
             return _MISSING
-
         current = current[key]
-
     return current
 
 
-def _is_number(value: Any) -> TypeGuard[int | float]:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+def _is_number(candidate: object) -> TypeGuard[int | float]:
+    return isinstance(candidate, (int, float)) and not isinstance(candidate, bool)
 
 
-def _equals(left: Any, right: str | int | float | bool | None) -> bool:
-    if right is None or isinstance(right, bool):
-        return left is right
-    if isinstance(right, str):
-        return isinstance(left, str) and left == right
+def _strictly_equal(candidate: object, literal: str | int | float | bool | None) -> bool:
+    if literal is None or isinstance(literal, bool):
+        return candidate is literal
+    if isinstance(literal, str):
+        return isinstance(candidate, str) and bool(candidate == literal)
+    return _is_number(candidate) and bool(candidate == literal)
 
-    return _is_number(left) and left == right
 
+def _evaluate_comparison(expr: ComparisonExpr, record: Mapping[str, Any]) -> bool:
+    candidate = _resolve_field(expr.field, record)
+    if candidate is _MISSING:
+        return expr.operator == "!="
 
-def _compare(expr: ComparisonExpr, record: Mapping[str, Any]) -> bool:
-    left = _resolve(expr.field, record)
-    operator = expr.operator
-    if left is _MISSING:
-        return operator == "!="
-
-    if operator == "in" and isinstance(expr.value, ListLiteral):
-        return any(_equals(left, item.value) for item in expr.value.items)
+    if expr.operator == "in" and isinstance(expr.value, ListLiteral):
+        return any(_strictly_equal(candidate, literal.value) for literal in expr.value.items)
     if not isinstance(expr.value, Literal):
-        raise EvalError(f"Expected a literal for {operator!r}")
+        raise EvalError(f"Invalid right-hand side for {expr.operator}")
 
-    right = expr.value.value
-    if operator == "==":
-        return _equals(left, right)
-    if operator == "!=":
-        return not _equals(left, right)
-    if operator == "contains":
-        if isinstance(left, str) and isinstance(right, str):
-            return right in left
-        if isinstance(left, (list, tuple)):
-            return any(_equals(item, right) for item in left)
-
-        raise EvalError("'contains' requires a list, a tuple, or two strings")
-
-    compare = _ORDER.get(operator)
-    if compare is not None:
-        if (_is_number(left) and _is_number(right)) or (
-            isinstance(left, str) and isinstance(right, str)
-        ):
-            return compare(left, right)
-
-        raise EvalError(f"{operator!r} requires two numbers or two strings")
-
-    raise EvalError(f"Invalid comparison operator {operator!r} or operand")
+    literal = expr.value.value
+    match expr.operator:
+        case "==":
+            return _strictly_equal(candidate, literal)
+        case "!=":
+            return not _strictly_equal(candidate, literal)
+        case "contains":
+            if isinstance(candidate, str) and isinstance(literal, str):
+                return literal in candidate
+            if isinstance(candidate, (list, tuple)):
+                return any(_strictly_equal(element, literal) for element in candidate)
+            raise EvalError("Contains requires a string and a string, or a list or tuple and a literal")
+        case "<" | "<=" | ">" | ">=":
+            compare = _ORDERING[expr.operator]
+            if _is_number(candidate) and _is_number(literal):
+                return bool(compare(candidate, literal))
+            if isinstance(candidate, str) and isinstance(literal, str):
+                return bool(compare(candidate, literal))
+            raise EvalError(f"{expr.operator} requires two numbers or two strings")
+        case _:
+            raise EvalError(f"Unknown comparison operator {expr.operator!r}")
 
 
 def evaluate(expr: Expr, record: Mapping[str, Any]) -> bool:
-    if isinstance(expr, ComparisonExpr):
-        return _compare(expr, record)
-    if isinstance(expr, UnaryExpr) and expr.operator == "NOT":
-        return not evaluate(expr.operand, record)
-    if isinstance(expr, BinaryExpr):
-        if expr.operator == "AND":
-            return evaluate(expr.left, record) and evaluate(expr.right, record)
-        if expr.operator == "OR":
-            return evaluate(expr.left, record) or evaluate(expr.right, record)
+    pending: list[BinaryExpr | UnaryExpr] = []
+    current = expr
+    while True:
+        while not isinstance(current, ComparisonExpr):
+            pending.append(current)
+            if isinstance(current, BinaryExpr):
+                current = current.left
+            else:
+                current = current.operand
 
-    raise EvalError("Invalid expression or boolean operator")
+        matched = _evaluate_comparison(current, record)
+        while pending:
+            parent = pending.pop()
+            if isinstance(parent, UnaryExpr):
+                matched = not matched
+            elif (parent.operator == "AND" and matched) or (parent.operator == "OR" and not matched):
+                current = parent.right
+                break
+        else:
+            return matched
 
 
 @dataclass(frozen=True)

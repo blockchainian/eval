@@ -4,28 +4,16 @@ import { IMAGE_ASSETS } from '@/lib/assets/media';
 import { colors, radius, spacing, typography } from '@/theme';
 import type { ArtistMerchItem } from '@/types/music';
 
-export interface MerchRowProps {
-  merchItem: ArtistMerchItem;
-}
-
-export function MerchRow({ merchItem }: MerchRowProps) {
+export function MerchRow({ merch }: { merch: ArtistMerchItem }) {
   return (
-    <View
-      accessible
-      accessibilityLabel={`${merchItem.title}, ${merchItem.priceDisplay}`}
-      style={styles.row}
-    >
-      <Image
-        source={IMAGE_ASSETS[merchItem.imageKey]}
-        contentFit="cover"
-        style={styles.photo}
-      />
+    <View testID={`merch-${merch.id}`} accessible style={styles.row}>
+      <Image source={IMAGE_ASSETS[merch.imageKey]} style={styles.image} contentFit="cover" />
 
-      <View style={styles.text}>
-        <Text numberOfLines={1} style={styles.title}>
-          {merchItem.title}
+      <View style={styles.details}>
+        <Text numberOfLines={2} style={styles.title}>
+          {merch.title}
         </Text>
-        <Text style={styles.price}>{merchItem.priceDisplay}</Text>
+        <Text style={styles.price}>{merch.priceDisplay}</Text>
       </View>
     </View>
   );
@@ -33,28 +21,29 @@ export function MerchRow({ merchItem }: MerchRowProps) {
 
 const styles = StyleSheet.create({
   row: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
   },
-  photo: {
-    width: 48,
-    height: 48,
+  image: {
+    width: 64,
+    height: 64,
     borderRadius: radius.xs,
+    borderCurve: 'continuous',
   },
-  text: {
+  details: {
     flex: 1,
-    gap: 2,
+    gap: spacing.xs,
   },
   title: {
-    ...typography.body,
+    ...typography.rowTitle,
     color: colors.textPrimary,
   },
   price: {
     ...typography.caption,
-    fontVariant: ['tabular-nums'],
     color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
 });

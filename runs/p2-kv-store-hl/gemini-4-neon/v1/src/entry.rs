@@ -1,25 +1,15 @@
-/// A live entry stored in `KvStore`.
+/// A live key-value entry returned by point reads and prefix scans.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub key: String,
-    pub value: Vec<u8>,
+    pub bytes: Vec<u8>,
     pub version: u64,
     pub expires_at_ms: Option<u64>,
 }
 
-impl Entry {
-    /// Returns `true` if this entry is expired at `now_ms`.
-    pub fn is_expired(&self, now_ms: u64) -> bool {
-        match self.expires_at_ms {
-            Some(expires_at) => now_ms >= expires_at,
-            None => false,
-        }
-    }
-}
-
-/// Metadata returned by a successful write operation.
+/// Metadata returned after a successful write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WriteResult {
+pub struct WriteMetadata {
     pub version: u64,
     pub expires_at_ms: Option<u64>,
 }
@@ -34,12 +24,12 @@ pub struct WriteOptions {
 }
 
 impl WriteOptions {
-    /// Creates default options: unconditional write with no TTL.
+    /// Creates default unconditional write options with no TTL.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Sets a time-to-live in milliseconds from the current timestamp.
+    /// Sets a time-to-live duration in milliseconds from the current clock timestamp.
     pub fn with_ttl_ms(mut self, ttl_ms: u64) -> Self {
         self.ttl_ms = Some(ttl_ms);
         self
@@ -57,9 +47,35 @@ impl WriteOptions {
         self
     }
 
-    /// Requires that a live entry exists with the given version.
+    /// Requires that a live entry exists with the specified version.
     pub fn with_expected_version(mut self, version: u64) -> Self {
         self.expected_version = Some(version);
         self
+    }
+}
+
+/// Internal entry stored in the base map or a transaction overlay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StoredEntry {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) version: u64,
+    pub(crate) expires_at_ms: Option<u64>,
+}
+
+impl StoredEntry {
+    pub(crate) fn is_expired(&self, now_ms: u64) -> bool {
+        match self.expires_at_ms {
+            Some(expires_at_ms) => now_ms >= expires_at_ms,
+            None => false,
+        }
+    }
+
+    pub(crate) fn to_entry(&self, key: &str) -> Entry {
+        Entry {
+            key: key.to_owned(),
+            bytes: self.bytes.clone(),
+            version: self.version,
+            expires_at_ms: self.expires_at_ms,
+        }
     }
 }

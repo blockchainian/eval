@@ -1,42 +1,61 @@
 'use client';
 
-import { useState } from 'react';
-import { Menu } from 'lucide-react';
-import { SiteNavigation } from '@/features/event/site-navigation';
+import { Menu, X } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
 
-export function MobileMenu() {
-  const [open, setOpen] = useState(false);
+export function MobileMenu({ links }: { links: Array<{ label: string; href: string }> }) {
+  const [expanded, setExpanded] = useState(false);
+  const menuId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const MenuIcon = expanded ? X : Menu;
 
   return (
-    <div className="mobile-menu">
+    <div
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setExpanded(false);
+        }
+      }}
+      onKeyDown={(event) => {
+        if (expanded && event.key === 'Escape') {
+          setExpanded(false);
+          trigger.current?.focus();
+        }
+      }}
+    >
       <button
+        ref={trigger}
         type="button"
-        className="icon-link"
-        aria-label="Navigation menu"
-        aria-expanded={open}
-        aria-controls="mobile-navigation"
-        onClick={() => setOpen(!open)}
+        aria-label="Menu"
+        aria-expanded={expanded}
+        aria-controls={menuId}
+        className="grid size-11 cursor-pointer place-items-center rounded-lg"
+        onClick={() => setExpanded(!expanded)}
       >
-        <Menu size={22} />
+        <MenuIcon aria-hidden="true" size={21} />
       </button>
       <nav
-        id="mobile-navigation"
-        aria-label="Main navigation"
-        hidden={!open}
-        onClick={(event) => {
-          if (event.target instanceof Element && event.target.closest('a')) {
-            setOpen(false);
-          }
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.currentTarget.parentElement?.querySelector('button')?.focus();
-            setOpen(false);
-          }
-        }}
+        id={menuId}
+        aria-label="Event navigation"
+        hidden={!expanded}
+        className="absolute top-full right-4 w-[min(220px,calc(100vw-32px))] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-2 shadow-lg"
       >
-        <SiteNavigation />
-        <a href="https://luma.com/create">Create Event</a>
+        <ul className="grid gap-2">
+          {links.map(({ label, href }) => (
+            <li key={label}>
+              <a
+                href={href}
+                className="flex min-h-11 items-center rounded-md px-3 hover:bg-[#e9ebed]"
+                onClick={() => {
+                  setExpanded(false);
+                  trigger.current?.focus();
+                }}
+              >
+                {label}
+              </a>
+            </li>
+          ))}
+        </ul>
       </nav>
     </div>
   );

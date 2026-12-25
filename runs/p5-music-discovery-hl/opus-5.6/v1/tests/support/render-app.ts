@@ -1,45 +1,56 @@
-import { ActionSheetIOS } from 'react-native';
-import { act, screen, within } from '@testing-library/react-native';
-import { renderRouter } from 'expo-router/testing-library';
+import { timeoutManager } from '@tanstack/react-query';
+import { act, configure, screen, within } from '@testing-library/react-native';
+import { getMockContext, renderRouter } from 'expo-router/testing-library';
 
-const APP_ROUTES_DIR = './src/app';
+const APP_DIRECTORY = './src/app';
 
-/** Renders the real route tree at a deep link, talking to the live mock API. */
-export async function renderApp(initialUrl: string) {
-  const app = await renderRouter(APP_ROUTES_DIR, { initialUrl });
-  // renderRouter installs fake timers, which would stall real HTTP requests.
-  jest.useRealTimers();
+// Loading every route here keeps a cold module cache out of the first test's time limit.
+const appRoutes = getMockContext(APP_DIRECTORY);
+appRoutes.keys().forEach((routePath) => appRoutes(routePath));
 
-  return app;
+configure({ asyncUtilTimeout: 4000 });
+
+// Cache expiry timers last minutes and must not keep Jest running.
+timeoutManager.setTimeoutProvider({
+  setTimeout: (callback, delay) => {
+    const timer = setTimeout(callback, delay);
+    timer.unref?.();
+    return timer;
+  },
+  clearTimeout: (timer) => clearTimeout(timer),
+  setInterval: (callback, delay) => {
+    const timer = setInterval(callback, delay);
+    timer.unref?.();
+    return timer;
+  },
+  clearInterval: (timer) => clearInterval(timer),
+});
+
+/** Opens the whole app, root layout included, at the given URL. */
+export async function renderApp(initialUrl: string): Promise<void> {
+  await renderRouter(APP_DIRECTORY, { initialUrl });
+
+  // `renderRouter` turns fake timers on, but real requests need real ones.
+  await act(async () => {
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+  });
+
+  // Real responses arrive at any time, not only inside `act`; `fireEvent` still uses it.
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
 }
 
-export async function findResultsList() {
-  return within(await screen.findByTestId('search-results-list'));
+/** Screens lower in the stack stay mounted; the visible one renders last. */
+export function getOnTopScreen(testID: string) {
+  const matches = screen.getAllByTestId(testID);
+  return matches[matches.length - 1];
 }
 
-export async function findArtistProfile() {
-  return within(await screen.findByTestId('artist-profile-list'));
+export async function findOnTopScreen(testID: string) {
+  await screen.findAllByTestId(testID);
+  return getOnTopScreen(testID);
 }
 
-/** Chooses an option in the native action sheet opened by `openMenu`. */
-export async function chooseMenuAction(
-  openMenu: () => Promise<void>,
-  actionLabel: string,
-): Promise<void> {
-  const showActionSheet = jest
-    .spyOn(ActionSheetIOS, 'showActionSheetWithOptions')
-    .mockImplementation(() => undefined);
-
-  await openMenu();
-  const [sheet, selectOption] = showActionSheet.mock.calls[0];
-  showActionSheet.mockRestore();
-
-  const actionIndex = sheet.options.indexOf(actionLabel);
-  if (actionIndex === -1) {
-    throw new Error(
-      `"${actionLabel}" is not in the menu: ${sheet.options.join(', ')}`,
-    );
-  }
-
-  await act(async () => selectOption(actionIndex));
+export function getTextIn(testID: string, text: string) {
+  return within(getOnTopScreen(testID)).getByText(text);
 }

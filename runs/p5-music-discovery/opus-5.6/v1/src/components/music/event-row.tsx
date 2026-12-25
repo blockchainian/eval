@@ -1,42 +1,39 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { SaveButton } from '@/components/music/save-button';
-import { colors, layout, spacing, typography } from '@/theme';
+import { colors, spacing, typography } from '@/theme';
 import type { ArtistEventItem } from '@/types/music';
 
 export interface EventRowProps {
   event: ArtistEventItem;
-  onToggleSaved: () => void;
+  onToggleSave: () => void;
 }
 
-export function EventRow({ event, onToggleSaved }: EventRowProps) {
+export function EventRow({ event, onToggleSave }: EventRowProps) {
   return (
-    <View style={styles.row}>
-      <View
-        accessible
-        accessibilityLabel={`${event.monthShort} ${event.dayOfMonth}`}
-        style={styles.calendarTile}
-      >
-        <Text maxFontSizeMultiplier={1.2} style={styles.month}>
+    <View testID={`event-row-${event.id}`} style={styles.row}>
+      <View style={styles.calendarTile}>
+        <Text maxFontSizeMultiplier={1.3} style={styles.month}>
           {event.monthShort}
         </Text>
-        <Text maxFontSizeMultiplier={1.2} style={styles.day}>
+        <Text maxFontSizeMultiplier={1.3} style={styles.day}>
           {event.dayOfMonth}
         </Text>
       </View>
 
-      <View accessible style={styles.labels}>
+      <View style={styles.details}>
         <Text numberOfLines={1} style={styles.title}>
           {event.title}
         </Text>
-        <Text numberOfLines={2} style={styles.subtitle}>
+        <Text numberOfLines={1} style={styles.subtitle}>
           {event.subtitle}
         </Text>
       </View>
 
       <SaveButton
-        itemTitle={event.subtitle}
+        testID={`save-${event.id}`}
+        title={`${event.title}, ${event.venue}`}
         isSaved={event.isSaved}
-        onToggleSaved={onToggleSaved}
+        onToggleSave={onToggleSave}
       />
     </View>
   );
@@ -48,9 +45,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    paddingLeft: layout.screenGutter,
+    paddingLeft: spacing.lg,
     paddingRight: spacing.sm,
-    paddingVertical: spacing.sm,
   },
   calendarTile: {
     width: 48,
@@ -59,30 +55,31 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 4,
     borderCurve: 'continuous',
-    backgroundColor: colors.surfaceElevated,
+    backgroundColor: colors.calendarTile,
   },
   month: {
-    color: colors.textPrimary,
     fontSize: 11,
     fontWeight: '500',
+    color: colors.textPrimary,
   },
   day: {
+    fontSize: 18,
+    fontWeight: '700',
+    lineHeight: 21,
     color: colors.textPrimary,
-    fontSize: 20,
-    lineHeight: 22,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
   },
-  labels: {
+  details: {
     flex: 1,
     gap: 2,
   },
   title: {
-    ...typography.body,
+    fontSize: 16,
+    fontWeight: '600',
     color: colors.textPrimary,
   },
   subtitle: {
     ...typography.caption,
+    fontWeight: '400',
     color: colors.textSecondary,
   },
 });

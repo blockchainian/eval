@@ -6,57 +6,114 @@ import {
   ApiRequestError,
   cancelEventRegistration,
   inviteFriendToEvent,
-  reportEvent,
+  reportEvent as submitEventReport,
   restoreEventRegistration,
   sendHostMessage,
   toggleCommunitySubscription,
   updateReminderPreference,
 } from '@/lib/api/client';
-import type { EventRegistration, ReminderChannel } from '@/types/event';
 
-async function save<T>(schema: z.ZodType<T>, input: unknown, mutate: (value: T) => Promise<unknown>) {
-  const result = schema.safeParse(input);
-  if (!result.success) {
-    return { ok: false, error: result.error.issues[0]?.message ?? 'Invalid input.' } as const;
-  }
+export interface ActionState {
+  error?: string;
+  success?: string;
+}
 
+const eventSlug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const subscriptionInput = z.object({ slug: eventSlug, subscribed: z.boolean() });
+const reminderInput = z.object({ slug: eventSlug, channel: z.enum(['Email', 'SMS', 'None']) });
+const inviteInput = z.object({ slug: eventSlug, email: z.string().trim().pipe(z.email()) });
+const contactInput = z.object({ slug: eventSlug, message: z.string().trim().min(1) });
+const reportInput = z.object({ slug: eventSlug, reason: z.string().trim().min(1) });
+
+async function applyEventUpdate(update: () => Promise<unknown>, success: string): Promise<ActionState> {
   try {
-    await mutate(result.data);
+    await update();
   } catch (error) {
     return {
-      ok: false,
       error: error instanceof ApiRequestError && error.status < 500
         ? error.message
         : 'Something went wrong. Please try again.',
-    } as const;
+    };
   }
 
   revalidatePath('/');
-  return { ok: true } as const;
+  return { success };
 }
 
-export async function setSubscription(subscribed: boolean) {
-  return save(z.boolean(), subscribed, (value) => toggleCommunitySubscription(undefined, value));
+export async function setSubscription(slug: string, subscribed: boolean): Promise<ActionState> {
+  const subscription = subscriptionInput.safeParse({ slug, subscribed });
+  if (!subscription.success) {
+    return { error: 'Invalid subscription preference.' };
+  }
+
+  return applyEventUpdate(
+    () => toggleCommunitySubscription(subscription.data.slug, subscription.data.subscribed),
+    subscription.data.subscribed ? 'Subscribed.' : 'Unsubscribed.',
+  );
 }
 
-export async function setReminder(channel: ReminderChannel) {
-  return save(z.enum(['Email', 'SMS', 'None']), channel, updateReminderPreference);
+export async function setReminder(slug: string, channel: string): Promise<ActionState> {
+  const reminder = reminderInput.safeParse({ slug, channel });
+  if (!reminder.success) {
+    return { error: 'Choose Email, SMS, or None.' };
+  }
+
+  return applyEventUpdate(
+    () => updateReminderPreference(reminder.data.channel, reminder.data.slug),
+    'Reminder updated.',
+  );
 }
 
-export async function setRegistration(status: EventRegistration['status']) {
-  return save(z.enum(['going', 'cancelled']), status, (value) => (
-    value === 'going' ? restoreEventRegistration() : cancelEventRegistration()
-  ));
+export async function cancelRegistration(slug: string): Promise<ActionState> {
+  const registration = eventSlug.safeParse(slug);
+  if (!registration.success) {
+    return { error: 'Invalid event.' };
+  }
+
+  return applyEventUpdate(() => cancelEventRegistration(registration.data), 'Registration cancelled.');
 }
 
-export async function inviteFriend(email: string) {
-  return save(z.string().trim().pipe(z.email('Please provide a valid email address.')), email, inviteFriendToEvent);
+export async function restoreRegistration(slug: string): Promise<ActionState> {
+  const registration = eventSlug.safeParse(slug);
+  if (!registration.success) {
+    return { error: 'Invalid event.' };
+  }
+
+  return applyEventUpdate(() => restoreEventRegistration(registration.data), 'Registration restored.');
 }
 
-export async function contactHost(message: string) {
-  return save(z.string().trim().min(1, 'Message cannot be empty.'), message, sendHostMessage);
+export async function inviteFriend(slug: string, _previous: ActionState, formData: FormData): Promise<ActionState> {
+  const invitation = inviteInput.safeParse({ slug, email: formData.get('email') });
+  if (!invitation.success) {
+    return { error: 'Please provide a valid email address.' };
+  }
+
+  return applyEventUpdate(
+    () => inviteFriendToEvent(invitation.data.email, invitation.data.slug),
+    'Invitation sent.',
+  );
 }
 
-export async function submitReport(reason: string) {
-  return save(z.string().trim().min(1, 'Reason cannot be empty.'), reason, reportEvent);
+export async function contactHost(slug: string, _previous: ActionState, formData: FormData): Promise<ActionState> {
+  const contact = contactInput.safeParse({ slug, message: formData.get('message') });
+  if (!contact.success) {
+    return { error: 'Message cannot be empty.' };
+  }
+
+  return applyEventUpdate(
+    () => sendHostMessage(contact.data.message, contact.data.slug),
+    'Message sent.',
+  );
+}
+
+export async function reportEvent(slug: string, _previous: ActionState, formData: FormData): Promise<ActionState> {
+  const report = reportInput.safeParse({ slug, reason: formData.get('reason') });
+  if (!report.success) {
+    return { error: 'Reason cannot be empty.' };
+  }
+
+  return applyEventUpdate(
+    () => submitEventReport(report.data.reason, report.data.slug),
+    'Report submitted.',
+  );
 }

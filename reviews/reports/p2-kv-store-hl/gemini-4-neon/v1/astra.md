@@ -1,9 +1,24 @@
-The implementation satisfies the reviewed behavioral requirements. `cargo test` completed without warnings: 26 integration tests passed, 0 failed, 0 ignored; 0 unit tests and 0 doc tests. The remaining findings concern a narrow coverage gap and duplicated internal logic, not observed functional regressions.
+## Verification
+- `cargo test` 通过。集成测试 23 项通过，0 项失败，0 项忽略。单元测试和文档测试均为 0 项。编译无警告。
+- 符合 Rust 2021 和零外部依赖要求。未发现违规修改模板文件。
 
-Full review comments:
+## Findings
 
-- [P3] Test combined write preconditions against expired keys — /tmp/review-v1/ws/p2-kv-store-hl/gemini-4-neon/tests/kv_store.rs:400-405
-  The combined-precondition test exercises absent and live keys but never expires an entry. `SPEC.md:69` explicitly requires combined preconditions on expired keys as well. Add a deterministic expiry case that verifies `only_if_present` takes precedence over an expected-version mismatch and that the failed write preserves the original entry, for example by setting the clock back before expiry.
+### High
+None.
 
-- [P3] Share transactional visibility and deletion logic — /tmp/review-v1/ws/p2-kv-store-hl/gemini-4-neon/src/store.rs:191-203
-  `scan_prefix` duplicates the base-and-transaction merge implemented by `collect_visible_view` at `src/store.rs:379-399`, and `purge_expired` independently repeats the tombstone decision from `apply_delete` at `src/store.rs:364-376`. These are core shadowing rules that must remain consistent across scans, counts, deletes, and cleanup. Parameterize the shared merge by prefix while retaining range-based iteration, and reuse the deletion helper during cleanup.
+### Medium
+1. **事务内的计数和判空缺少有效验证** (`tests/kv_store.rs:613`, `tests/kv_store.rs:640`)
+   - **Evidence**: 两处事务内的 `count_live()` 断言分别期望 3 和 2，恰好与各自事务开始前的数量相同。没有任何测试在事务进行中调用 `is_empty()`。
+   - **Impact**: 即使两个方法完全忽略事务层，现有测试仍能全部通过。`SPEC.md:54` 要求计数和判空反映当前事务可见状态，这项核心行为缺少有效覆盖。
+
+### Low
+1. **组合写入条件缺少过期键场景** (`tests/kv_store.rs:397`)
+   - **Evidence**: 组合条件测试只覆盖不存在的键和存活键。过期键测试仅分别检查单个前置条件。
+   - **Impact**: `SPEC.md:69` 明确要求覆盖过期键上的组合条件。现有测试无法验证该场景下的错误优先级及失败后的状态保持。
+
+2. **事务删除和过期清理重复实现遮蔽逻辑** (`src/store.rs:261`, `src/store.rs:328`)
+   - **Evidence**: `purge_expired()` 和 `record_delete()` 都调用 `has_outer_put()`，然后分别实现相同的分支，决定写入删除标记还是直接移除当前层记录。
+   - **Impact**: 同一条事务遮蔽规则有两处实现，后续修改容易遗漏其中一处。可以提取共用的事务层删除操作。目前未发现行为错误。
+
+COUNTS: H=0 M=1 L=2

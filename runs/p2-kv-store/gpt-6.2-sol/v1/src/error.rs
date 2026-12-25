@@ -18,28 +18,26 @@ pub enum StoreError {
 }
 
 impl fmt::Display for StoreError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::EmptyKey => f.write_str("key must not be empty"),
-            Self::NoActiveTransaction => f.write_str("no active transaction"),
+            Self::EmptyKey => write!(formatter, "key must not be empty"),
+            Self::NoActiveTransaction => write!(formatter, "no active transaction"),
             Self::VersionMismatch {
                 key,
                 expected,
-                actual: Some(actual),
-            } => write!(
-                f,
-                "version mismatch for key {key:?}: expected {expected}, found {actual}"
-            ),
-            Self::VersionMismatch {
-                key,
-                expected,
-                actual: None,
-            } => write!(
-                f,
-                "version mismatch for key {key:?}: expected {expected}, but the key is absent"
-            ),
-            Self::KeyAlreadyExists { key } => write!(f, "key {key:?} already exists"),
-            Self::KeyNotFound { key } => write!(f, "key {key:?} was not found"),
+                actual,
+            } => {
+                write!(
+                    formatter,
+                    "version mismatch for key {key:?}: expected {expected}, "
+                )?;
+                match actual {
+                    Some(version) => write!(formatter, "found {version}"),
+                    None => write!(formatter, "key is absent"),
+                }
+            }
+            Self::KeyAlreadyExists { key } => write!(formatter, "key {key:?} already exists"),
+            Self::KeyNotFound { key } => write!(formatter, "key {key:?} not found"),
         }
     }
 }

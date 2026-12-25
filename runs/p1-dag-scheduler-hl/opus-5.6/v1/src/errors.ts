@@ -1,31 +1,32 @@
 export type ConfigurationSetting =
-  | 'task.id'
-  | 'concurrency'
-  | 'failureMode'
+  | 'id'
+  | 'dependencies'
+  | 'run'
+  | 'retry'
   | 'retry.maxRetries'
-  | 'retry.delayMs';
+  | 'retry.delayMs'
+  | 'concurrency'
+  | 'failureMode';
 
-/** Base class of every error that validating a scheduler can raise. */
-export class SchedulerValidationError extends Error {
-  override name = 'SchedulerValidationError';
-}
+/** Base class of every error raised for an invalid scheduler configuration or task graph. */
+export abstract class SchedulerValidationError extends Error {}
 
 export class InvalidConfigurationError extends SchedulerValidationError {
-  override name = 'InvalidConfigurationError';
+  override readonly name = 'InvalidConfigurationError';
   readonly setting: ConfigurationSetting;
-  /** The task that owns the setting; undefined for scheduler-wide settings. */
+  /** The task the setting belongs to; undefined for scheduler-level settings. */
   readonly taskId: string | undefined;
 
   constructor(setting: ConfigurationSetting, requirement: string, taskId?: string) {
-    const owner = taskId === undefined ? '' : ` for task ${JSON.stringify(taskId)}`;
-    super(`Invalid ${setting}${owner}: ${requirement}`);
+    const owner = taskId === undefined ? '' : ` of task ${JSON.stringify(taskId)}`;
+    super(`Invalid "${setting}"${owner}: ${requirement}`);
     this.setting = setting;
     this.taskId = taskId;
   }
 }
 
 export class DuplicateTaskError extends SchedulerValidationError {
-  override name = 'DuplicateTaskError';
+  override readonly name = 'DuplicateTaskError';
   readonly taskId: string;
 
   constructor(taskId: string) {
@@ -35,7 +36,7 @@ export class DuplicateTaskError extends SchedulerValidationError {
 }
 
 export class UnknownDependencyError extends SchedulerValidationError {
-  override name = 'UnknownDependencyError';
+  override readonly name = 'UnknownDependencyError';
   readonly taskId: string;
   readonly dependencyId: string;
 
@@ -47,7 +48,7 @@ export class UnknownDependencyError extends SchedulerValidationError {
 }
 
 export class DependencyCycleError extends SchedulerValidationError {
-  override name = 'DependencyCycleError';
+  override readonly name = 'DependencyCycleError';
   /** Each task depends on the next one; the first and last IDs are the same. */
   readonly cycle: readonly string[];
 

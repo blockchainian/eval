@@ -1,67 +1,61 @@
+**要点**
+- 三项检查全过，三屏都渲染正常。
+- 共 9 条问题：1 高、2 中、6 低。
+
 ## Verification
-
-| 命令 | 结果 |
-|---|---|
-| `npm run typecheck` | 通过，exit 0，无输出 |
-| `npm run lint` | 通过，exit 0，无 warning |
-| `npm run build` | 通过，exit 0，iOS bundle 1751 modules，导出到 `dist/` |
-
-- 只读文件：`git diff 54c2f8d HEAD -- mock-api assets src/lib/assets` 为空，`mock-api/fixture.ts`、`assets/images/*`、`src/lib/assets/media.ts` 未改动，与 `manifest.json` 一致。
-- 依赖：`package.json` 未改动，无禁用库；`src/components/` 无 barrel 文件，`src/features/` 不存在。
-- `runtime.json`：hidden test 5/5 通过，三个 deep link 均渲染。
-- 截图对比：三屏与 `reference/` 高度一致，无 mini-player、banner、drawer 等多余 chrome。
-- 未启动 Metro、mock API、模拟器；High 项来自代码与 `expo-router@58.1.1` 源码的静态推导，未在模拟器复现。
+- `npm run typecheck`：通过（exit 0）。`npm run lint`：通过（exit 0，无 warning）。`npm run build`（`expo export --platform ios`）：通过（exit 0，导出到 `dist`）。
+- `runtime.json`：hidden tests 5 项里 4 过、1 跳过（模拟器那项按 `SKIP_IOS_SIM=1` 跳过，另由模拟器截图补证）。`simulator_capture.errors` 为空。三屏在 393×852@3x 下都截到了，路由分别是 `index`、`results?q=laufey`、`artist/[slug]`（slug=laufey），关键文案都核对上了。
+- 截图对比：三张参考图和三张渲染图逐一比过，整体布局、暗色表面、标签栏、组件结构都对得上，没有多出来的迷你播放条或横幅。渲染图右上角的蓝色齿轮是 Expo 开发菜单浮钮，盖住了相机图标和 `Cancel`，属于截图环境，不计入问题。
+- 只读文件（`mock-api/fixture.ts`、`assets/images/*`、`src/lib/assets/media.ts`）都在 `unchanged_template_files` 里；没有禁用依赖，`src/features/` 和 `src/components/` 下没有 barrel 文件，没用旧版 `Animated` 和 RN `SafeAreaView`。
 
 ## Findings
 
 ### High
-
-**H1. 冷启动 deep link 进入 Screen 2 / Screen 3 后，`Cancel` 和 `<` 会跳到 Home tab，而不是 `/search`**
-
-- 位置：`src/screens/search-results-screen.tsx:79-85`，`src/screens/artist-profile-screen.tsx:42-48`，`src/app/(tabs)/search/_layout.tsx`（无 anchor）。
-- 两处都写成 `router.canGoBack() ? router.back() : router.replace('/search')`。
-- `p5music://search/results?q=laufey` 或 `p5music://search/artist/laufey` 冷启动时，search stack 没有 `unstable_settings.anchor`，`createSeededNavigationState` 只放入目标页，栈里没有 `index`。
-- 此时 `router.canGoBack()` 仍为 true：Tabs 的 `backBehavior` 默认 `firstRoute`，`TabRouter` 的 `GO_BACK` 会切到 `routeNames[0]`，也就是 `home`。
-- 结果 `router.back()` 把用户带到 Home 占位页，`router.replace('/search')` 分支永远走不到。SPEC 要求 `Cancel` 回 `/search`，`<` 回 Screen 2 或 `/search`。
-- 应用内 push 进来的路径正常。修法：给 search stack 加 `anchor: 'index'`，或改用 `router.dismissTo('/search')`。
+1. **结果页搜索框占位文案写死了 API 文案** (`src/features/search-results/search-header.tsx:55`)
+   - **Evidence**: `placeholder="What do you want to listen to?"` 是字面量。同一句文案由 `/api/discover` 的 `searchPlaceholder` 下发（`mock-api/fixture.ts:176`），首页是从接口读的（`src/features/search-home/search-home-screen.tsx:139,153`）。
+   - **Impact**: 违反 SPEC "do not hardcode copy… that come from the mock API"。从首页点搜索栏进结果页（空查询）时显示的就是这句写死的文案，接口改了文案两屏就不一致。实际影响很小，按评分表归到 High。
 
 ### Medium
+1. **结果页的 Follow、⊕、••• 嵌在可访问的整行 Pressable 里，VoiceOver 点不到** (`src/features/search-results/top-artist-row.tsx:23`)
+   - **Evidence**: `TopArtistRow` 整行是带 `accessibilityRole`/`accessibilityLabel` 的 `Pressable`，`FollowPillButton` 是它的子节点（`:56`）。`SearchResultRow` 同样把 `•••`（`search-result-row.tsx:99`）和 `SaveToggleButton`（`:117`）包在整行 `Pressable`（`:73`）里。iOS 上可访问的父元素会把子元素合并成一个焦点。歌手页的 `artist-track-row.tsx:28-95` 是把行和 `•••` 做成兄弟节点的，写法正确。这条是静态判断，没有真机验证。
+   - **Impact**: SPEC 要求提供 VoiceOver 语义。Screen 2 的 Follow、保存、更多菜单在 VoiceOver 下无法单独聚焦和操作，主流程（进歌手页）还能走。
 
-**M1. 硬编码了来自 mock API 的文案和标识**
-
-- `src/screens/search-results-screen.tsx:318`：Screen 2 的 placeholder 写死 `"What do you want to listen to?"`，该文案由 `/api/discover` 的 `searchPlaceholder` 提供，Screen 1 用的是 API 值。
-- `src/screens/search-results-screen.tsx:68` 和 `src/app/(tabs)/search/artist/[slug].tsx:6-8`：artist slug 兜底写死 `'laufey'`。
-- `src/screens/artist-profile-screen.tsx:52-53`：clip 预览兜底写死 `'Artist Clip'` 和 `'0:30'`；`:183` tab 兜底写死 `'Music'`。
-
-**M2. 屏幕文件过大且有重复实现**
-
-- `src/screens/artist-profile-screen.tsx` 共 850 行，`ArtistProfileScreen` 单个函数约 485 行（33-518），包含 loading、error、hero、操作行、tab 条和 4 个 tab 面板。
-- `src/screens/search-results-screen.tsx` 共 692 行，单个组件约 415 行。
-- 返回按钮 JSX 在 `artist-profile-screen.tsx` 重复 3 次（123-137、148-162、198-212）。
-- 事件行和日期方块的 JSX 与 4 组样式在两屏各写一份：`search-results-screen.tsx:241-263, 575-601` 与 `artist-profile-screen.tsx:470-490, 781-807`。
-- `search-discover-screen.tsx:160-183` 与 `:218-241` 的 tile 渲染只差尺寸。
+2. **多处触控区不到 44×44 pt** (`src/features/search-results/search-header.tsx:66`)
+   - **Evidence**:
+     - 清除 `×`：图标 15pt 加 `hitSlop={10}`，约 35×35，而且父容器只有 36pt 高（`:158`）。
+     - 筛选 chip：高 32pt（`:196`），靠 `hitSlop` 上下各 6 补足（`:114`），但承载它的横向 `ScrollView` 本身只有 32pt 高；RN 文档写明 hitSlop 不会超出父视图边界，实际只有 32pt。
+     - 歌手页 tab：宽度等于文字宽度，没有 `hitSlop`（`src/features/artist-profile/artist-action-bar.tsx:175-181,276-280`）；截图里 "Clips" 约 35pt 宽。
+   - **Impact**: 违反 SPEC "ensure 44×44 pt minimum touch targets"。
 
 ### Low
+1. **三屏有些细微的视觉偏差**（`src/features/search-home/browse-category-grid.tsx:110`）
+   - **Evidence**:
+     - Screen 1：分类卡片的封面比参考图大、裁得更多（66/78pt，`cover`）；"2025 in Music" 被 `maxWidth: '64%'` 折成两行，参考图是一行；标签栏的 Library 图标用了 `books.vertical`，轮廓和参考图不同（`src/app/(tabs)/_layout.tsx:76`）。
+     - Screen 2：Featuring 卡片 128pt，参考图约 113pt（`featuring-carousel.tsx:65`）；歌手名和活动标题用 600 字重，参考图更细。
+     - Screen 3：头图底部用渐变淡出，参考图在约 318pt 处是硬边；操作行和 tab 整体比参考图低约 25pt；随机播放图标偏小。
+   - **Impact**: 布局和层级都对，只是尺寸、间距、字重的小差异。
 
-**L1. 搜索结果每次按键和切 chip 都整块换成 spinner**：`search-results-screen.tsx:407-414` 没用 `placeholderData`，也没 debounce；`:45, 59-65` 用 render 期 `setState` 的 `cachedFilters` 手工镜像服务端 filters。空 query 进入时 chips 不显示，首个结果返回后 header 高度跳变。
+2. **空查询时没有筛选 chip，输入时每敲一个字就整屏换成转圈** (`src/features/search-results/search-results-screen.tsx:44`)
+   - **Evidence**: 查询 `enabled: trimmedQuery.length > 0`，`cachedFilters` 初始为空（`:35,84-85`），所以从搜索栏进来在第一次有结果前不显示 chip。查询没有防抖，也没有 `placeholderData`，每次按键或切 chip 都是新 key，列表被卸载换成 `SearchLoadingState`（`:94-95,160-161`），并且每个字符发一次请求。
+   - **Impact**: 不会闪空状态，功能正确，但体验上会闪烁，请求偏多。
 
-**L2. 键盘遮挡结果列表**：`search-results-screen.tsx:437-448` 的 `FlatList` 没设 `keyboardDismissMode`，也没处理键盘 inset；空 query 自动聚焦后，下半部分结果要按 return 收起键盘才看得到。
+3. **部分点击没有触感反馈** (`src/features/search-results/top-artist-row.tsx:27`)
+   - **Evidence**: 歌手行、结果行（`search-result-row.tsx:76`）、Featuring 卡片（`featuring-carousel.tsx:31`）、歌手页头部 `•••`（`artist-action-bar.tsx:108`）、曲目行 `•••`（`artist-track-row.tsx:84`）的 `onPress` 都没调 haptics，其他控件都调了。
+   - **Impact**: SPEC "add pressed feedback with expo-haptics" 覆盖不全。
 
-**L3. 错误处理不完整**：`src/lib/api/queries.ts:51-152` 的 follow、save、playback mutation 都没有 `onError`，失败时界面无反馈。三屏的 `error` 分支（`search-results-screen.tsx:415`、`search-discover-screen.tsx:64`、`artist-profile-screen.tsx:145`）在后台 refetch 失败时会用错误页盖掉已有数据。
+4. **自写的减弱动态效果 hook，开启后按压反馈整个没了** (`src/hooks/use-reduced-motion.ts:4`)
+   - **Evidence**: 已安装的 Reanimated 自带 `useReducedMotion`，这里用 `AccessibilityInfo` 重写了一份。每个 `FollowPillButton`、`SaveToggleButton` 实例（每行一个）各自订阅一次。`pressed && !reducedMotion && styles.pressed`（`follow-pill-button.tsx:43`、`save-toggle-button.tsx:44`、`artist-action-bar.tsx:156`）在开启减弱动态效果时连透明度反馈也去掉了。
+   - **Impact**: 小范围重复造轮子，多余的监听，减弱动态效果下没有按压的视觉反馈。
 
-**L4. Dynamic Type 与触控区细节**：行高 64、chip 32、输入框 32、tile 66/100 都是固定高度，辅助功能字号下文字会溢出。`•••` 与 `⊕` 间距 18pt，小于两者 hitSlop 之和 22pt（`overflow-button.tsx:26`、`save-toggle-button.tsx:24`、`search-results-screen.tsx:669`），点击区重叠。
+5. **几处可以避免的重复代码** (`src/features/artist-profile/artist-profile-screen.tsx:197`)
+   - **Evidence**:
+     - `Platform.OS === 'ios' ? ActionSheetIOS : Alert.alert` 的分支写了三遍（`artist-profile-screen.tsx:197-237,269-299`、`search-result-row.tsx:31-70`），目标平台只有 iOS，非 iOS 分支走不到。
+     - `UpcomingEventRow`（`upcoming-event-row.tsx:13-43`）和 `ArtistEventRow`（`artist-tab-items.tsx:62-92`）结构几乎一样。
+     - 筛选 chip 在 `search-header.tsx:108-132` 里重写了一遍，模板自带的 `src/components/ui/pill-button.tsx` 没被任何地方引用。
+   - **Impact**: 局部重复和闲置代码，不影响行为。
 
-**L5. 无效或用不到的代码**：
-- `search-results-screen.tsx:72-173` 手写 `useCallback`，但项目开了 React Compiler，且依赖 `saveMutation` 每次渲染都变，memo 不生效。
-- `FollowButton` 的 `disabled` 从未传入，`search-results-screen.tsx:232-233` 传的 `height`、`borderColor` 等于默认值。
-- `OverflowButton`、`SaveToggleButton` 的 `testID` 无人使用。
-- `src/lib/ui/action-sheet.ts` 的 `destructive` 选项和非 iOS 的 `Alert` 分支在 iOS-only 目标下走不到。
-- 各处 `SymbolView` 的文字 fallback（`CAM`、`Q`、`H`、`S`、`L`）同理。
+6. **测试没覆盖 `Artists` 和 `Playlists` 两个筛选 chip** (`tests/music-discovery.test.tsx:203`)
+   - **Evidence**: 筛选用例只点了 `songs`、`albums`、`profiles` 和点回 `all`（`:203-224`）。
+   - **Impact**: SPEC 的 Testing 一节要求验证全部五个 chip。
 
-**L6. Token 冗余**：`src/theme/tokens.ts` 新增多组近似重复色（`accent`/`accentUnderline`、`textSecondary`/`textArtistSecondary`、`borderFollow`/`borderFollowArtist`、`white`/`textPrimary`）；新增的 `typography.rowTitle` 和改过的 `heroTitle` 无人引用，屏幕里全是内联字号。`artist-profile-screen.tsx:668` 的 `'#B6B6B6'` 和 `music-tab-bar.tsx:47-53` 的 rgba 字面量绕过 token；tab bar 用 `pathname.includes('/artist/')` 判断配色，和路由耦合。
-
-**L7. 细微视觉差异**：Library tab 图标用 `books.vertical`，与参考图的三竖条图标不同；Screen 1 tile 插画的大小、裁切和旋转与参考图有出入，`Browse all` 两张最明显；Screen 3 未选中 tab 和 Screen 2 艺人名字重偏粗；Screen 3 曲目序号列偏左。
-
-**L8. 自造文案带品牌名**：`search-discover-screen.tsx:41` 的相机弹窗标题写死 `'Scan Spotify Code'`；`artist-profile-screen.tsx:73` 的 `Share Artist` 只弹一个假的 `Shared ...` 提示。
-
-COUNTS: H=1 M=2 L=8
+COUNTS: H=1 M=2 L=6

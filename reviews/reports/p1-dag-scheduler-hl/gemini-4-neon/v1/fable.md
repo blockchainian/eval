@@ -1,32 +1,35 @@
-**要点**
-- 实现符合规格，没发现 P0/P1 问题。
-- 类型检查通过，35 个测试全过，0 失败。
-- 有 1 个 P2、3 个 P3，都不影响正常流程。
+## Verification
+- `npm run typecheck`:通过(exit 0,`tsc --noEmit` 无输出)。
+- `npm test`:通过(exit 0,30 个测试、16 个 suite,全部 pass,0 fail)。
+- manifest 里只有 `src/index.ts` 被改过,其余模板文件没动,无外部依赖,相对导入都带 `.ts`。
 
-**验证结果**：`npm run typecheck && npm test` 退出码 0；`tsc --noEmit` 无报错；`tests 35 / pass 35 / fail 0 / cancelled 0 / skipped 0`。模板文件 `package.json`、`tsconfig.json`、`types/node-test.d.ts`、`SPEC.md` 都没动，也没加依赖。
+## Findings
 
-**发现**
+### High
+None.
 
-- [P2] 监听器抛错会让整次运行挂掉 — src/scheduler.ts:64-68, src/runner.ts:107-112, src/runner.ts:228-232, src/runner.ts:348
-  - `emit` 直接同步调用监听器，没有隔离异常。
-  - `task:start` 或 `task:complete` 的监听器一抛错，`runTask` 就以 rejection 结束，而它是用 `void runTask()` 启动的，没人接。
-  - 结果是 Node 默认因未处理的 rejection 直接退出进程；如果装了 `unhandledRejection` 处理器，`run()` 就永远不 resolve，因为任务停在 `running`，或者下游依赖没被解锁。
-  - 规格没定义监听器出错的语义，所以定 P2；这条是读代码推出来的，没实际跑。
-  - 修法：在 `emit` 里对每个监听器做 try/catch，或者在 `runTask` 里接住异常并让 `run()` 以该错误 reject。
+### Medium
+None.
 
-- [P3] 依赖视图继承了 `Object.prototype` — src/runner.ts:15-26
-  - `deps` 是普通 `{}`，所以 `'toString' in ctx.dependencies` 为 true，`ctx.dependencies['constructor']` 会返回继承来的值。
-  - 这和“只暴露直接依赖”不完全一致，不过只有任务 ID 恰好叫这些名字时才碰得到。
-  - 修法：改用 `Object.create(null)` 或 `ReadonlyMap`。
+### Low
+1. **空白依赖 ID 被归成配置错误,而不是未知依赖** (`src/graph.ts:136`)
+   - **Evidence**: `normalizeTask` 对 `dependencies: ['']` 或 `['  ']` 抛 `InvalidConfigurationError('task.dependencies', …)`。
+   - **Impact**: SPEC 第 1 条列出的配置错误不含依赖 ID，属于边界歧义。
 
-- [P3] runner 里有一批走不到的防御代码 — src/runner.ts:87-88, 95-97, 155-157, 174-176, 218-225, 330-334, 342-344; src/graph.ts:38-48
-  - `isDispatching`、`finished`、`settleTask` 的已结算判断、循环顶部的 abort 检查、出队后的 `pending` 检查，在现有调用路径下都不会触发。
-  - `abort()` 前的 `aborted` 判断多余，因为 `abort()` 本身幂等。
-  - `compareTaskIds` 和字符串的默认 `sort()` 等价。
-  - 这些让约 300 行的 `executeGraph` 闭包更难读，建议删掉，或者只留一处“只结算一次”的保证。
+2. **`concurrency: null` 和 `failureMode: null` 被静默当成默认值** (`src/graph.ts:43`, `src/graph.ts:55`)
+   - **Evidence**: 两处用 `??` 取默认值，`null` 直接变成 `Infinity` / `'fail-fast'`，与 `retry: null` 处理不一致。
+   - **Impact**: 无类型调用方传 `null` 未抛 `InvalidConfigurationError`。
 
-- [P3] 测试有两处没真正断言 — tests/execution.test.ts:161-205, tests/lifecycle.test.ts:8-92
-  - “不修改原始定义”的用例只是自己改了输入来验证快照，没有比较运行前后的原始任务定义。
-  - “完成事件只发一次”只覆盖了 succeeded、failed、skipped，没覆盖 cancelled 路径，包括快速失败、外部取消和重试等待中取消。
+3. **超大重试延迟通过校验,但实际不会等待** (`src/execution.ts:69`, `src/graph.ts:109`)
+   - **Evidence**: 超过 2147483647 ms 的 `delayMs` 原样传给 `setTimeout` 会被 Node 改为 1 ms。
+   - **Impact**: 极端值边界下提前重试。
 
-**另外**：跑验证时我把输出重定向到了 `/tmp/review-v1-neon-verify.log`，这个文件在工作区外，工作区内 `git status` 是干净的。
+4. **局部的死代码、重复状态和重复逻辑** (`src/execution.ts:271`)
+   - **Evidence**: `execution.ts:271-278` 与 `:386` 不可达守卫；`task-start` 后未复查 abort；`activeCount`/`settledCount`/`outputs` 状态重复；字符串比较器重复四遍；`createDeferred` 在三个测试文件重复。
+   - **Impact**: 多余复杂度与可避免重复。
+
+5. **测试的小缺口** (`tests/cancellation-and-lifecycle.test.ts:150`)
+   - **Evidence**: 生命周期测试未断言事件负载字段；预取消完成事件未测；复用测试未断言原定义不变。
+   - **Impact**: 第 9 条事件负载与第 3 条不变性缺少细节断言。
+
+COUNTS: H=0 M=0 L=5

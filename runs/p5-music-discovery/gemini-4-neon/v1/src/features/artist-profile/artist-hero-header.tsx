@@ -2,50 +2,45 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SymbolView } from 'expo-symbols';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { triggerSelectionHaptic } from '@/lib/haptics';
+import { triggerSelectionHaptic } from '@/lib/feedback/haptics';
 import { colors, spacing, typography } from '@/theme';
 import type { AssetKey } from '@/types/music';
 
+const HERO_HEIGHT = 318;
+
 export interface ArtistHeroHeaderProps {
-  name: string;
+  artistName: string;
   heroImageKey: AssetKey;
-  topInset: number;
   onPressBack: () => void;
 }
 
 export function ArtistHeroHeader({
-  name,
+  artistName,
   heroImageKey,
-  topInset,
   onPressBack,
 }: ArtistHeroHeaderProps) {
+  const insets = useSafeAreaInsets();
+
+  const handlePressBack = () => {
+    triggerSelectionHaptic();
+    onPressBack();
+  };
+
   return (
-    <View style={styles.heroContainer}>
+    <View style={styles.container}>
       <Image
         source={IMAGE_ASSETS[heroImageKey]}
         style={StyleSheet.absoluteFill}
         contentFit="cover"
-        contentPosition="top"
-        transition={150}
+        accessible={false}
       />
 
       <LinearGradient
-        colors={['rgba(17, 17, 17, 0.45)', 'rgba(17, 17, 17, 0)']}
-        locations={[0, 0.45]}
-        style={styles.topScrim}
-        pointerEvents="none"
-      />
-
-      <LinearGradient
-        colors={[
-          'rgba(17, 17, 17, 0)',
-          'rgba(17, 17, 17, 0.45)',
-          'rgba(17, 17, 17, 0.88)',
-          colors.artistBackground,
-        ]}
-        locations={[0.35, 0.65, 0.88, 1]}
-        style={StyleSheet.absoluteFill}
+        colors={['rgba(17,17,17,0)', 'rgba(17,17,17,0.45)', '#111111']}
+        locations={[0, 0.58, 1]}
+        style={styles.bottomGradient}
         pointerEvents="none"
       />
 
@@ -53,71 +48,66 @@ export function ArtistHeroHeader({
         testID="artist-back-button"
         accessibilityRole="button"
         accessibilityLabel="Go back"
-        hitSlop={8}
-        onPress={() => {
-          triggerSelectionHaptic();
-          onPressBack();
-        }}
+        hitSlop={{ top: 5, bottom: 5, left: 5, right: 5 }}
+        onPress={handlePressBack}
         style={({ pressed }) => [
           styles.backButton,
-          { top: topInset + 8 },
-          pressed && styles.pressed,
+          { top: insets.top + spacing.sm },
+          pressed && styles.backButtonPressed,
         ]}
       >
         <SymbolView
           name="chevron.left"
+          size={18}
           tintColor={colors.textPrimary}
-          size={20}
         />
       </Pressable>
 
-      <View style={styles.titleContainer} pointerEvents="none">
-        <Text
-          testID="artist-hero-name"
-          accessibilityRole="header"
-          style={styles.artistName}
-          numberOfLines={2}
-        >
-          {name}
-        </Text>
-      </View>
+      <Text
+        style={styles.artistName}
+        accessibilityRole="header"
+        numberOfLines={2}
+      >
+        {artistName}
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  heroContainer: {
+  container: {
     width: '100%',
-    height: 318,
+    height: HERO_HEIGHT,
     backgroundColor: colors.artistBackground,
-    justifyContent: 'flex-end',
+    overflow: 'hidden',
   },
-  topScrim: {
+  bottomGradient: {
     position: 'absolute',
-    top: 0,
     left: 0,
     right: 0,
-    height: 110,
+    bottom: 0,
+    height: 196,
   },
   backButton: {
     position: 'absolute',
     left: spacing.lg,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(17, 17, 17, 0.56)',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderCurve: 'continuous',
+    backgroundColor: 'rgba(17, 17, 17, 0.55)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  titleContainer: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: 8,
+  backButtonPressed: {
+    opacity: 0.72,
   },
   artistName: {
+    position: 'absolute',
+    left: spacing.lg,
+    right: spacing.lg,
+    bottom: spacing.md,
     ...typography.heroTitle,
     color: colors.textPrimary,
-  },
-  pressed: {
-    opacity: 0.72,
   },
 });

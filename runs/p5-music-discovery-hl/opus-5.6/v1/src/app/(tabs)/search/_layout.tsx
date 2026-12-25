@@ -1,7 +1,7 @@
 import { Stack } from 'expo-router';
 import { colors } from '@/theme';
 
-// Keeps Search Home underneath screens opened through a deep link.
+/** Deep links to results or an artist still have Search below them to go back to. */
 export const unstable_settings = {
   anchor: 'index',
 };

@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -7,7 +8,7 @@ pub enum StoreError {
     VersionMismatch {
         key: String,
         expected: u64,
-        /// `None` when no live key exists.
+        /// Version of the live key, or `None` when no live key exists.
         actual: Option<u64>,
     },
     KeyAlreadyExists {
@@ -45,4 +46,4 @@ impl fmt::Display for StoreError {
     }
 }
 
-impl std::error::Error for StoreError {}
+impl Error for StoreError {}

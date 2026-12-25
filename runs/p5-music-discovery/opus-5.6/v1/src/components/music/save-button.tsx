@@ -2,28 +2,30 @@ import { IconButton } from '@/components/ui/icon-button';
 import { colors } from '@/theme';
 
 export interface SaveButtonProps {
-  itemTitle: string;
+  title: string;
   isSaved: boolean;
-  onToggleSaved: () => void;
+  onToggleSave: () => void;
+  testID?: string;
 }
 
 export function SaveButton({
-  itemTitle,
+  title,
   isSaved,
-  onToggleSaved,
+  onToggleSave,
+  testID,
 }: SaveButtonProps) {
   return (
     <IconButton
-      accessibilityLabel={
-        isSaved
-          ? `Remove ${itemTitle} from Library`
-          : `Save ${itemTitle} to Library`
-      }
-      accessibilityState={{ selected: isSaved }}
-      hapticFeedback="impact"
-      onPress={onToggleSaved}
+      testID={testID}
       symbolName={isSaved ? 'checkmark.circle.fill' : 'plus.circle'}
       tintColor={isSaved ? colors.accent : colors.textSecondary}
+      accessibilityLabel={
+        isSaved
+          ? `Remove ${title} from Your Library`
+          : `Save ${title} to Your Library`
+      }
+      accessibilityState={{ selected: isSaved }}
+      onPress={onToggleSave}
     />
   );
 }

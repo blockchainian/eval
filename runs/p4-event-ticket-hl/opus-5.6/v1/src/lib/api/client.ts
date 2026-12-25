@@ -22,12 +22,13 @@ export class ApiRequestError extends Error {
   }
 }
 
-async function requestApi(path: string, init?: RequestInit): Promise<Response> {
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const url = `${getMockApiBaseUrl()}${path}`;
   const response = await fetch(url, {
     ...init,
     cache: 'no-store',
     headers: {
+      Accept: 'application/json',
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
       ...init?.headers,
     },
@@ -46,15 +47,6 @@ async function requestApi(path: string, init?: RequestInit): Promise<Response> {
 
     throw new ApiRequestError(response.status, message);
   }
-
-  return response;
-}
-
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await requestApi(path, {
-    ...init,
-    headers: { Accept: 'application/json', ...init?.headers },
-  });
 
   return (await response.json()) as T;
 }
@@ -80,9 +72,10 @@ export const fetchEventTicket = cache(
 export async function fetchEventCalendar(
   slug: string = DEFAULT_EVENT_SLUG,
 ): Promise<Response> {
-  return requestApi(`/api/events/${encodeURIComponent(slug)}/calendar.ics`, {
-    headers: { Accept: 'text/calendar' },
-  });
+  return fetch(
+    `${getMockApiBaseUrl()}/api/events/${encodeURIComponent(slug)}/calendar.ics`,
+    { cache: 'no-store' },
+  );
 }
 
 export async function toggleCommunitySubscription(

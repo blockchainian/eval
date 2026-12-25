@@ -1,54 +1,41 @@
-**要点**
+## Verification
+- `npm run typecheck`: PASS (exit 0). `npm run lint`: PASS (exit 0, no warnings). `npm run build`: PASS (exit 0; routes `/`, `/_not-found`, `/api/calendar`).
+- `_review_artifacts/runtime.json`: `ok: true`, `modalOpened: true`; `consoleErrors`, `pageErrors`, `failedRequests` and `hydrationErrors` are all empty; no horizontal overflow at 1512, 768 or 390.
+- Screenshot coverage: `desktop-1512x945.png` against `reference/screen-1-event-detail.png`, and `ticket-modal-1512x945.png` against `reference/screen-2-ticket-modal.png`. Tablet and mobile have no reference, so they were checked against the SPEC responsive rules and the code.
+- `npm test` is outside the allowed commands, so the Playwright suite was reviewed statically only.
+- Manifest: `mock-api/fixture.ts` and `package.json` are unchanged; no barrel files or disallowed dependencies were added.
 
-- 没有 P0/P1，实现基本达标，可以过。
-- 有 1 个 P2、6 个 P3，都是小毛病。
-- 截图目录是空的，视觉只能靠读代码判断。
+## Findings
 
-**Verdict:** solid implementation, no requirement breaks found.
+### High
+None.
 
-Verification from `_review_artifacts/verify.json`:
+### Medium
+None.
 
-- `typecheck` exit 0, `lint` exit 0, `build` exit 0 (routes `ƒ /`, `○ /_not-found`, `ƒ /api/calendar`).
-- Runtime: `captured: true`, `errors: []`, `desktop_overflow` / `tablet_overflow` / `mobile_overflow` all empty.
-- `_review_artifacts/screenshots/` is empty, although `verify.json` lists four PNGs. Visual fidelity below is judged from CSS and markup against the two reference images, not from rendered output.
-- No read-only file (`SPEC.md`, `mock-api/fixture.ts`, `reference/*`, `public/images/*`) was modified.
+### Low
+1. **Muted tones, email emphasis and logo differ from the reference** (`src/features/event/site-header.tsx:21`)
+   - **Evidence**: In `desktop-1512x945.png` the header nav and clock, `Get Ready for the Event`, and `Contact the Host` / `Report Event` all use the darker `--text-secondary`; the reference shows them in a lighter grey (`site-header.tsx:21`, `reminder-dialog.tsx:61`, `message-dialogs.tsx:17`). The countdown is `#a34b12` (`registration-card.tsx:33`) against the reference's bright orange. The confirmation line renders in one grey (`registration-card.tsx:42-44`), while the reference shows the email darker and heavier. The logo is a `Gem` icon (`site-header.tsx:23`) where the reference has a four-point sparkle.
+   - **Impact**: The reference's secondary/tertiary tonal hierarchy is flattened and small details drift, though layout and structure match. The darkening does satisfy the SPEC's WCAG AA rule, so this stays Low.
 
-Layout metrics match the reference closely: 928px container, 330px cover, 32px gap, 340px ticket pass at 15dvh, 200px QR, and avatar sizes.
+2. **Inline links forced to 44px distort paragraph rhythm on mobile** (`src/features/event/event-details.tsx:68`)
+   - **Evidence**: The about link uses `inline-flex min-h-11` and the `canceling your registration` trigger uses `inline-flex min-h-11` (`registration-controls.tsx:30`). In `mobile-390x844.png` the lines around both are visibly further apart than neighbouring lines. The globe link is a centred `size-11` box (`event-sidebar.tsx:37`), so its icon sits indented from the left edge.
+   - **Impact**: Uneven line spacing and misaligned icon at 390px; nothing is clipped or overflowing.
 
-**Findings**
+3. **Hero cover bypasses image optimisation** (`src/app/page.tsx:28`)
+   - **Evidence**: The cover `Image` sets `unoptimized` alongside `preload` and `sizes`. With `unoptimized` no `srcset` is generated, so `sizes` (line 26) is dead and the `formats: ['image/avif', 'image/webp']` setting in `next.config.ts` is not applied.
+   - **Impact**: The LCP image always ships as the 126 KB source PNG, which works against the SPEC's Media & Core Web Vitals intent. It still uses `next/image` with explicit dimensions, so no explicit rule is broken.
 
-- [P2] Unstyled `<strong>` renders at 700 where the reference uses medium weight — src/features/event/event.css:104-195
-  - Tailwind preflight sets `strong { font-weight: bolder }`, and only `.confirmation strong` overrides it.
-  - Affected: "Singapore" in the featured badge (`event.css:104`), the date tile day (`event.css:161`), the countdown value (`event.css:195`), the community name (`event.css:306-313`) and the readiness title (`event.css:272-274`).
-  - `.event-fact` and `.hosts li` use 600 where the reference looks like 500 (`event.css:125`, `event.css:352`).
-  - Impact: visibly heavier hierarchy than `reference/screen-1-event-detail.png` in the heading, registration card and sidebar.
-  - Fix: set explicit weights (about 500, and 600 for the readiness title) on these selectors.
+4. **Calendar route contains a no-op replacement with a false comment** (`src/app/api/calendar/route.ts:7`)
+   - **Evidence**: `replaceAll('\\r\\n', '\r\n')` targets literal backslash sequences, justified by a comment saying the mock API emits escaped separators. `mock-api/server.ts:39` joins with real CRLF, so the replacement never matches.
+   - **Impact**: Dead code and a misleading comment; the response is buffered for nothing. The download itself works.
 
-- [P3] Header navigation targets are invented or misleading — src/features/event/site-navigation.tsx:6-8, src/features/event/site-header.tsx:15-17, src/features/event/mobile-menu.tsx:39
-  - "Calendars" is `<a href="/api/calendar" download>`, so a primary nav item downloads the event `.ics`.
-  - "Create Event", search and notifications point to hardcoded `https://luma.com/...` URLs, and the Create Event link is duplicated in two files.
-  - Fix: use inert or in-app placeholders and keep the `.ics` download on **Add to Calendar** only.
+5. **Subscription toggle changes its accessible name along with `aria-pressed`** (`src/features/event/subscription-toggle.tsx:27`)
+   - **Evidence**: `aria-label` flips between `'Subscribed'` and `'Subscribe'` while `aria-pressed` also flips (lines 27-28).
+   - **Impact**: State is encoded twice, so a screen reader announces "Subscribe, not pressed" for the unsubscribed state. This is a minor ARIA semantics flaw; the control remains operable.
 
-- [P3] Search and notifications disappear below 768px — src/features/event/event.css:377, src/features/event/mobile-menu.tsx:38-39
-  - `.header-icon` is `display: none` on mobile and neither link is added to the collapsed menu, so the unread count is unreachable there.
-  - Fix: include them in the mobile menu.
+6. **Three near-identical dialog forms** (`src/features/event/message-dialogs.tsx:45`)
+   - **Evidence**: `InviteFriendForm` (45-76), `ContactHostForm` (91-121) and `ReportEventForm` (136-166) repeat the same `useActionState` + controlled field + feedback + buttons structure. Contact and Report differ only in the action, field name and two labels; the three dialog wrappers (24-43, 78-89, 123-134) repeat likewise.
+   - **Impact**: Avoidable local duplication; any change to form behaviour must be made three times.
 
-- [P3] Mobile menu is a hand-rolled disclosure with a dismissal gap — src/features/event/mobile-menu.tsx:22-36
-  - The Escape handler sits on the `<nav>`, but focus stays on the toggle after opening, so Escape does nothing until the user tabs into the list.
-  - There is no outside-click dismissal.
-  - Fix: use a Base UI primitive already in the dependency (`Menu`, `Popover` or `Dialog`), or move the key handler to the wrapper.
-
-- [P3] Ticket dialog bypasses the starter `DialogContent` and has two matching triggers — src/features/event/ticket-dialog.tsx:3,29-34, src/features/event/registration-card.tsx:55-56
-  - Feature code imports `@base-ui/react/dialog` directly and rebuilds portal, backdrop and popup, losing the starter's open/close transitions.
-  - Fix: use `DialogContent` with a `className`, as `.event-dialog[data-slot]` already does.
-  - The Apple Wallet button mounts a second identical dialog labelled "View ticket pass". Two buttons now match the spec's "`aria-label` containing `QR` or `ticket`" selector, which is ambiguous for strict locators.
-  - Fix: give the wallet button a label without "ticket", or drop the second dialog.
-
-- [P3] Fragile string and anchor hacks on API data — src/features/event/registration-dialogs.tsx:124-130, src/features/event/event-detail.tsx:27
-  - `renderSummary` rewrites the API `summary` with `/[^:]+$/` for the optimistic state. If the copy does not end in ": <channel>", the whole summary is replaced.
-  - The venue link takes its `id` from `featuredIn.href`, so the "Featured in Singapore" badge scrolls to an unrelated element.
-  - Fix: show the optimistic channel in its own element, and render the badge href without the borrowed anchor.
-
-- [P3] Brand glyphs are text characters, not icons — src/features/event/event-sidebar.tsx:38, src/features/event/site-header.tsx:11
-  - The X link uses `𝕏` (U+1D54F) and the site mark uses `✦`. Both depend on system fallback fonts and may render inconsistently or as tofu.
-  - Fix: use inline SVGs.
+COUNTS: H=0 M=0 L=6

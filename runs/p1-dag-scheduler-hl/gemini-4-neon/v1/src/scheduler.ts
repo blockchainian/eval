@@ -1,72 +1,79 @@
-import { buildValidatedGraph } from './graph.ts';
-import { executeGraph } from './runner.ts';
+import { executeTaskGraph } from './execution.ts';
+import {
+  buildValidatedTaskGraph,
+  normalizeSchedulerOptions,
+  type NormalizedSchedulerOptions,
+  type ValidatedTaskGraph,
+} from './graph.ts';
 import type {
-  ExecutionSummary,
+  ExecutionResult,
+  LifecycleListener,
   RunOptions,
   SchedulerOptions,
   TaskDefinition,
   TaskLifecycleEvent,
-  TaskLifecycleListener,
   Unsubscribe,
 } from './types.ts';
 
-function cloneTaskDefinition(task: TaskDefinition): TaskDefinition {
-  return {
-    id: task.id,
-    dependencies:
-      task.dependencies !== undefined ? [...task.dependencies] : undefined,
-    retry:
-      task.retry !== undefined && typeof task.retry === 'object' && task.retry !== null
-        ? { ...task.retry }
-        : task.retry,
-    run: task.run,
-  };
+interface SubscriptionEntry {
+  readonly listener: LifecycleListener;
 }
 
 export class DagScheduler {
-  readonly #tasks: readonly TaskDefinition[];
-  readonly #options: SchedulerOptions;
-  readonly #listeners = new Set<TaskLifecycleListener>();
+  private readonly graph: ValidatedTaskGraph;
+  private readonly options: NormalizedSchedulerOptions;
+  private readonly subscriptions = new Set<SubscriptionEntry>();
 
-  constructor(
-    tasks: readonly TaskDefinition[],
-    options: SchedulerOptions = {}
-  ) {
-    this.#tasks = tasks.map(cloneTaskDefinition);
-    this.#options = { ...options };
+  constructor(tasks: readonly TaskDefinition[], options: SchedulerOptions = {}) {
+    this.options = normalizeSchedulerOptions(options);
+    this.graph = buildValidatedTaskGraph(tasks);
   }
 
-  validate(): void {
-    buildValidatedGraph(this.#tasks, this.#options);
+  getTopologicalOrder(): readonly string[] {
+    return [...this.graph.topologicalOrder];
   }
 
-  getTopologicalOrder(): string[] {
-    const graph = buildValidatedGraph(this.#tasks, this.#options);
-    return [...graph.topologicalOrder];
-  }
-
-  subscribe(listener: TaskLifecycleListener): Unsubscribe {
-    this.#listeners.add(listener);
-    let active = true;
+  subscribe(listener: LifecycleListener): Unsubscribe {
+    const entry: SubscriptionEntry = { listener };
+    this.subscriptions.add(entry);
 
     return () => {
-      if (!active) {
-        return;
-      }
-
-      active = false;
-      this.#listeners.delete(listener);
+      this.subscriptions.delete(entry);
     };
   }
 
-  async run(options?: RunOptions): Promise<ExecutionSummary> {
-    const graph = buildValidatedGraph(this.#tasks, this.#options);
-    const emit = (event: TaskLifecycleEvent): void => {
-      for (const listener of [...this.#listeners]) {
-        listener(event);
+  run(options: RunOptions = {}): Promise<ExecutionResult> {
+    return executeTaskGraph(
+      this.graph,
+      this.options,
+      options.signal,
+      (event) => {
+        this.emitLifecycleEvent(event);
       }
-    };
-
-    return executeGraph(graph, emit, [this.#options.signal, options?.signal]);
+    );
   }
+
+  private emitLifecycleEvent(event: TaskLifecycleEvent): void {
+    const snapshot = [...this.subscriptions];
+
+    for (const entry of snapshot) {
+      if (!this.subscriptions.has(entry)) {
+        continue;
+      }
+
+      try {
+        entry.listener(event);
+      } catch {
+        // Isolate listener failures so scheduler state and other listeners remain intact
+      }
+    }
+  }
+}
+
+export async function runTaskGraph(
+  tasks: readonly TaskDefinition[],
+  options: SchedulerOptions = {}
+): Promise<ExecutionResult> {
+  const scheduler = new DagScheduler(tasks, options);
+  return scheduler.run();
 }

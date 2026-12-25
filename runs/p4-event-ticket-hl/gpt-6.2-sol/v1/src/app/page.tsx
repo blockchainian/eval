@@ -1,10 +1,8 @@
 import Image from 'next/image';
-import { EventAbout, EventHeading } from '@/features/event/event-detail';
+import { EventDetails } from '@/features/event/event-details';
 import { EventSidebar } from '@/features/event/event-sidebar';
-import { RegistrationCard } from '@/features/event/registration-card';
 import { SiteHeader } from '@/features/event/site-header';
 import { fetchEventDetail, fetchEventTicket, fetchViewer } from '@/lib/api/client';
-import '@/features/event/event.css';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,22 +16,26 @@ export default async function HomePage() {
   return (
     <>
       <SiteHeader viewer={viewer} />
-      <main className="event-layout" id="event">
-        <div className="event-cover" style={{ color: event.themeColor }}>
+      <main className="mx-auto grid w-full max-w-[976px] gap-x-8 gap-y-6 px-6 pt-4 pb-12 md:grid-cols-[minmax(0,330fr)_minmax(0,566fr)] md:grid-rows-[auto_1fr]">
+        <div className="min-w-0 md:col-start-1 md:row-start-1">
           <Image
             src={event.coverImageUrl}
             alt={event.title}
-            fill
+            width={658}
+            height={658}
+            sizes="(max-width: 767px) calc(100vw - 48px), (max-width: 976px) 34vw, 330px"
             preload
-            sizes="(max-width: 420px) calc(100vw - 32px), (max-width: 767px) 420px, (max-width: 980px) 35vw, 330px"
+            unoptimized
+            className="aspect-square w-full rounded-[13px] object-cover shadow-[0_15px_45px_#d9132d4a]"
           />
         </div>
-        <div className="event-main">
-          <EventHeading event={event} />
-          <RegistrationCard registration={event.registration} ticket={ticket} startsIn={event.schedule.startsInLabel} />
-          <EventAbout about={event.about} />
-        </div>
-        <EventSidebar community={event.presentedBy} hosts={event.hostedBy} going={event.going} />
+        <EventDetails event={event} ticket={ticket} />
+        <EventSidebar
+          slug={event.slug}
+          community={event.presentedBy}
+          hosts={event.hostedBy}
+          going={event.going}
+        />
       </main>
     </>
   );

@@ -1,6 +1,6 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { triggerSelectionHaptic } from '@/lib/haptics';
-import { colors, spacing } from '@/theme';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { triggerSelectionHaptic } from '@/lib/feedback/haptics';
+import { colors, spacing, typography } from '@/theme';
 
 export interface ArtistTabStripProps {
   tabs: string[];
@@ -13,86 +13,93 @@ export function ArtistTabStrip({
   activeTab,
   onSelectTab,
 }: ArtistTabStripProps) {
+  const handleSelectTab = (tab: string) => {
+    if (tab === activeTab) {
+      return;
+    }
+
+    triggerSelectionHaptic();
+    onSelectTab(tab);
+  };
+
   return (
-    <View style={styles.wrapper}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {tabs.map((tab) => {
-          const selected = tab === activeTab;
-          return (
-            <Pressable
-              key={tab}
-              testID={`artist-tab-${tab.toLowerCase()}`}
-              accessibilityRole="tab"
-              accessibilityLabel={tab}
-              accessibilityState={{ selected }}
-              onPress={() => {
-                triggerSelectionHaptic();
-                onSelectTab(tab);
-              }}
-              style={({ pressed }) => [
-                styles.tabButton,
-                pressed && styles.pressed,
+    <View style={styles.container} accessibilityRole="tablist">
+      {tabs.map((tab) => {
+        const isActive = tab === activeTab;
+
+        return (
+          <Pressable
+            key={tab}
+            testID={`artist-tab-${tab.toLowerCase()}`}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: isActive }}
+            hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+            onPress={() => handleSelectTab(tab)}
+            style={({ pressed }) => [
+              styles.tabButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text
+              style={[
+                styles.tabLabel,
+                isActive ? styles.tabLabelActive : styles.tabLabelInactive,
               ]}
+              numberOfLines={1}
             >
-              <Text
-                style={[styles.tabLabel, selected && styles.tabLabelActive]}
-                numberOfLines={1}
-              >
-                {tab}
-              </Text>
-              <View
-                style={[
-                  styles.indicator,
-                  selected && styles.indicatorActive,
-                ]}
-              />
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+              {tab}
+            </Text>
+
+            <View
+              style={[
+                styles.indicator,
+                isActive ? styles.indicatorActive : styles.indicatorInactive,
+              ]}
+            />
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#242226',
-  },
-  scrollContent: {
+  container: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: spacing.lg,
-    gap: 24,
+    gap: spacing.xl,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
   tabButton: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingTop: 4,
-    paddingBottom: 8,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
+    alignItems: 'center',
   },
   tabLabel: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: colors.textSecondary,
+    ...typography.body,
+    fontSize: 14,
   },
   tabLabelActive: {
-    fontWeight: '700',
     color: colors.textPrimary,
+    fontWeight: '700',
+  },
+  tabLabelInactive: {
+    color: colors.textSecondary,
+    fontWeight: '600',
   },
   indicator: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 2.5,
-    borderRadius: 2,
-    backgroundColor: 'transparent',
+    marginTop: spacing.sm,
+    height: 3,
+    width: '100%',
+    borderRadius: 1.5,
   },
   indicatorActive: {
     backgroundColor: colors.accent,
+  },
+  indicatorInactive: {
+    backgroundColor: 'transparent',
   },
   pressed: {
     opacity: 0.72,

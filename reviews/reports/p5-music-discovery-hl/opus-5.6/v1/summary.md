@@ -1,23 +1,25 @@
-# 评审汇总：p5-music-discovery-hl / opus-5.6 (v1)
+# Calibrated Review Summary — `p5-music-discovery-hl` / `opus-5.6` / `v1`
 
-- **去重校准后问题数**：`0/2/7`
-- **原始报告**：[astra.md](astra.md) · [fable.md](fable.md)
+- **Astra (high)**: H=1, M=2, L=4（其中 M1 分类封面裁切经核对系只读预裁切素材本身所致，计为误报排除）
+- **Fable (high)**: H=0, M=1, L=5（其中 M1 分类封面裁切同上计为误报排除）
+- **Calibrated**: **H=0, M=2, L=7**
 
-## High
+## Findings
 
+### High
 None.
 
-## Medium
+### Medium
+1. **并发写操作回滚恢复整份缓存快照，连续失败时可能写回未保存状态** (`src/hooks/use-catalog-mutations.ts:26-42`) — Astra H1 + Fable L4（校准为 Medium：仅在快速连续触发多个写操作且连续失败并伴随重拉失败的并发边界下触发）。
+2. **搜索输入框与清除按钮受父容器 32 pt 高度限制，实际纵向触控区不足 44 pt** (`src/features/search-results/components/search-input-bar.tsx:19-45,66-87`) — Astra M2。
 
-1. 多处控件未达 44×44pt 最小触控目标：搜索清除键宽 36pt 无横向 `hitSlop`、艺人页内容标签高 40pt 无纵向 `hitSlop`，且结果行 `•••` 负边距与收藏键重叠 3pt (`src/features/search-results/search-input-bar.tsx:100-104`, `src/features/artist-profile/artist-tabs.tsx:29,50`, `src/features/search-results/search-result-row.tsx:107-109`) (astra, fable)
-2. 艺人页曲目副标题行（Video 标记与播放量）在不换行横排内未限制子项宽度，放大 Dynamic Type 下可能挤入 `•••` 按钮区域 (`src/features/artist-profile/popular-track-row.tsx:139-147`) (astra)
+### Low
+1. **艺人主标题字重（900）、推荐卡第三张提前截断及播放三角图标偏小等细微视觉偏差** (`src/theme/tokens.ts:37-41`, `src/features/search-results/components/featuring-carousel.tsx:55-66`, `src/features/artist-profile/playback-controls.tsx:48`) — Astra L1 + Fable L1。
+2. **底栏渐隐向上延伸 84 pt，导致底栏上方仍完整可见的内容过早压暗** (`src/app/(tabs)/_layout.tsx:17-26,87-93`) — Astra L2。
+3. **标签栏渐隐组件 `TabBarFade` 及路由配色逻辑直接写在路由布局文件内** (`src/app/(tabs)/_layout.tsx:11-29`) — Fable L2。
+4. **搜索结果页后台重拉失败时用错误页覆盖已有结果，与艺人页行为不一致** (`src/features/search-results/search-results-screen.tsx:50-58`) — Fable L3。
+5. **播放控制每次操作都会取消并失效全部 `catalog` 缓存，触发无关搜索重请求** (`src/hooks/use-catalog-mutations.ts:27-41`, `src/lib/api/query-keys.ts:6-10`) — Astra L3。
+6. **测试助手 `renderApp` 全局关闭 `IS_REACT_ACT_ENVIRONMENT` 且未在事后恢复** (`tests/support/render-app.ts:39-40`) — Astra L4。
+7. **`Icon` 组件将 `ColorValue` 强转为 `string | undefined`，绕过类型检查** (`src/components/ui/icon.tsx:18`) — Fable L5。
 
-## Low
-
-1. 连续并发写操作失败时按目标值取反或恢复旧快照可能残留错误乐观状态，且写操作失败静默回滚无错误提示 (`src/hooks/use-set-item-saved.ts:25-36`, `src/hooks/use-set-artist-following.ts:19-29`, `src/features/artist-profile/use-artist-playback.ts:34-66`) (astra, fable)
-2. 空查询加载筛选项失败时先返回空引导语，缺少错误提示与重试入口 (`src/features/search-results/search-results-screen.tsx:48-75,114`) (astra)
-3. 首页分类与年度卡片的斜放封面裁切偏多，人物与年份图案部分移出右边界 (`src/features/search-home/browse-tile.tsx:26-33,62-78`) (astra)
-4. 歌手页与底栏几处细节有细微视觉偏差：底栏在艺人页底色略异于 `#111111`、`Laufey` 900 字重略宽、`•••` 偏亮、底栏 `Home`/`Search` 图标轮廓略有出入 (`src/components/navigation/tab-bar-fade.tsx:35`, `src/app/(tabs)/_layout.tsx:33-35`, `src/theme/tokens.ts:34-47`) (astra, fable)
-5. 4 处圆角封面漏加 `borderCurve: 'continuous'` (`src/features/artist-profile/popular-track-row.tsx:125`, `src/features/artist-profile/clip-row.tsx:49`, `src/features/artist-profile/merch-row.tsx:45`, `src/features/search-home/browse-tile.tsx:64`) (fable)
-6. 歌手页标签内容靠硬编码标签文字 `switch` 分支，无未知标签或空列表兜底 (`src/features/artist-profile/build-artist-tab-rows.ts:21`) (fable)
-7. 收藏回滚集成测试在断网点击后只断言按钮仍未选中，未验证确实触发了乐观更新或写请求 (`tests/search-results.test.tsx:148-163`) (astra)
+COUNTS: H=0 M=2 L=7

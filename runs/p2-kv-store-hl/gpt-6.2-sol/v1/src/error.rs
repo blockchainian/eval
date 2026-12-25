@@ -1,8 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
-/// A rejected store operation.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
     EmptyKey,
     NoActiveTransaction,

@@ -1,69 +1,68 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
-import { SaveCircleButton } from '@/components/ui/save-circle-button';
+import { SaveToggleButton } from '@/components/ui/save-toggle-button';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { triggerSelectionHaptic } from '@/lib/haptics';
+import { triggerSelectionHaptic } from '@/lib/feedback/haptics';
 import { colors, radius, spacing, typography } from '@/theme';
 import type { SearchResultItem } from '@/types/music';
 
 export interface SearchResultRowProps {
-  item: SearchResultItem;
-  onPressItem: (item: SearchResultItem) => void;
+  result: SearchResultItem;
+  onPressRow: (artistSlug: string) => void;
   onToggleSave: (itemId: string) => void;
-  onPressOverflow: (item: SearchResultItem) => void;
+  onOpenOverflowMenu: (result: SearchResultItem) => void;
   isSavePending?: boolean;
 }
 
 export function SearchResultRow({
-  item,
-  onPressItem,
+  result,
+  onPressRow,
   onToggleSave,
-  onPressOverflow,
+  onOpenOverflowMenu,
   isSavePending = false,
 }: SearchResultRowProps) {
+  const handleOverflowPress = () => {
+    triggerSelectionHaptic();
+    onOpenOverflowMenu(result);
+  };
+
   return (
-    <View style={styles.row}>
+    <View style={styles.container}>
       <Pressable
-        testID={`search-result-row-${item.id}`}
         accessibilityRole="button"
-        accessibilityLabel={`${item.title}, ${item.subtitle}`}
-        onPress={() => {
-          triggerSelectionHaptic();
-          onPressItem(item);
-        }}
-        style={({ pressed }) => [styles.mainArea, pressed && styles.pressed]}
+        accessibilityLabel={`${result.title}, ${result.subtitle}`}
+        onPress={() => onPressRow(result.artistSlug)}
+        style={({ pressed }) => [styles.rowButton, pressed && styles.pressed]}
       >
-        <Image
-          source={IMAGE_ASSETS[item.imageKey]}
-          style={[
-            styles.cover,
-            item.type === 'profile' && styles.profileCover,
-          ]}
-          contentFit="cover"
-          transition={120}
-        />
-        <View style={styles.textColumn}>
+        <View style={styles.coverFrame}>
+          <Image
+            source={IMAGE_ASSETS[result.imageKey]}
+            style={styles.coverImage}
+            contentFit="cover"
+            accessible={false}
+          />
+        </View>
+
+        <View style={styles.metaColumn}>
           <Text style={styles.title} numberOfLines={1}>
-            {item.title}
+            {result.title}
           </Text>
+
           <Text style={styles.subtitle} numberOfLines={1}>
-            {item.subtitle}
+            {result.subtitle}
           </Text>
         </View>
       </Pressable>
 
-      <View style={styles.actions}>
-        {item.hasOverflowMenu ? (
+      <View style={styles.actionsRow}>
+        {result.hasOverflowMenu ? (
           <Pressable
-            testID={`overflow-button-${item.id}`}
+            testID={`overflow-button-${result.id}`}
             accessibilityRole="button"
-            accessibilityLabel={`More options for ${item.title}`}
-            hitSlop={10}
-            onPress={() => {
-              triggerSelectionHaptic();
-              onPressOverflow(item);
-            }}
+            accessibilityLabel={`More options for ${result.title}`}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            onPress={handleOverflowPress}
             style={({ pressed }) => [
               styles.overflowButton,
               pressed && styles.pressed,
@@ -71,18 +70,18 @@ export function SearchResultRow({
           >
             <SymbolView
               name="ellipsis"
-              tintColor={colors.textSecondary}
               size={18}
+              tintColor={colors.textSecondary}
             />
           </Pressable>
         ) : null}
 
-        <SaveCircleButton
-          testID={`save-button-${item.id}`}
-          isSaved={item.isSaved}
-          itemTitle={item.title}
+        <SaveToggleButton
+          testID={`save-button-${result.id}`}
+          isSaved={result.isSaved}
+          itemTitle={result.title}
           disabled={isSavePending}
-          onPress={() => onToggleSave(item.id)}
+          onPress={() => onToggleSave(result.id)}
         />
       </View>
     </View>
@@ -90,46 +89,49 @@ export function SearchResultRow({
 }
 
 const styles = StyleSheet.create({
-  row: {
+  container: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    minHeight: 64,
     paddingHorizontal: spacing.lg,
-    height: 64,
-    gap: spacing.sm,
+    paddingVertical: spacing.sm,
+    gap: spacing.md,
   },
-  mainArea: {
+  rowButton: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
   },
-  cover: {
+  coverFrame: {
     width: 48,
     height: 48,
     borderRadius: radius.xs,
     borderCurve: 'continuous',
+    overflow: 'hidden',
     backgroundColor: colors.surface,
   },
-  profileCover: {
-    borderRadius: 24,
+  coverImage: {
+    width: '100%',
+    height: '100%',
   },
-  textColumn: {
+  metaColumn: {
     flex: 1,
     gap: 2,
   },
   title: {
     ...typography.rowTitle,
+    fontSize: 15,
     color: colors.textPrimary,
   },
   subtitle: {
     ...typography.caption,
     color: colors.textSecondary,
   },
-  actions: {
+  actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: spacing.md,
   },
   overflowButton: {
     width: 28,
@@ -138,6 +140,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pressed: {
-    opacity: 0.68,
+    opacity: 0.72,
   },
 });

@@ -1,7 +1,5 @@
-import { StyleSheet, Text } from 'react-native';
-import { FeedbackPressable } from '@/components/ui/feedback-pressable';
-import { useSetArtistFollowing } from '@/hooks/use-set-artist-following';
-import { colors, radius, spacing, typography } from '@/theme';
+import { PillButton } from '@/components/ui/pill-button';
+import { useFollowArtist } from '@/hooks/use-catalog-mutations';
 
 export interface FollowButtonProps {
   artistSlug: string;
@@ -9,44 +7,17 @@ export interface FollowButtonProps {
   isFollowing: boolean;
 }
 
-export function FollowButton({
-  artistSlug,
-  artistName,
-  isFollowing,
-}: FollowButtonProps) {
-  const setArtistFollowing = useSetArtistFollowing(artistSlug);
+export function FollowButton({ artistSlug, artistName, isFollowing }: FollowButtonProps) {
+  const followArtist = useFollowArtist();
 
   return (
-    <FeedbackPressable
-      testID="follow-button"
-      accessibilityLabel={
-        isFollowing ? `Following ${artistName}` : `Follow ${artistName}`
-      }
-      accessibilityState={{ selected: isFollowing }}
-      hitSlop={6}
-      onPress={() => setArtistFollowing(!isFollowing)}
-      style={styles.button}
-    >
-      <Text style={styles.label}>{isFollowing ? 'Following' : 'Follow'}</Text>
-    </FeedbackPressable>
+    <PillButton
+      testID={`follow-${artistSlug}`}
+      label={isFollowing ? 'Following' : 'Follow'}
+      variant="outline"
+      selected={isFollowing}
+      accessibilityLabel={isFollowing ? `Unfollow ${artistName}` : `Follow ${artistName}`}
+      onPress={() => followArtist.mutate({ slug: artistSlug, isFollowing: !isFollowing })}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  button: {
-    minWidth: 72,
-    minHeight: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 15,
-    paddingVertical: spacing.xs,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.pill,
-    borderCurve: 'continuous',
-  },
-  label: {
-    ...typography.captionStrong,
-    color: colors.textPrimary,
-  },
-});

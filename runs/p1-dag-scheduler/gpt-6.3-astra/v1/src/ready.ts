@@ -1,43 +1,41 @@
-// A min-heap keeps newly unlocked tasks ordered alongside previously ready tasks.
+/** Min-heap of ready task IDs in JavaScript string order. */
 export class ReadyQueue {
   private readonly heap: string[] = [];
 
-  add(id: string): void {
-    const heap = this.heap;
-    let index = heap.length;
-
+  push(id: string): void {
+    let index = this.heap.length;
     while (index > 0) {
       const parent = Math.floor((index - 1) / 2);
-      if (heap[parent]! <= id) {
+      if (this.heap[parent]! <= id) {
         break;
       }
-      heap[index] = heap[parent]!;
+      this.heap[index] = this.heap[parent]!;
       index = parent;
     }
-    heap[index] = id;
+    this.heap[index] = id;
   }
 
-  take(): string | undefined {
-    const heap = this.heap;
-    const first = heap[0];
-    const last = heap.pop();
-    if (last === undefined || !heap.length) {
+  pop(): string | undefined {
+    const first = this.heap[0];
+    const last = this.heap.pop();
+    if (last === undefined || this.heap.length === 0) {
       return first;
     }
 
     let index = 0;
-    while (2 * index + 1 < heap.length) {
+    while (2 * index + 1 < this.heap.length) {
       let child = 2 * index + 1;
-      if (child + 1 < heap.length && heap[child + 1]! < heap[child]!) {
-        child++;
+      const right = child + 1;
+      if (right < this.heap.length && this.heap[right]! < this.heap[child]!) {
+        child = right;
       }
-      if (last <= heap[child]!) {
+      if (this.heap[child]! >= last) {
         break;
       }
-      heap[index] = heap[child]!;
+      this.heap[index] = this.heap[child]!;
       index = child;
     }
-    heap[index] = last;
+    this.heap[index] = last;
     return first;
   }
 }
