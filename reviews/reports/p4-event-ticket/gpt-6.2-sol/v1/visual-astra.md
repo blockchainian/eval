@@ -1,7 +1,7 @@
 ## Coverage
-- 逐一对照了 `reference/` 和 `rendered/` 下的 `screen-1-event-detail.png`、`screen-2-ticket-modal.png`，用 `compare/overview-screen-1.png`、`compare/overview-screen-2.png` 和全部 8 张原尺寸局部对照图核查了 16 个组件。
-- 在 3024×1890 原图上量了边界、间距、圆角、字形范围、虚线和明暗过渡，并在对应位置取色。下文均按参考图 → 候选图排列，长度为 CSS px，原图像素除以 2。文字尺寸指可见字形，不代表 CSS 字号。颜色为代表性采样值。
-- 两屏只比较可见区域。共用的栏位偏移只记一次，后续间距按组件自身边界量取。忽略时钟、倒计时等数据内容和字体抗锯齿差异。
+- 对照了 `reference/` 和 `rendered/` 下的 `screen-1-event-detail.png`、`screen-2-ticket-modal.png`，并核对了 `compare/` 的两张总览和八张原尺寸局部图。覆盖全部 16 个组件。
+- 视口为 1512 × 945，DPR 为 2。以下均按参考图 → 候选图列出，长度和坐标用 CSS px。测量了边界、间距、文字占宽与换行、圆角、虚线周期、填色和阴影。文字宽度按可见字形计算，颜色取自截图。
+- 两图的页面底色均为 `#f3f5f7`。内容居中，左右列分别宽 330 和 566，间距 32，均从 y=68 开始。忽略时钟和倒计时的内容变化。
 
 ## Findings
 
@@ -9,69 +9,65 @@
 None.
 
 ### Medium
-1. **[Page layout] 两栏起点下移，栏间空白加宽** (`compare/overview-screen-1.png`, `src/app/page.tsx:27`, `src/app/page.tsx:28`)
-   - **Evidence**: 画布同为 #F3F5F7，内容都居中于 x=756。内容左右边界由 x=292–1220 扩至 272–1240，宽度 928 → 968。左栏保持 330，右栏 566 → 568，栏间距 32 → 70。封面与右栏徽章的顶部均从 y=68 降到 105。
-   - **Impact**: 导航下方多出一段空白，两栏相距超过原来的两倍，首屏能看到的正文减少。
+1. **[Top navigation] 品牌图形换成钻石，导航和时钟明显变深** (`compare/s1-header-left.png`, `compare/s1-header-right.png`, `src/features/event/site-header.tsx:21`, `src/features/event/site-header.tsx:38`)
+   - **Evidence**: 左上角的实心四角星变成分面的空心钻石。三个导航项、时钟、搜索和铃铛从约 `#a4a6a7` 变为 `#5c6168`，与 Create Event 同色。导航字形偏细，票根更方，日历多了横线，铃舌与铃身分离。时钟和 Create Event 的左端分别左移约 3 和 4。
+   - **Impact**: 页首的品牌符号不同，原来突出的 Create Event 混在一排同样深的文字和图标里。
 
-2. **[Top navigation] 品牌和工具向中间收，导航明显变深** (`compare/s1-header-left.png`, `compare/s1-header-right.png`, `src/features/event/site-header.tsx:9`, `src/features/event/header-tools.tsx:27`)
-   - **Evidence**: 星标中心 x=26 → 146，细尖灰星变成粗圆黑星。Events 图标起点 x=292 → 192.5，票根换成叠层，日历轮廓也更方。三项原为近似 #A3A5A6 的灰色，候选图突出 Events 为 #131517，其余为 #5C6168。时钟和 Create Event 起点分别从 x≈1179、1308 移到 1010、1156，后者加深加粗。搜索和铃铛变深，两者中心距 32 → 44。头像直径 24 → 34，右边距 16 → 124。整行中心 y=26 → 32，另在 y=64 多出通栏细线。
-   - **Impact**: 品牌紧靠导航组，右侧工具离屏幕边缘更远，顶栏的选中项和分界线格外醒目。
+2. **[Registration card] 确认邮箱失去强调，准备事项太突出** (`compare/s1-right-column-card.png`, `src/features/event/registration-card.tsx:28`, `src/features/event/reminder-dialog.tsx:61`, `src/features/event/registration-controls.tsx:30`, `src/features/event/ticket-controls.tsx:33`, `src/features/event/message-dialogs.tsx:33`)
+   - **Evidence**: You're In 略粗，占宽 84.5 → 89。确认行上移约 3，邮箱与前文变成同一字重，整行宽 519.5 → 503。倒计时胶囊宽约 131 → 126，文字偏小，数字从亮橙约 `#e37a42` 变为棕橙 `#a34b12`。按钮行上移 2，日历和邀请按钮分别加宽 2.5 和 4，扫码、钱包按钮随之右移 2.5。日历轮廓更方，扫码框四角分开，钱包多了深色边框，邀请图标从空心弯箭头变成折线箭头。取消说明宽 459.5 → 470.5，下划线从约 `#e7e6e9` 变为 `#929ba2`。卡片上沿描边从 `#edeff1` 加深至 `#e5e6e8`，分隔线和卡底上移约 3。底部两行及箭头从约 `#a4a6a7` 变为 `#5c6168`，文字向内缩 2。
+   - **Impact**: 邮箱更难一眼找到，倒计时的橙色变暗，底部提醒和取消链接反而更抢眼。
 
-3. **[Event cover] 封面下方的红色光晕明显减弱** (`compare/s1-left-column-top.png`, `src/features/event/event-overview.tsx:10`, `src/features/event/event-overview.tsx:20`)
-   - **Evidence**: 外框均为 330×330，圆角半径约 12 → 20，候选图沿红图边缘多了一圈浅灰描边。底边中点向下 10 处为 #F2CFD4 → #F2EBEE，左边中点向外 10 处为 #F1DCE1 → #F2EBEE。
-   - **Impact**: 参考图的粉红色光晕一直延伸到社区信息上方，候选图的封面周围接近画布底色，四角更圆。
-
-4. **[Presented by] 订阅图标换成铃铛，社区信息排得更松** (`compare/s1-left-column-top.png`, `compare/s1-left-column-bottom.png`, `src/features/event/event-community.tsx:17`, `src/features/event/subscription-toggle.tsx:33`)
-   - **Evidence**: 社区标志外框 32 → 40，标志中心距封面底边 44 → 50。小标签和名称距栏左边约 45 → 53，名称字宽约 128 → 116，右箭头加深。订阅圆钮直径 30 → 36，人形勾选图标变为响铃。简介由灰色约 #686A6C 变为 #5C6168，行距 21 → 23，前两行末词从 “us / make” 变成 “Join / and”。网站图标从浅灰变深灰，中心距栏左边 8 → 16.5，距简介末行底部约 23 → 30。
-   - **Impact**: 订阅按钮传达的图形不同，标志更抢眼，社区名称反而更小，简介换行也变了。
-
-5. **[Hosted By] 分隔线移到标题上方，头像比姓名更突出** (`compare/s1-left-column-bottom.png`, `src/features/event/event-community.tsx:40`)
-   - **Evidence**: 分隔线从标题字形下方约 11 移到上方约 17，标题 #676B6E → #131517。标题底部到首个头像约 28 → 12。头像直径 24 → 28，行中心距 38 → 40。姓名距栏左边 32.5 → 38.5，字重变轻，首行宽 110 → 100.5。X 图标约 12×13 → 10×10.5，右侧留白 2 → 11，颜色约 #A1A3A5 → #5C6168。
-   - **Impact**: 标题与名单直接相邻，姓名缩小，右侧 X 更靠内。
-
-6. **[Going] 头像叠放变疏，整排变宽** (`compare/s1-left-column-bottom.png`, `src/features/event/event-community.tsx:63`)
-   - **Evidence**: 标题从 #676B6E 变为 #131517，分隔线由标题下方移至上方。标题底部到头像约 28 → 14。六个头像直径 24 → 30，中心间距约 14 → 22，整排宽约 96 → 140。头像底部到摘要约 13 → 15.5，摘要宽约 224 → 230，颜色 #676B6E → #5C6168。
-   - **Impact**: 头像露出的面积明显增加，参会者一栏的视觉重心集中在头像上。
-
-7. **[Utility links] 两条链接由竖排改为横排** (`compare/s1-left-column-bottom.png`, `src/features/event/event-community.tsx:75`, `src/features/event/event-message-dialogs.tsx:33`, `src/features/event/event-message-dialogs.tsx:52`)
-   - **Evidence**: 参考图的 Contact the Host 和 Report Event 左对齐，行距约 28。候选图二者同行，横向间隔约 25，首项向栏内缩进 8。首项距上一段摘要底部约 29 → 37，字宽约 112 → 96，颜色 #A3A5A6 → #525252。
-   - **Impact**: 两行浅色辅助链接变成一行较小、较深的操作项。
-
-8. **[Event title] 标题更大更粗，字距更紧** (`compare/s1-right-column-title.png`, `src/features/event/event-overview.tsx:40`)
-   - **Evidence**: 两图都在 November 后换行。首行可见范围约 415.5×43.5 → 449×49.5，大写 R 高 34 → 38。Ruby 与 SG 之间的空白约 12 → 10，S 与 G 之间约 3.5 → 1.5。第二行宽约 162 → 177。字色从偏蓝黑的 #0F151A 变成 #131517。
-   - **Impact**: 标题在相近的栏宽内占得更满，两行笔画更密。
-
-9. **[Registration card] 标题和操作按钮放大，确认信息与底栏缩小** (`compare/s1-right-column-card.png`, `src/features/event/registration-card.tsx:21`, `src/features/event/ticket-pass.tsx:19`, `src/features/event/event-message-dialogs.tsx:15`, `src/features/event/reminder-preference.tsx:36`)
-   - **Evidence**: 卡片同为 #F8F8FA，高 300 → 296，圆角约 12 → 16，柔和投影变为清晰细边。头像直径 40 → 44。倒计时由贴齐头像上沿改为垂直居中，距卡顶 19 → 30，灰底 #EFF1F3 和亮橙数字换成带边的淡黄底 #FFFBEB、棕色标签和深橙数字 #A84B13。确认标题约 85×16.5 → 102×19.5，确认行宽约 520 → 473，邮箱由同色粗体变成近黑色。按钮高 30 → 36，背景 #F0EFF2 → #EAEAEB，图文加深。扫码框改成二维码图案，钱包图标约 14×11 → 22×18，邀请箭头换成三点分享图标。取消行宽 460 → 406，链接和下划线变深。底部分隔线从两端各缩进约 17 改为通栏，底栏高 80 → 57，新增圆圈勾。两行文字距卡左边约 18 → 53，字宽分别约 178 → 159、221 → 194，浅灰文字及箭头变深。
-   - **Impact**: 确认标题、倒计时和操作按钮更醒目，底栏从浅色提示变成紧凑的勾选项。
-
-10. **[About Event] 正文更小更灰，段落间距重新分配** (`compare/s1-right-column-about.png`, `src/features/event/about-event.tsx:5`, `src/features/event/about-event.tsx:17`)
-   - **Evidence**: 分隔线由标题下方约 13 移至上方约 21，标题 #676B6E → #131517。正文由约 #111518 变为 #5C6168，第二段首行宽约 448 → 411。开头三段起点间距约 44 → 35，粗体小标题宽 355 → 325、笔画更重。小标题与紧跟的正文起点间距反而从 24 增到 35。跨行链接从灰色约 #6D7378 和浅下划线变为近黑色 #131517 和深下划线。
-   - **Impact**: 正文退到次要位置，小标题和链接更突出，小标题与对应说明之间多出一段空白。
-
-11. **[Backdrop] 背景更暗且有明显模糊** (`compare/overview-screen-2.png`, `compare/s2-modal.png`, `src/components/ui/dialog.tsx:20`)
-   - **Evidence**: 空白画布从相同的 #F3F5F7 变为参考图 #CED0D1、候选图 #B6B8B9，亮度分别下降约 15% 和 25%。封面红色区域约 #B58285 → #A30D22。参考图仍能看清背景文字轮廓，封面左边缘约 1 内就转为红色，候选图过渡横跨约 8，背景字与图标一起虚化。
-   - **Impact**: 参考图的底页浅灰、低饱和且清晰，候选图中深红封面和模糊的黑字仍很显眼。
-
-12. **[Modal container] 弹窗下移并增加标题栏和关闭按钮** (`compare/overview-screen-2.png`, `compare/s2-modal.png`, `src/components/ui/dialog.tsx:39`, `src/features/event/ticket-pass.tsx:24`)
-   - **Evidence**: 弹窗均水平居中，尺寸 340×432.5 → 352×467，顶边 y=142 → 239.5，中心 y≈358 → 473，圆角均约 16。参考图直接展示票面，候选图顶部多出 Ticket QR Code 和右侧 ×。参考图表面约 #F8F8F8，左上透出淡粉 #F6EFEF，候选图通体 #FFFFFF。底部阴影相对周围更浅，在距右边内侧 48、底边下方 12 处，参考图为 #B0AFB2，附近背景 #CFD1D2，候选图为 #A1A2A3，附近背景 #B6B8B9。
-   - **Impact**: 票面从屏幕中上部移到正中，上方多了一整行界面控件，白色面板边界更明显。
-
-13. **[QR frame] 仅围住二维码的虚线框扩大到整张票** (`compare/s2-modal.png`, `src/features/event/ticket-pass.tsx:35`)
-   - **Evidence**: 虚线框从 284×276 变成 312×379，左右外边距 28 → 20，圆角约 16 → 12。边线从浅灰约 #E8E8E8 的粗虚线变成较深的 #DDDEDE 细虚线。二维码本身由 200×200 增至 216×216，深灰黑 #131517 → 纯黑 #000000。码到外框左右边各 42 → 48，上边 38 → 29。参考图在码下 38 处收框，候选图的两侧虚线一直延伸到持票人信息下方。
-   - **Impact**: 参考图的二维码是独立区域，候选图把活动名称和持票人信息也包在同一圈虚线里。
-
-14. **[Ticket details] 活动名改为居中，分隔线收窄，姓名和邮箱变小** (`compare/s2-modal.png`, `src/features/event/ticket-pass.tsx:49`, `src/features/event/ticket-pass.tsx:52`)
-   - **Evidence**: 活动名由与左列对齐改为居中，字形范围约 230×17 → 186×13.5，距二维码底部约 60.5 → 28.5。分隔线由贯穿弹窗的 340 宽浅色点线改为 312 宽、较深的短虚线。Name 和 Email 从近黑 #161616 变为灰色 #5C6168，两列起点距弹窗左边约 28、174 → 37、183。姓名宽约 78 → 70，值的字形高度约 13 → 11，字重减轻。邮箱仍为单行省略，候选图在省略号前多显示一个字母。值下方到弹窗底边的留白约 21.5 → 41.5。
-   - **Impact**: 活动名不再与姓名共用左边线，信息层级减弱，票底空白增多。
+3. **[Utility links] 两个辅助入口与正文同色，行距收紧** (`compare/s1-left-column-bottom.png`, `src/features/event/event-sidebar.tsx:78`, `src/features/event/message-dialogs.tsx:17`)
+   - **Evidence**: Contact the Host 和 Report Event 从约 `#a3a5a6` 变为 `#5c6168`，字形偏细。两行顶端间距约 28.5 → 24。第一行比参考图高 4，第二行高约 8.5。
+   - **Impact**: 两个入口看起来与上方参会摘要同等突出，左栏末尾也更紧凑。
 
 ### Low
-1. **[Featured badge] 浅灰圆角块变成描边胶囊** (`compare/s1-right-column-title.png`, `src/features/event/event-overview.tsx:33`)
-   - **Evidence**: 高度均约 28。参考图为 #ECEEF0 浅灰实底、略圆的四角和圆角方形地区图标，候选图为 #F8F8FA 底、#E5E6E8 描边、半圆两端和圆形图标。图标距左边约 6 → 11。前缀与箭头由约 #9D9FA0 加深到 #5C6168，地区名字宽约 62 → 58，仍比前缀粗。
-   - **Impact**: 徽章轮廓更明确，前缀和地区名的明暗差变小。
+1. **[Event cover] 封面下方的红色光晕略偏冷** (`compare/s1-left-column-top.png`, `src/app/page.tsx:29`)
+   - **Evidence**: 两张封面均为 330 × 330，红底均为 `#d9132d`。下沿外侧坐标 (320, 399) 为 `#efc9c6` → `#eecad0`，(556, 401) 为 `#f0c4c7` → `#edc7cd`。
+   - **Impact**: 封面下沿两侧的暖红色稍淡，呈偏紫的粉色。
 
-2. **[Schedule & venue rows] 文字更贴近图块，日期和跳转箭头加深** (`compare/s1-right-column-title.png`, `compare/s1-right-column-card.png`, `src/features/event/event-overview.tsx:45`, `src/features/event/event-overview.tsx:62`)
-   - **Evidence**: 两个图块仍为 40×40，图块与文字间隔 16 → 12，行起点间距 58 → 56。日期主行宽约 191 → 204，时间行宽约 174 → 181。图块底色从接近画布变为近白 #F8F8FA，月份和日数从约 #686A6C 变成 #131417。定位针约 17×20 → 14×18，时间、城市和定位针偏冷灰 #5C6168，跳转箭头由浅灰约 #AFB1B3 变为 #131517。
-   - **Impact**: 两行略紧，日期块和场地箭头的对比度更高。
+2. **[Presented by] 社群名和箭头拉开，简介和网站图标偏高** (`compare/s1-left-column-top.png`, `compare/s1-left-column-bottom.png`, `src/features/event/event-sidebar.tsx:22`, `src/features/event/subscription-toggle.tsx:31`)
+   - **Evidence**: 标志和订阅圆钮上移约 2，订阅图标由侧脸轮廓变为圆头正面人像。社群名稍粗，占宽约 127 → 132，右箭头右移 7.5。简介字形较细，三行整体上移 3，地球图标上移 3.5。箭头和地球从约 `#a0a2a4` 变为 `#5c6168`。
+   - **Impact**: 社群名横向更长，简介贴近名称，两个小图标更醒目。
 
-COUNTS: H=0 M=14 L=2
+3. **[Hosted By] 主持人姓名略细，X 标志缩小并靠右** (`compare/s1-left-column-bottom.png`, `src/features/event/event-sidebar.tsx:44`, `src/features/event/event-sidebar.tsx:51`)
+   - **Evidence**: 两行姓名笔画较细，第一行宽 110 → 115。X 的可见范围约 12 × 13 → 10.5 × 10.5，左端 x=608 → 611.5，颜色约 `#a1a3a5` → `#5c6168`，线条更细。
+   - **Impact**: 姓名强调稍弱，第二行末端的 X 更小、更深。
+
+4. **[Going] 头像间白边变窄，摘要文字变长** (`compare/s1-left-column-bottom.png`, `src/features/event/event-sidebar.tsx:67`)
+   - **Evidence**: 头像顶端 y=768.5 → 766，重叠处的浅色分隔从约 2–2.5 缩至约 1。摘要上移 2，笔画稍细，占宽 223 → 230，颜色约 `#676b6e` → `#5c6168`。
+   - **Impact**: 六张头像挨得更紧，摘要末端向右伸出约 7。
+
+5. **[Featured badge] 前缀和箭头加深，徽章略宽** (`compare/s1-right-column-title.png`, `src/features/event/event-details.tsx:14`)
+   - **Evidence**: 徽章宽约 193 → 197，底色 `#eceef0` → `#eaedef`。Featured in 和箭头从约 `#9d9fa0` 变为 `#5c6168`，Singapore 的字重稍轻，箭头向右约 5.5。
+   - **Impact**: 地区名和前缀的明暗差距缩小，右侧留白增多。
+
+6. **[Event title] 标题笔画更厚，首行略低** (`compare/s1-right-column-title.png`, `src/features/event/event-details.tsx:20`)
+   - **Evidence**: 两行断点相同，首行可见字形从 y=114 移至 116，高度约 43.5 → 45。两行的粗笔画更厚，尤其是 Ruby 和 Meetup，首行下缘从 y=157.5 延至 161。
+   - **Impact**: 标题看起来更重，两行之间的空隙稍窄。
+
+7. **[Schedule & venue rows] 日期排得更宽，地点行略低** (`compare/s1-right-column-title.png`, `src/features/event/event-details.tsx:24`)
+   - **Evidence**: 日期占宽 191 → 199.5，时间占宽 173.5 → 177。地点图块与日历图块的顶边间距 58 → 60，地点名和城市下移约 2–2.5。外链箭头从约 `#afb1b3` 变为 `#5c6168`。
+   - **Impact**: 日期行末端更靠右，地点行与时间行略疏，外链箭头更显眼。
+
+8. **[About Event] 正文和小标题偏细，链接下划线偏深** (`compare/s1-right-column-about.png`, `src/features/event/event-details.tsx:57`, `src/features/event/event-details.tsx:68`, `src/features/event/event-details.tsx:78`)
+   - **Evidence**: 正文第二段占宽 448 → 444，粗体小标题占宽 355 → 341.5，换行位置相同。链接文字从约 `#6d7378` 变为 `#5c6168`，Framework 下划线从 `#e1e3e5` 变为 `#9da6ad`。
+   - **Impact**: 小标题与正文的粗细差距减弱，跨行链接的下划线更突出。
+
+9. **[Backdrop] 遮罩下的标题略浅，空白处偏中性灰** (`compare/overview-screen-2.png`, `src/features/event/ticket-controls.tsx:38`)
+   - **Evidence**: 远离弹窗的空白处 (10, 800) 为 `#ced0d1` → `#d0d0d1`，封面红色 (300, 180) 为 `#b58285` → `#b58288`。原本同为 `#0f151a` 的大标题在遮罩下约为 `#717676` → `#7c7e7f`。
+   - **Impact**: 透过遮罩看到的深色文字与背景之间的反差略小。
+
+10. **[Modal container] 下方阴影收得更快，左上角少了淡粉色** (`compare/s2-modal.png`, `compare/overview-screen-2.png`, `src/features/event/ticket-controls.tsx:39`)
+   - **Evidence**: 两者左上角均为 (586, 142)，宽 340，高约 432.5 → 430。左上方 (602, 180) 为 `#f7f0f2` → `#f8f8f8`。下方 (751, 596) 为 `#b5b7b9` → `#c5c5c6`，到 (906, 628) 仍为 `#c6c6c8` → `#d1d1d2`，候选图此处已与周围卡面同色。
+   - **Impact**: 弹窗表面更均匀，底部的阴影范围明显缩短。
+
+11. **[QR frame] 外框虚线更疏，二维码黑白反差更强** (`compare/s2-modal.png`, `src/features/event/ticket-controls.tsx:54`)
+   - **Evidence**: 外框均为 284 × 276，居中的二维码均为 200 × 200，二值化图案完全相同。上边每段实线和空隙从约 4 和 2 增至 6 和 4，圆角半径约 16 → 18。码块从约 `#131517` 变为 `#000000`，空白从近白 `#f9f9fb` 变为 `#ffffff`，外侧仍为 `#f8f8f8`。
+   - **Impact**: 边框的短划更长、更稀，码图周围能看出白色方块的边界。
+
+12. **[Ticket details] 标题略高，邮箱提前两个字母截断** (`compare/s2-modal.png`, `src/features/event/ticket-controls.tsx:66`, `src/features/event/ticket-controls.tsx:72`)
+   - **Evidence**: 标题上沿 y=468.5 → 466.5，笔画稍粗。横向分隔线由圆点变为方点。姓名和邮箱值字形稍宽，姓名宽 77.5 → 81，邮箱从 `alexsmith.mobbi…` 缩为 `alexsmith.mob…`，可见宽度 133.5 → 127.5。
+   - **Impact**: 标题更靠近二维码，邮箱列右端空白更多，省略号前少显示了两个字母。
+
+COUNTS: H=0 M=3 L=12

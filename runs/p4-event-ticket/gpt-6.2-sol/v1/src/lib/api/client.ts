@@ -70,7 +70,8 @@ export const fetchEventTicket = cache(
 );
 
 export async function fetchEventCalendar(slug: string = DEFAULT_EVENT_SLUG): Promise<Response> {
-  return fetch(`${getMockApiBaseUrl()}/api/events/${encodeURIComponent(slug)}/calendar.ics`, {
+  const endpoint = `/api/events/${encodeURIComponent(slug)}/calendar.ics`;
+  return fetch(`${getMockApiBaseUrl()}${endpoint}`, {
     cache: 'no-store',
     headers: { Accept: 'text/calendar' },
   });

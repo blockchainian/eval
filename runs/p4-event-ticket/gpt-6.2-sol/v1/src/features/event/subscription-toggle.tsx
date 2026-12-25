@@ -1,38 +1,38 @@
 'use client';
 
-import { BellPlus, BellRing } from 'lucide-react';
+import { UserRoundCheck, UserRoundPlus } from 'lucide-react';
 import { useOptimistic, useState, useTransition } from 'react';
-import { Button } from '@/components/ui/button';
-import { setSubscription } from '@/features/event/event-actions';
+import { setSubscription } from '@/features/event/actions';
 
-export function SubscriptionToggle({ slug, isSubscribed }: { slug: string; isSubscribed: boolean }) {
-  const [subscribed, showSubscription] = useOptimistic(isSubscribed);
+export function SubscriptionToggle({ slug, subscribed }: { slug: string; subscribed: boolean }) {
+  const [optimisticSubscribed, setOptimisticSubscribed] = useOptimistic(subscribed);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string>();
-  const label = subscribed ? 'Subscribed' : 'Subscribe';
+  const SubscriptionIcon = optimisticSubscribed ? UserRoundCheck : UserRoundPlus;
+
+  function toggleSubscription() {
+    const nextSubscription = !optimisticSubscribed;
+    setError(undefined);
+    startTransition(async () => {
+      setOptimisticSubscribed(nextSubscription);
+      const result = await setSubscription(slug, nextSubscription);
+      setError(result.error);
+    });
+  }
 
   return (
-    <div className="relative">
-      <Button
-        aria-label={label}
-        aria-pressed={subscribed}
-        title={label}
-        size="icon"
-        variant={subscribed ? 'secondary' : 'outline'}
-        className="size-11 rounded-full md:size-9"
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        aria-label={optimisticSubscribed ? 'Subscribed' : 'Subscribe'}
+        aria-pressed={optimisticSubscribed}
         disabled={pending}
-        onClick={() => {
-          startTransition(async () => {
-            setError(undefined);
-            showSubscription(!subscribed);
-            const result = await setSubscription(slug, !subscribed);
-            setError(result.error);
-          });
-        }}
+        onClick={toggleSubscription}
+        className="grid size-11 cursor-pointer place-items-center rounded-full bg-[#e8e9eb] text-[var(--text-secondary)] hover:bg-[#e0e2e5] md:size-[30px]"
       >
-        {subscribed ? <BellRing size={17} aria-hidden="true" /> : <BellPlus size={17} aria-hidden="true" />}
-      </Button>
-      {error && <p role="alert" className="absolute top-full right-0 z-10 mt-2 w-44 rounded-lg border border-(--border-subtle) bg-white p-2 text-xs text-red-700">{error}</p>}
+        <SubscriptionIcon size={16} aria-hidden="true" />
+      </button>
+      {error && <p role="alert" className="absolute top-full right-0 z-10 mt-2 w-52 rounded-md bg-white p-2 text-sm text-red-800 shadow">{error}</p>}
     </div>
   );
 }

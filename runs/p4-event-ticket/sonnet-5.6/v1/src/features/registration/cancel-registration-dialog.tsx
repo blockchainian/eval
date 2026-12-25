@@ -2,55 +2,36 @@
 
 import { useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { cancelRegistration } from '@/features/registration/actions';
 
 export function CancelRegistrationDialog() {
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isCanceling, startCanceling] = useTransition();
+  const [errorMessage, setErrorMessage] = useState('');
+  const [isPending, startTransition] = useTransition();
 
   function confirmCancellation() {
-    startCanceling(async () => {
-      const result = await cancelRegistration();
-      setErrorMessage(result.ok ? null : result.error);
+    startTransition(async () => {
+      const actionState = await cancelRegistration();
+      setErrorMessage(actionState.status === 'error' ? actionState.message : '');
     });
   }
 
   return (
-    <Dialog onOpenChange={() => setErrorMessage(null)}>
-      <DialogTrigger className="cursor-pointer rounded font-medium text-[var(--text-primary)] underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center">
+    <Dialog onOpenChange={() => setErrorMessage('')}>
+      <DialogTrigger className="inline-flex min-h-11 min-w-11 items-center rounded-sm text-left underline decoration-line underline-offset-4 outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-neutral-900/20 md:inline md:min-h-0 md:min-w-0">
         canceling your registration
       </DialogTrigger>
 
       <DialogContent>
         <DialogTitle>Cancel your registration?</DialogTitle>
-        <DialogDescription className="mt-1">
-          The host will be notified that you are no longer attending.
-        </DialogDescription>
+        <DialogDescription className="mt-1">The host will be notified and your ticket will stop working.</DialogDescription>
+        <p role="alert" className="mt-2 text-sm text-red-700">
+          {errorMessage}
+        </p>
 
-        {errorMessage && (
-          <p role="alert" className="mt-3 text-sm text-red-700">
-            {errorMessage}
-          </p>
-        )}
-
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <DialogClose render={<Button variant="ghost" className="max-md:h-11" />}>
-            Keep Registration
-          </DialogClose>
-          <Button
-            variant="destructive"
-            className="max-md:h-11"
-            disabled={isCanceling}
-            onClick={confirmCancellation}
-          >
+        <div className="mt-2 flex justify-end gap-2">
+          <DialogClose render={<Button variant="secondary" className="h-11 md:h-9" />}>Keep Registration</DialogClose>
+          <Button variant="destructive" disabled={isPending} onClick={confirmCancellation} className="h-11 md:h-9">
             Cancel Registration
           </Button>
         </div>

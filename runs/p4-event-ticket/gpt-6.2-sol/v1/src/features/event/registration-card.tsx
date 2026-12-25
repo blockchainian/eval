@@ -1,74 +1,86 @@
 import { CalendarPlus } from 'lucide-react';
 import Image from 'next/image';
 import { buttonVariants } from '@/components/ui/button';
-import { InviteFriendDialog } from '@/features/event/event-message-dialogs';
-import { CancelRegistrationDialog, RegisterAgainButton } from '@/features/event/registration-status';
-import { ReminderPreference } from '@/features/event/reminder-preference';
-import { TicketPass, WalletPass } from '@/features/event/ticket-pass';
+import { InviteFriendDialog } from '@/features/event/message-dialogs';
+import { CancelRegistrationDialog, RestoreRegistrationButton } from '@/features/event/registration-controls';
+import { ReminderDialog } from '@/features/event/reminder-dialog';
+import { TicketControl, WalletControl } from '@/features/event/ticket-controls';
 import type { EventRegistration, EventTicket } from '@/types/event';
 import { cn } from '@/utils/cn';
 
-export function RegistrationCard({ registration, ticket, slug, startsInLabel }: {
-  registration: EventRegistration;
-  ticket: EventTicket;
+export function RegistrationCard({
+  slug,
+  registration,
+  startsIn,
+  ticket,
+}: {
   slug: string;
-  startsInLabel: string;
+  registration: EventRegistration;
+  startsIn: string;
+  ticket: EventTicket;
 }) {
-  const emailStart = registration.confirmationMessage.indexOf(registration.attendeeEmail);
-  const emailEnd = emailStart + registration.attendeeEmail.length;
+  const { eventTitle, attendeeName, attendeeEmail, qrCodeImageUrl } = ticket;
+  const isGoing = registration.status === 'going';
 
   return (
-    <section aria-labelledby="registration-title" className="overflow-hidden rounded-2xl border border-(--border-subtle) bg-(--surface-card)">
-      <div className="p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-3">
-          <Image src={registration.attendeeAvatarUrl} alt="" width={44} height={44} className="shrink-0 rounded-full" />
-          <span className="rounded-full border border-amber-900/10 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-950 tabular-nums">
-            Starting in <strong className="font-semibold text-(--accent-countdown)">{startsInLabel}</strong>
-          </span>
-        </div>
+    <section
+      aria-labelledby="registration-heading"
+      className="mt-[21px] rounded-[13px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-[18px] shadow-[0_1px_2px_#13151710]"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <Image src={registration.attendeeAvatarUrl} alt="" width={40} height={40} className="rounded-full" />
+        <p className="rounded-full bg-[#eceff1] px-2.5 py-1 text-xs leading-[18px] text-[var(--text-secondary)]">
+          Starting in <strong className="font-semibold text-[#a34b12]">{startsIn}</strong>
+        </p>
+      </div>
+      <h2 id="registration-heading" className="mt-2.5 text-[22px] leading-[30px] font-bold tracking-[-0.025em]">
+        {isGoing ? "You're In" : 'Registration Cancelled'}
+      </h2>
 
-        {registration.status === 'going' ? (
-          <>
-            <h2 id="registration-title" className="mt-2.5 text-[1.625rem] leading-tight font-bold tracking-[-0.04em]">You&apos;re In</h2>
-            <p className="mt-1 text-sm leading-relaxed text-(--text-secondary) [overflow-wrap:anywhere]">
-              {emailStart >= 0 ? (
-                <>
-                  {registration.confirmationMessage.slice(0, emailStart)}
-                  <strong className="font-medium text-(--text-primary)">{registration.attendeeEmail}</strong>
-                  {registration.confirmationMessage.slice(emailEnd)}
-                </>
-              ) : registration.confirmationMessage}
-            </p>
+      {isGoing ? (
+        <>
+          <p className="text-[15.5px] leading-6 tracking-[-0.016em] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+            {registration.confirmationMessage}
+          </p>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <a href="/api/calendar" className={cn(buttonVariants({ variant: 'secondary' }), 'min-h-11 gap-1.5 px-2.5 md:min-h-9')}>
-                  <CalendarPlus size={16} aria-hidden="true" /> Add to Calendar
-                </a>
-                {ticket.status === 'valid' && (
-                  <>
-                    <TicketPass title={ticket.eventTitle} qrCodeImageUrl={ticket.qrCodeImageUrl} attendeeName={ticket.attendeeName} attendeeEmail={ticket.attendeeEmail} />
-                    <WalletPass />
-                  </>
-                )}
-              </div>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <a
+              href="/api/calendar"
+              download
+              className={cn(buttonVariants({ variant: 'secondary' }), 'h-11 bg-[#f0eff2] px-2.5 text-[var(--text-secondary)] md:h-[30px]')}
+            >
+              <CalendarPlus size={15} aria-hidden="true" /> Add to Calendar
+            </a>
+            {ticket.status === 'valid' && (
+              <>
+                <TicketControl ticket={{ eventTitle, attendeeName, attendeeEmail, qrCodeImageUrl }} />
+                <WalletControl />
+              </>
+            )}
+            <div className="md:ml-auto">
               <InviteFriendDialog slug={slug} />
             </div>
+          </div>
 
-            <p className="mt-3 text-xs leading-relaxed text-(--text-secondary)">
-              No longer able to attend? Notify the host by <CancelRegistrationDialog slug={slug} />.
-            </p>
-          </>
-        ) : (
-          <>
-            <h2 id="registration-title" className="mt-2.5 text-[1.625rem] leading-tight font-bold tracking-[-0.04em]">Registration Canceled</h2>
-            <p className="mt-1 text-sm leading-relaxed text-(--text-secondary)">Your registration has been canceled. You can register again if your plans change.</p>
-            <RegisterAgainButton slug={slug} />
-          </>
-        )}
-      </div>
-
-      <ReminderPreference slug={slug} readiness={registration.readiness} />
+          <div className="mt-3 text-sm leading-5 text-[var(--text-secondary)]">
+            No longer able to attend? Notify the host by{' '}
+            <CancelRegistrationDialog slug={slug} />.
+          </div>
+          <div className="mt-3 border-t border-[var(--border-subtle)] pt-3 md:mt-4 md:pt-4">
+            <ReminderDialog
+              slug={slug}
+              title={registration.readiness.title}
+              summary={registration.readiness.summary}
+              reminderChannel={registration.readiness.reminderChannel}
+            />
+          </div>
+        </>
+      ) : (
+        <div className="mt-1">
+          <p className="text-[var(--text-secondary)]">You can register again to get your ticket back.</p>
+          <RestoreRegistrationButton slug={slug} />
+        </div>
+      )}
     </section>
   );
 }

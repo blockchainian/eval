@@ -1,62 +1,58 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
-import { useTabBarClearance } from '@/components/navigation/tab-bar-metrics';
-import { ArtistActionRow } from '@/features/artist-profile/artist-action-row';
-import { ArtistContentTabs } from '@/features/artist-profile/artist-content-tabs';
-import { ArtistHero } from '@/features/artist-profile/artist-hero';
-import { ArtistTabContent } from '@/features/artist-profile/artist-tab-content';
-import { usePlaybackControls } from '@/features/artist-profile/use-playback-controls';
-import { colors, spacing } from '@/theme';
+import { FlatList } from 'react-native';
+import { EventRow } from '@/components/catalog/event-row';
+import { StatusMessage } from '@/components/ui/status-message';
+import { ArtistHeader } from '@/features/artist-profile/artist-header';
+import { ClipRow } from '@/features/artist-profile/clip-row';
+import { MerchRow } from '@/features/artist-profile/merch-row';
+import { PopularTrackRow } from '@/features/artist-profile/popular-track-row';
+import {
+  buildSectionEntries,
+  type ArtistSectionEntry,
+} from '@/features/artist-profile/section-entries';
+import { useTabBarInset } from '@/hooks/use-tab-bar-inset';
+import { spacing } from '@/theme';
 import type { ArtistProfileResponse } from '@/types/music';
 
-export interface ArtistProfileContentProps {
-  artist: ArtistProfileResponse;
-}
+/** One list for every tab, so the header and scroll position survive a tab switch. */
+export function ArtistProfileContent({ artist }: { artist: ArtistProfileResponse }) {
+  const tabBarInset = useTabBarInset();
+  const [selectedTab, setSelectedTab] = useState<string | null>(null);
 
-export function ArtistProfileContent({ artist }: ArtistProfileContentProps) {
-  const [activeTab, setActiveTab] = useState(artist.tabs[0]);
-  const tabBarClearance = useTabBarClearance();
-  const { togglePlayback, toggleTrack, toggleShuffle } =
-    usePlaybackControls(artist);
+  const activeTab = selectedTab ?? artist.tabs[0] ?? '';
+  const sectionEntries = buildSectionEntries(artist, activeTab);
+
+  function renderSectionEntry({ item: entry }: { item: ArtistSectionEntry }) {
+    switch (entry.kind) {
+      case 'track':
+        return <PopularTrackRow track={entry.track} playback={artist.playback} />;
+      case 'clip':
+        return <ClipRow clip={entry.clip} />;
+      case 'event':
+        return <EventRow event={entry.event} />;
+      case 'merch':
+        return <MerchRow merch={entry.merch} />;
+    }
+  }
 
   return (
-    <ScrollView
+    <FlatList
+      testID="artist-profile"
+      data={sectionEntries}
+      keyExtractor={(entry) => entry.id}
+      renderItem={renderSectionEntry}
+      ListHeaderComponent={
+        <ArtistHeader
+          artist={artist}
+          activeTab={activeTab}
+          sectionHeading={sectionEntries[0]?.kind === 'track' ? 'Popular' : null}
+          onSelectTab={setSelectedTab}
+        />
+      }
+      ListEmptyComponent={<StatusMessage title={`No ${activeTab.toLowerCase()} available`} />}
       contentInsetAdjustmentBehavior="never"
-      contentContainerStyle={{ paddingBottom: tabBarClearance }}
-      scrollIndicatorInsets={{ bottom: tabBarClearance }}
-      indicatorStyle="white"
-    >
-      <ArtistHero name={artist.name} heroImageKey={artist.heroImageKey} />
-
-      <Text style={styles.monthlyListeners}>{artist.monthlyListenersLabel}</Text>
-
-      <ArtistActionRow
-        artist={artist}
-        onTogglePlayback={togglePlayback}
-        onToggleShuffle={toggleShuffle}
-      />
-
-      <ArtistContentTabs
-        tabs={artist.tabs}
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-      />
-
-      <ArtistTabContent
-        artist={artist}
-        activeTab={activeTab}
-        onToggleTrack={toggleTrack}
-      />
-    </ScrollView>
+      contentContainerStyle={{ paddingBottom: tabBarInset + spacing.lg }}
+      scrollIndicatorInsets={{ bottom: tabBarInset }}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  monthlyListeners: {
-    marginTop: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    fontSize: 13,
-    fontVariant: ['tabular-nums'],
-    color: colors.textSecondary,
-  },
-});

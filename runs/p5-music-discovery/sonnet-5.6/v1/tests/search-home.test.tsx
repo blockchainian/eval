@@ -1,89 +1,68 @@
-import net from 'node:net';
 import { Alert } from 'react-native';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, screen } from 'expo-router/testing-library';
+import { useMockApi } from './support/mock-api-process';
 import { renderApp } from './support/render-app';
-import { startMockApi, type MockApi } from './support/mock-api';
 
 describe('Search Home', () => {
-  let api: MockApi;
+  useMockApi();
 
-  beforeAll(async () => {
-    api = await startMockApi();
-  });
-
-  beforeEach(async () => {
-    await api.reset();
-    process.env.EXPO_PUBLIC_API_URL = api.baseUrl;
-  });
-
-  afterAll(async () => {
-    await api.stop();
-  });
-
-  describe('rendering', () => {
-    it('shows the viewer, search placeholder and every API-backed section', async () => {
+  describe('content', () => {
+    it('renders the viewer, placeholder and every browse section from the API', async () => {
       await renderApp('/search');
 
       expect(await screen.findByText('What do you want to listen to?')).toBeTruthy();
-      for (const visibleText of ['A', 'Start browsing', 'Live Events', 'Discover something new', '#sad girl', 'Browse all', '2025 in Podcasts']) {
-        expect(screen.getByText(visibleText)).toBeTruthy();
+      expect(screen.getByText('A')).toBeTruthy();
+      for (const title of ['Music', 'Live Events', '#avoidant', '2025 in Podcasts']) {
+        expect(screen.getByText(title)).toBeTruthy();
       }
     });
 
-    it('shows a loading indicator before the feed arrives', async () => {
+    it('shows an error state and recovers on retry', async () => {
+      const apiUrl = process.env.EXPO_PUBLIC_API_URL;
+      process.env.EXPO_PUBLIC_API_URL = `${apiUrl}/unavailable`;
       await renderApp('/search');
+      const retryButton = await screen.findByLabelText('Try again', {}, { timeout: 5000 });
 
-      expect(screen.getByLabelText('Loading Search')).toBeTruthy();
-      expect(await screen.findByText('Browse all')).toBeTruthy();
-    });
-
-    it('shows an error with a retry that recovers', async () => {
-      // Drops connections late, so the failure lands after renderApp restores real timers.
-      const brokenServer = net.createServer((socket) => setTimeout(() => socket.destroy(), 200));
-      await new Promise<void>((resolve) => brokenServer.listen(0, '127.0.0.1', resolve));
-      const { port } = brokenServer.address() as net.AddressInfo;
-      process.env.EXPO_PUBLIC_API_URL = `http://127.0.0.1:${port}`;
-      await renderApp('/search');
-      const retryButton = await screen.findByText('Try again', {}, { timeout: 4000 });
-
-      process.env.EXPO_PUBLIC_API_URL = api.baseUrl;
+      process.env.EXPO_PUBLIC_API_URL = apiUrl;
       await fireEvent.press(retryButton);
 
-      expect(await screen.findByText('Browse all')).toBeTruthy();
-      brokenServer.close();
-    });
+      expect(await screen.findByText('Start browsing')).toBeTruthy();
+    }, 10000);
   });
 
-  describe('interactions', () => {
-    it('opens an empty search from the search bar', async () => {
+  describe('navigation', () => {
+    it('opens empty search results from the search bar', async () => {
       const app = await renderApp('/search');
-      const searchBar = await screen.findByLabelText('What do you want to listen to?');
 
-      await fireEvent.press(searchBar);
+      await fireEvent.press(await screen.findByLabelText('What do you want to listen to?'));
 
-      expect(app.getPathname()).toBe('/search/results');
+      expect(app.getPathnameWithParams()).toBe('/search/results');
     });
 
-    it.each([
-      ['Podcasts', 'podcasts'],
-      ['#avoidant', 'falling behind'],
-      ['2025 in Music', 'laufey'],
-    ])('searches for the query of the %s card', async (cardTitle, expectedQuery) => {
-      const app = await renderApp('/search');
-      const card = await screen.findByLabelText(cardTitle);
+    it.each(['Podcasts', '#avoidant', '2025 in Music'])(
+      'opens search results with the query of the %s tile',
+      async (tileTitle) => {
+        const expectedQueries: Record<string, string> = {
+          Podcasts: 'podcasts',
+          '#avoidant': 'falling behind',
+          '2025 in Music': 'laufey',
+        };
+        const app = await renderApp('/search');
 
-      await fireEvent.press(card);
+        await fireEvent.press(await screen.findByLabelText(tileTitle));
 
-      expect(app.getPathname()).toBe('/search/results');
-      expect(app.getSearchParams()).toEqual({ q: expectedQuery });
-    });
+        expect(app.getPathname()).toBe('/search/results');
+        expect(app.getSearchParams()).toEqual({ q: expectedQueries[tileTitle] });
+      },
+    );
+  });
 
-    it('shows a native alert from the camera icon', async () => {
+  describe('camera', () => {
+    it('opens a native alert', async () => {
       const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
       await renderApp('/search');
-      const cameraButton = await screen.findByLabelText('Open camera');
 
-      await fireEvent.press(cameraButton);
+      await fireEvent.press(await screen.findByLabelText('Search with camera'));
 
       expect(alertSpy).toHaveBeenCalledWith('Camera search', expect.any(String));
       alertSpy.mockRestore();

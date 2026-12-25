@@ -1,46 +1,37 @@
 ## Verification
-- `npm run typecheck`：通过，退出码 0。
-- `npm run lint`：通过，退出码 0。
-- `npm run build`：通过，退出码 0，iOS 导出成功。仅出现环境变量颜色设置冲突的警告。
-- `runtime.json`：隐藏检查 4 项通过、1 项跳过。独立模拟器记录确认三屏均正常渲染，错误列表为空。截图未见明显的安全区冲突或横向溢出。
-- 三条 `p5music://` 深链的配置和路由静态检查通过。预录验证了默认启动、内部路由跳转和艺人行点击，未直接验证系统 URL 唤起，也未提供完整控制台日志。
-- 清单确认只读文件均未修改，未发现禁用依赖或替换素材。未自行运行 `npm test`。
-- 构建日志意外包含可能识别候选的依赖路径。未访问该路径，也未将其用于评判。
+- `npm run typecheck` 通过，退出码 0。无报错或警告。
+- `npm run lint` 通过，退出码 0。无报错或警告。
+- `npm run build` 通过，退出码 0。`expo export --platform ios` 已导出到 `dist`。Node 提示设置了 `FORCE_COLOR`，因此忽略 `NO_COLOR`。按审查范围未运行 `npm test`。
+- `_review_artifacts/runtime.json` 记录的视口为 393×852 pt、3×。`p5music://search`、`p5music://search/results?q=laufey`、`p5music://search/artist/laufey` 对应的三个路由均已渲染，`fatal_errors` 为空。文件未提供普通控制台日志、请求状态码或安全区与溢出检测结果。
+- 已逐一对照 `reference/` 和 `_review_artifacts/screenshots/` 的三组同名截图。默认字号下未见明显安全区遮挡、意外溢出或额外界面。已排除系统状态栏和 Expo Go 齿轮。清单显示只读文件均未改动或删除。
 
 ## Findings
 
 ### High
-
-1. **切换筛选后仍能操作旧结果** (`src/features/search-results/search-results-screen.tsx:44`)
-   - **Evidence**: 使用 `keepPreviousData`，第 62–64 行又在检查 `isPlaceholderData` 之前渲染已有结果。首次从全部结果切换到 **Albums** 时，筛选已高亮，旧歌曲、艺人和收藏按钮仍可操作，直到新请求完成。
-   - **Impact**: 违反 `SPEC.md:61–64` 的实时搜索和筛选要求。用户能对当前筛选范围之外的旧数据执行操作。
-
-2. **部分搜索失败被正常页面掩盖** (`src/features/search-results/search-results-screen.tsx:53`)
-   - **Evidence**: 空查询直接返回引导页。已有匹配数据时也直接返回列表。两条分支都早于第 76 行的 `isError` 判断。首次空查询失败时，筛选栏没有数据，也没有重试入口。已有缓存的查询刷新失败时，仍显示旧结果。
-   - **Impact**: 违反 `SPEC.md:41` 的错误处理要求。用户无法识别这些请求失败，也无法通过页面提供的重试操作恢复。
-
-3. **连续修改失败后可能回滚到错误状态** (`src/hooks/use-follow-artist.ts:44–64`)
-   - **Evidence**: Follow 和 Save 的失败处理直接写入本次目标值的反值，见 `src/hooks/use-save-item.ts:55–72`。连续关注、取消关注时，两次乐观更新都可先执行。若两次请求均失败，第二次回滚会留下已关注状态。播放控制也会恢复包含前一次未确认修改的快照，见 `src/features/artist-profile/use-playback-controls.ts:38–57`。
-   - **Impact**: 在请求及后续刷新持续失败时，界面会保留服务端从未接受的状态，违反 `SPEC.md:63–70` 的跨屏同步和播放状态要求。
+1. **连续操作失败会恢复未保存的关注状态** (`src/hooks/use-catalog-mutations.ts:26-42`)
+   - **Evidence**: 静态推演如下。在艺人页点 Follow，等按钮变成 Following，在请求完成前点 Shuffle。两个写请求按顺序发送，但第二次 `onMutate` 已把第一次乐观更新后的 Following 存入整份缓存快照。若两次请求都失败，第一次回滚恢复 Follow，第二次回滚又写回 Following。若接口仍不可用，重新拉取失败后，`src/features/artist-profile/artist-profile-screen.tsx:20-25` 仍优先显示缓存。
+   - **Impact**: 服务器没有保存关注，艺人页却持续显示已关注。收藏和播放也共用这套回滚逻辑，后一次失败可以撤销前一次的纠正，破坏跨屏状态同步。
 
 ### Medium
-
-1. **搜索输入框和清除按钮的实际点击区域不足** (`src/features/search-results/search-header.tsx:40–60`)
-   - **Evidence**: 第 109–130 行的搜索框默认高度为 32 pt，清除按钮也是 32×32 pt。虽然设置了 `hitSlop={6}`，但点击区域受父容器边界限制。输入框本身也没有 44 pt 的最小高度。
-   - **Impact**: 两个核心搜索控件无法保证 `SPEC.md:12` 要求的 44×44 pt 点击区域。
-
-2. **大字号下艺人操作栏会横向溢出** (`src/features/artist-profile/artist-action-row.tsx:92–108`)
-   - **Evidence**: 两组按钮都采用不可收缩、不可换行的横向布局。扣除左右边距、固定按钮、间距及关注按钮内边距后，393 pt 屏幕只剩约 130 pt 给关注文字。`src/components/music/follow-button.tsx:28–46` 的 **Following** 单行文字会随系统字号放大，容器没有限制宽度或调整布局。
-   - **Impact**: 较大的辅助功能字号会把右侧播放按钮挤出屏幕，违反 `SPEC.md:11–12` 的 Dynamic Type 和控件可用性要求。
+1. **首页六张分类卡的封面裁切过多** (`src/features/discover/browse-tile.tsx:8-13`)
+   - **Evidence**: 对照 `screen-1-search-home.png`，参考图中 Music 和 Podcasts 能看到人物面部，Live Events 能看到演唱者。实拍中前两张主要剩衣服和文字，后一张主要剩麦克风。Browse all 的两张年份封面也只露出局部图案。第 35–40、55–64 行把素材统一铺满 68 pt 方框，旋转 25° 后将中心放在距右边缘 11 pt 处，再裁掉越界部分。
+   - **Impact**: 两组分类卡都丢失了参考图中用于辨认内容的主体，尤其影响首屏四张卡。
+2. **搜索输入区的有效点击高度不足 44 pt** (`src/features/search-results/components/search-input-bar.tsx:19-45`)
+   - **Evidence**: 第 66–87 行的输入容器和清除按钮默认高 32 pt。输入框使用 16 pt 字号、零垂直内边距，且父容器将子项居中，没有让输入框撑满高度。输入框和清除按钮各加了 6 pt 的 `hitSlop`，但触摸范围受父容器边界限制。实拍 `screen-2-search-results.png` 中该容器高 96 px，即 32 pt。
+   - **Impact**: 默认字号下，点击输入框或清除按钮的上下边缘容易落空，未达到规格要求的 44×44 pt。
 
 ### Low
+1. **文字宽度和字重与参考图有偏差** (`src/theme/tokens.ts:37-65`)
+   - **Evidence**: 对照 `screen-3-artist-profile.png`，900 字重的 Laufey 标题更粗、更宽，右侧延伸得更远。对照 `screen-2-search-results.png`，第三张推荐卡的第二行在 “presents Best…” 就截断，参考图还能显示 “Po”。该卡使用 113 pt 宽度和 700 字重，见 `src/features/search-results/components/featuring-carousel.tsx:55-66`。
+   - **Impact**: 艺人标题的视觉分量偏重，推荐卡同样两行能显示的文字更少。
+2. **底栏上方的渐变过早压暗内容** (`src/app/(tabs)/_layout.tsx:17-26`)
+   - **Evidence**: 第 87–93 行把渐变向底栏上方延伸 84 pt。对照 `screen-1-search-home.png`，实拍中两张年份卡的首行文字已经发灰，参考图中仍接近白色。对照 `screen-3-artist-profile.png`，第四首歌的标题也更早变暗。
+   - **Impact**: 底栏上方仍完整可见的内容对比度低于参考图。
+3. **播放操作会连带刷新搜索请求** (`src/hooks/use-catalog-mutations.ts:27-41`)
+   - **Evidence**: 播放、暂停、切歌和随机播放都调用同一套逻辑，先取消整个 `catalog` 下的查询，最后再将它们全部标为失效。搜索和艺人页共用此前缀，见 `src/lib/api/query-keys.ts:6-10`。播放操作只更新艺人数据，见 `src/hooks/use-catalog-mutations.ts:94-110`。
+   - **Impact**: 从搜索结果进入艺人页后，只要结果页仍订阅查询，每轮播放操作结束都会额外请求不含播放状态的搜索结果。
+4. **测试助手关闭了整个用例后续的 React 更新警告** (`tests/support/render-app.ts:39-40`)
+   - **Evidence**: 每次渲染后，助手都把全局 `IS_REACT_ACT_ENVIRONMENT` 设为 `false`，没有把修改限定在某次异步操作内，也没有在助手中恢复原值。
+   - **Impact**: 后续异步更新遗漏等待时，测试可能不再给出 `act` 提示，降低了排查时序问题的能力。
 
-1. **Profiles 结果封面圆角不符合规格** (`src/features/search-results/search-result-row.tsx:73–75`)
-   - **Evidence**: `profile` 类型将 48×48 pt 封面的圆角覆盖为 24 pt，显示为圆形。
-   - **Impact**: 与 `SPEC.md:41` 指定的混合结果封面 2–4 pt 圆角不符。
-
-2. **测试服务器存在端口竞争窗口** (`tests/support/mock-api-server.ts:7–14`)
-   - **Evidence**: 先申请空闲端口并关闭监听，再于第 45–52 行启动子进程重新绑定。期间端口可能被其他并行测试占用，健康检查也没有确认响应来自本次启动的进程。
-   - **Impact**: 并行执行时存在偶发启动失败或测试间状态串扰的风险，削弱 `SPEC.md:74–80` 要求的确定性和隔离性。
-
-COUNTS: H=3 M=2 L=2
+COUNTS: H=1 M=2 L=4

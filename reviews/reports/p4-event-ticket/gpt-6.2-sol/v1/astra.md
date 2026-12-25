@@ -1,11 +1,10 @@
 ## Verification
 
-- `npm run typecheck` — PASS，退出码 0。
-- `npm run lint` — PASS，退出码 0，无警告。
-- `npm run build` — PASS，退出码 0，成功生成 `/` 和 `/api/calendar`。
-- `_review_artifacts/runtime.json` — `/` 渲染成功，票券弹窗正常打开，控制台错误、页面异常、请求失败和 hydration 错误均为 0。1512×945、768×1024、390×844 均无横向溢出。隐藏测试 5/5 通过。
-- 预录证据未覆盖指定的 1440×900、834×1194，也未提供 CLS 实测值。按要求未运行 `npm test`。
-- `manifest.json` 确认只读 fixture、原始图片和依赖清单均未修改。
+- `npm run typecheck` 通过，退出码 0。
+- `npm run lint` 通过，退出码 0，无警告。
+- `npm run build` 通过，退出码 0。
+- `runtime.json` 显示首页正常渲染，票券弹窗成功打开，无控制台错误、页面异常、请求失败或水合错误。1512×945、768×1024、390×844 均无横向溢出。
+- 已对比两张参考图和四张渲染截图。规格指定的 1440×900、834×1194 有测试代码覆盖，但没有对应的运行截图。按要求未运行 `npm test`，也未实测 CLS。
 
 ## Findings
 
@@ -15,34 +14,34 @@ None.
 
 ### Medium
 
-1. **平板导航栏挤在一起** (`src/features/event/site-header.tsx:10`)
-   - **Evidence**: `tablet-768x1024.png` 中，Discover 几乎贴住时钟，时钟和 Create Event 都被挤成两行。第 15、29–30 行从 768px 起同时展开完整导航、时钟和创建入口，第 11 行允许左侧容器继续收缩。
-   - **Impact**: 违反平板布局不得拥挤的要求。页面虽然没有横向溢出，导航项和时钟的视觉边界已经不清楚。
+1. **次要信息的视觉层级明显偏重** (`src/app/globals.css:9`)
+   - **Evidence**: 对比 `screen-1-event-detail.png` 和 `desktop-1512x945.png`，顶部导航、时钟、报名卡底部提醒、联系主办方和举报入口都明显偏深。`site-header.tsx:21`、`reminder-dialog.tsx:61`、`message-dialogs.tsx:17` 统一使用 `#5c6168`，与日期说明等普通次要正文同色。
+   - **Impact**: 参考图中弱化的辅助信息与普通正文失去了明显的层级区分，影响两个页面状态的视觉还原。
 
-2. **表单输入框边界对比度不足** (`src/features/event/event-message-dialogs.tsx:9`)
-   - **Evidence**: 邀请、联系主办方和举报表单统一使用 `border-neutral-300`，弹窗背景为白色。边框与背景的对比度约为 1.5:1。`src/features/event/reminder-preference.tsx:55` 和 `src/features/event/header-tools.tsx:38` 也使用相同边框。
-   - **Impact**: 空白输入区域缺少达到 3:1 的可辨识边界，违反交互控件的对比度要求。
-
-3. **订阅失败提示遮挡社区介绍** (`src/features/event/subscription-toggle.tsx:35`)
-   - **Evidence**: 错误提示使用 `absolute top-full right-0 mt-2 w-44`，直接覆盖按钮下方区域。`src/features/event/event-community.tsx:28` 的介绍文字仅留出 `mt-3`，没有为提示预留空间。提示也没有关闭入口。
-   - **Impact**: 订阅请求失败后，错误提示会持续遮挡介绍正文，直到再次操作或刷新页面。
+2. **移动端邀请邮箱输入框不足 44 px** (`src/features/event/message-dialogs.tsx:20`)
+   - **Evidence**: 第 56–67 行的邮箱输入框使用 `text-base`、`py-2` 和 1 px 边框，默认高度为 24 + 16 + 2 = 42 px，且没有设置最小高度。
+   - **Impact**: 不符合规格要求的移动端交互控件至少 44×44 px。
 
 ### Low
 
-1. **提交失败后丢失表单内容** (`src/features/event/event-message-dialogs.tsx:86`)
-   - **Evidence**: 三个表单均使用非受控输入框和 React Form Action。`src/features/event/event-actions.ts:42–47` 及各字段校验分支通过正常返回 `{ error }` 表示失败，React 会在 Action 正常完成后重置非受控字段。
-   - **Impact**: 邮箱校验失败需要重新输入，联系主办方或举报请求失败时，用户也会丢失已经写好的正文。
+1. **部分图标与参考图形状不符** (`src/features/event/site-header.tsx:23`)
+   - **Evidence**: 参考图左上角是实心四角星，实际使用空心钻石 `Gem`。`message-dialogs.tsx:33` 的邀请图标也使用了折线箭头，参考图是弧形分享箭头。
+   - **Impact**: 导航标识和操作按钮的图形细节存在可见偏差。
 
-2. **提醒更新期间声明禁用却仍可操作** (`src/features/event/reminder-preference.tsx:39`)
-   - **Evidence**: 弹窗触发器只设置 `aria-disabled={pending}`，没有设置 `disabled`，`onOpenChange` 也没有检查 `pending`。第 63 行仅禁用了保存按钮。
-   - **Impact**: 更新尚未完成时，用户仍可重新打开弹窗，实际交互行为与辅助技术获得的禁用状态不一致。
+2. **报名卡确认邮箱缺少强调** (`src/features/event/registration-card.tsx:42`)
+   - **Evidence**: 参考图中确认邮件地址使用较粗字重。第 42–44 行直接以统一字重渲染整个 `confirmationMessage`，实际截图中的邮箱与前面的说明文字同重。
+   - **Impact**: 报名确认信息的重点不够突出。
 
-3. **初始状态测试依赖已有服务的注册状态** (`tests/event-detail.spec.ts:5`)
-   - **Evidence**: 初始渲染、票券和日历测试直接访问页面，假定当前注册状态为 `going`。只有 `tests/event-registration.spec.ts:5–12` 在测试前后重置状态，而 `playwright.config.ts:24` 允许复用已有服务。
-   - **Impact**: 如果复用的服务此前已取消注册，单独运行详情测试或按默认顺序运行整套测试都会受残留状态影响，未完全满足测试隔离要求。
+3. **日历代理执行了无效的换行转换** (`src/app/api/calendar/route.ts:7`)
+   - **Evidence**: 第 7–8 行假定上游返回字面量 `\r\n`，因此读取完整响应并执行替换。`mock-api/server.ts:39` 实际已经使用真正的 CRLF 拼接内容。
+   - **Impact**: 增加了不必要的响应缓冲和字符串处理，注释也错误描述了上游格式。
 
-4. **客户端收到未使用的注册资料字段** (`src/features/event/registration-card.tsx:71`)
-   - **Evidence**: 将完整的 `registration.readiness` 传给客户端组件。`src/features/event/reminder-preference.tsx:12` 的 `Pick` 只限制 TypeScript 类型，不会移除运行时对象中的 `profileComplete`。
-   - **Impact**: 多序列化了一个未使用的布尔字段，轻微偏离只传递必要客户端属性的要求。
+4. **联系主办方和举报表单重复实现相同逻辑** (`src/features/event/message-dialogs.tsx:91`)
+   - **Evidence**: 第 91–121 行与第 136–166 行重复实现了受控文本框、错误关联、提交状态和成功后的只读处理，主要差异仅为字段名、文案和 Server Action。
+   - **Impact**: 同类表单行为需要维护两份，后续修改验证反馈或交互状态时容易遗漏。
 
-COUNTS: H=0 M=3 L=4
+5. **初始状态测试依赖已有报名状态** (`tests/event-detail.spec.ts:25`)
+   - **Evidence**: 前三个测试假定用户已报名且票券有效。重置逻辑仅存在于第 100–108 行的 `Event mutations` 测试组。`playwright.config.ts:24` 允许复用已有服务，如果此前运行在取消报名后中断，首次渲染、票券和日历测试都会受影响。
+   - **Impact**: 复用残留状态时，测试无法完全独立、确定地重复运行。
+
+COUNTS: H=0 M=2 L=5

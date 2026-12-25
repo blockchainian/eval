@@ -1,186 +1,187 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import net from 'node:net';
 import { ActionSheetIOS } from 'react-native';
+import { act, fireEvent, screen, waitFor } from 'expo-router/testing-library';
+import { useMockApi } from './support/mock-api-process';
 import { renderApp } from './support/render-app';
-import { startMockApi, type MockApi } from './support/mock-api';
 
-describe('search results', () => {
-  // Real network requests and a cold first render exceed the 5s default.
-  jest.setTimeout(20000);
-
-  let api: MockApi;
-
-  beforeAll(async () => {
-    api = await startMockApi();
+// A port that was just released refuses connections.
+function findClosedPort() {
+  return new Promise<number>((resolve) => {
+    const probe = net.createServer();
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as net.AddressInfo;
+      probe.close(() => resolve(port));
+    });
   });
+}
 
-  beforeEach(async () => {
-    process.env.EXPO_PUBLIC_API_URL = api.baseUrl;
-    await api.reset();
-  });
+async function openResults(url = '/search/results?q=laufey') {
+  const app = await renderApp(url);
+  await screen.findByText('From The Start');
+  return app;
+}
 
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
+async function pressButton(name: string) {
+  await fireEvent.press(screen.getByRole('button', { name }));
+}
 
-  afterAll(async () => {
-    await api.stop();
-  });
+describe('Search results', () => {
+  useMockApi();
 
-  async function openResults(query = 'laufey') {
-    const app = await renderApp(`/search/results?q=${query}`);
-    await screen.findByText('From The Start');
-    return app;
-  }
-
-  async function typeQuery(query: string) {
-    await fireEvent.changeText(screen.getByLabelText('Search query'), query);
-  }
-
-  describe('query', () => {
-    it('renders live results for the q param', async () => {
+  describe('live data', () => {
+    it('renders the artist, event, featuring playlists and results for the route query', async () => {
       await openResults();
 
-      expect(screen.getByLabelText('Search query').props.value).toBe('laufey');
+      expect(screen.getByDisplayValue('laufey')).toBeTruthy();
+      expect(screen.getByLabelText('Verified artist')).toBeTruthy();
+      expect(screen.getByText('Event • Madison Square Garden, New York')).toBeTruthy();
       expect(screen.getByText('Featuring Laufey')).toBeTruthy();
-      expect(screen.getByLabelText('Follow Laufey')).toBeTruthy();
+      expect(screen.getByText('This Is Laufey')).toBeTruthy();
     });
 
-    it('searches again as the query is typed', async () => {
+    it('offers the overflow menu only on results that have one', async () => {
       await openResults();
 
-      await typeQuery('holiday');
+      expect(screen.getByLabelText('More options for From The Start')).toBeTruthy();
+      expect(screen.queryByLabelText('More options for A Very Laufey Holiday')).toBeNull();
+    });
+  });
+
+  describe('querying', () => {
+    it('searches as the user types', async () => {
+      await openResults();
+
+      await fireEvent.changeText(screen.getByLabelText('Search'), 'lover');
 
       await waitFor(() => expect(screen.queryByText('From The Start')).toBeNull());
-      expect(screen.getByText('A Very Laufey Holiday')).toBeTruthy();
+      expect(screen.getByText('Lover Girl')).toBeTruthy();
     });
 
-    it('reacts when the q param changes', async () => {
-      const app = await renderApp('/search/results?q=zzzz');
-      await screen.findByText(/No results found/);
+    it('replaces the input when the route query changes while mounted', async () => {
+      await openResults();
       const { router } = jest.requireActual('expo-router');
 
-      await waitFor(() => expect(app.getPathname()).toBe('/search/results'));
-      await act(async () => {
-        router.setParams({ q: 'laufey' });
-      });
+      await act(async () => router.setParams({ q: 'lover' }));
 
-      expect(await screen.findByText('From The Start')).toBeTruthy();
-      expect(screen.getByLabelText('Search query').props.value).toBe('laufey');
+      expect(await screen.findByDisplayValue('lover')).toBeTruthy();
+      await waitFor(() => expect(screen.queryByText('From The Start')).toBeNull());
     });
 
-    it('clears the query', async () => {
+    it('clears the query into the empty state', async () => {
       await openResults();
 
-      await fireEvent.press(screen.getByLabelText('Clear search'));
+      await pressButton('Clear search');
 
-      expect(screen.getByLabelText('Search query').props.value).toBe('');
-      await waitFor(() => expect(screen.queryByText('From The Start')).toBeNull());
-      expect(screen.queryByLabelText('Clear search')).toBeNull();
+      expect(await screen.findByText('Play what you love')).toBeTruthy();
+      expect(screen.queryByText('From The Start')).toBeNull();
     });
 
-    it('returns to search home on cancel', async () => {
-      const app = await openResults();
+    it('auto-focuses the input only without a route query', async () => {
+      await renderApp('/search/results');
 
-      await fireEvent.press(screen.getByLabelText('Cancel'));
+      expect(screen.getByLabelText('Search').props.autoFocus).toBe(true);
+    });
 
-      await waitFor(() => expect(app.getPathname()).toBe('/search'));
+    it('shows a no-results state', async () => {
+      await renderApp('/search/results?q=zzzz');
+
+      expect(await screen.findByText('No results for "zzzz"')).toBeTruthy();
     });
   });
 
   describe('filters', () => {
     it.each([
-      ['Songs', 'From The Start', 'A Very Laufey Holiday'],
-      ['Albums', 'A Very Laufey Holiday', 'From The Start'],
-    ])('narrows results with %s and toggles back to all', async (chip, kept, hidden) => {
+      { chip: 'Songs', shown: 'Winter Wonderland', hidden: 'A Very Laufey Holiday' },
+      { chip: 'Artists', shown: 'Laufey', hidden: 'From The Start' },
+      { chip: 'Albums', shown: 'A Very Laufey Holiday', hidden: 'From The Start' },
+      { chip: 'Playlists', shown: 'Best Laufey songs', hidden: 'From The Start' },
+      { chip: 'Profiles', shown: 'Laufey Listeners Club', hidden: 'From The Start' },
+    ])('filters by $chip and resets when tapped again', async ({ chip, shown, hidden }) => {
       await openResults();
 
-      await fireEvent.press(screen.getByRole('button', { name: chip }));
+      await pressButton(chip);
+
       await waitFor(() => expect(screen.queryByText(hidden)).toBeNull());
-      expect(screen.getByText(kept)).toBeTruthy();
+      expect(await screen.findByText(shown)).toBeTruthy();
 
-      await fireEvent.press(screen.getByRole('button', { name: chip, selected: true }));
-      expect(await screen.findByText(hidden)).toBeTruthy();
-    });
+      await pressButton(chip);
 
-    it.each(['Artists', 'Playlists', 'Profiles'])('selects and resets %s', async (chip) => {
-      await openResults();
-
-      await fireEvent.press(screen.getByRole('button', { name: chip }));
-      await waitFor(() => expect(screen.queryByText('From The Start')).toBeNull());
-
-      await fireEvent.press(screen.getByRole('button', { name: chip, selected: true }));
-      expect(await screen.findByText('From The Start')).toBeTruthy();
+      expect(await screen.findByText('Featuring Laufey')).toBeTruthy();
+      expect(screen.getByRole('button', { name: chip, selected: false })).toBeTruthy();
     });
   });
 
-  describe('edge states', () => {
-    it('shows a no-results message', async () => {
-      await renderApp('/search/results?q=zzzz');
-
-      expect(await screen.findByText(/No results found/)).toBeTruthy();
-    });
-
-    it('shows an error when the request fails', async () => {
-      await openResults();
-      process.env.EXPO_PUBLIC_API_URL = 'http://127.0.0.1:1';
-
-      await typeQuery('holiday');
-
-      const errorMessage = await screen.findByText(
-        'Unable to load search results.',
-        {},
-        { timeout: 10000 },
-      );
-      expect(errorMessage).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Songs' })).toBeTruthy();
-    });
-  });
-
-  describe('actions', () => {
-    it('follows the top artist', async () => {
+  describe('library actions', () => {
+    it('toggles following the artist', async () => {
       await openResults();
 
-      await fireEvent.press(screen.getByLabelText('Follow Laufey'));
+      await pressButton('Follow Laufey');
+      await screen.findByRole('button', { name: 'Following Laufey' });
+      await pressButton('Following Laufey');
 
-      expect(await screen.findByLabelText('Following Laufey')).toBeTruthy();
+      expect(await screen.findByRole('button', { name: 'Follow Laufey' })).toBeTruthy();
     });
 
-    it('saves a result', async () => {
+    it('toggles saving a result', async () => {
       await openResults();
 
-      await fireEvent.press(screen.getByLabelText('Save From The Start to Library'));
+      await pressButton('Save From The Start');
+      await screen.findByRole('button', { name: 'Remove From The Start' });
+      await pressButton('Remove From The Start');
 
-      expect(await screen.findByLabelText('Remove From The Start from Library')).toBeTruthy();
+      expect(await screen.findByRole('button', { name: 'Save From The Start' })).toBeTruthy();
     });
 
-    it.each([
-      ['Save to Library', 0],
-      ['Go to Artist', 1],
-    ])('runs %s from the overflow menu', async (label, optionIndex) => {
+    it('saves from the overflow action sheet', async () => {
       const showSheet = jest
         .spyOn(ActionSheetIOS, 'showActionSheetWithOptions')
-        .mockImplementation((options, onSelect) => {
-          expect(options.options[optionIndex]).toBe(label);
-          onSelect(optionIndex);
-        });
+        .mockImplementation((options, selectOption) => selectOption(0));
+      await openResults();
+
+      await pressButton('More options for From The Start');
+
+      expect(showSheet.mock.calls[0][0].options).toEqual([
+        'Save to Library',
+        'Go to Artist',
+        'Cancel',
+      ]);
+      expect(await screen.findByRole('button', { name: 'Remove From The Start' })).toBeTruthy();
+      showSheet.mockRestore();
+    });
+  });
+
+  describe('navigation', () => {
+    it('opens the artist from the top artist row', async () => {
       const app = await openResults();
 
-      await fireEvent.press(screen.getByLabelText('More options for From The Start'));
+      await pressButton('Laufey, Artist');
 
-      expect(showSheet).toHaveBeenCalled();
-      await waitFor(() => {
-        const isSaved = screen.queryByLabelText('Remove From The Start from Library') !== null;
-        const isOnArtist = app.getPathname() === '/search/artist/laufey';
-        expect(optionIndex === 0 ? isSaved : isOnArtist).toBe(true);
-      });
+      expect(app.getPathname()).toBe('/search/artist/laufey');
     });
 
-    it('opens the artist profile from the top artist row', async () => {
+    it('returns to search home on cancel', async () => {
       const app = await openResults();
 
-      await fireEvent.press(screen.getByLabelText('Laufey, Artist, verified'));
+      await fireEvent.press(screen.getByText('Cancel'));
 
-      await waitFor(() => expect(app.getPathname()).toBe('/search/artist/laufey'));
+      expect(app.getPathname()).toBe('/search');
+    });
+  });
+
+  describe('errors', () => {
+    it('shows an error and recovers on retry', async () => {
+      const reachableApiUrl = process.env.EXPO_PUBLIC_API_URL;
+      process.env.EXPO_PUBLIC_API_URL = `http://127.0.0.1:${await findClosedPort()}`;
+
+      try {
+        await renderApp('/search/results?q=laufey');
+        await screen.findByText('Something went wrong', {}, { timeout: 4000 });
+      } finally {
+        process.env.EXPO_PUBLIC_API_URL = reachableApiUrl;
+      }
+      await pressButton('Retry');
+
+      expect(await screen.findByText('From The Start')).toBeTruthy();
     });
   });
 });

@@ -7,10 +7,10 @@
   --surface-control: #eeedf1;
   --text-primary: #131517;
   --text-secondary: #5c6168;
-  --text-tertiary: #878c94;
+  --text-tertiary: #6a7078;
   --border-subtle: rgba(19, 21, 23, 0.08);
   --accent-event: #d9132d;
-  --accent-countdown: #c85d17;
+  --accent-countdown: #b54d0c;
 }
 
 body {
@@ -18,6 +18,7 @@ body {
   color: var(--text-primary);
   font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
 @media (prefers-reduced-motion: reduce) {

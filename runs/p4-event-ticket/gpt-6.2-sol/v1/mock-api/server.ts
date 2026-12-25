@@ -19,14 +19,6 @@ function formatGoingSummary(totalCount: number, featuredNames: string[]): string
   return `${lead.join(', ')} and ${remaining} others`;
 }
 
-function escapeIcsText(text: string): string {
-  return text
-    .replaceAll('\\', '\\\\')
-    .replaceAll(/\r\n|\r|\n/g, '\\n')
-    .replaceAll(',', '\\,')
-    .replaceAll(';', '\\;');
-}
-
 function buildIcsCalendar(state: MockStoreState): string {
   const { event } = state;
   return [
@@ -38,8 +30,8 @@ function buildIcsCalendar(state: MockStoreState): string {
     'DTSTAMP:20241113T055500Z',
     'DTSTART:20241113T103000Z',
     'DTEND:20241113T123000Z',
-    `SUMMARY:${escapeIcsText(event.title)}`,
-    `LOCATION:${escapeIcsText(`${event.venue.name}, ${event.venue.address}`)}`,
+    `SUMMARY:${event.title}`,
+    `LOCATION:${event.venue.name}, ${event.venue.address}`,
     'DESCRIPTION:Build and deploy a Rails 8 app in under 30 mins by Ted Johansson.',
     'END:VEVENT',
     'END:VCALENDAR',
@@ -259,11 +251,6 @@ export function createMockApiServer() {
         return;
       }
 
-      if (method === 'GET' && pathname === `/api/events/${EVENT_SLUG}/contact-host`) {
-        sendJson(res, 200, { messages: state.hostMessages });
-        return;
-      }
-
       if (method === 'POST' && pathname === `/api/events/${EVENT_SLUG}/contact-host`) {
         const body = await readJsonBody(req);
         const message = typeof body.message === 'string' ? body.message.trim() : '';
@@ -279,11 +266,6 @@ export function createMockApiServer() {
         };
         state.hostMessages.push(entry);
         sendJson(res, 201, { ok: true, entry });
-        return;
-      }
-
-      if (method === 'GET' && pathname === `/api/events/${EVENT_SLUG}/report`) {
-        sendJson(res, 200, { reports: state.reports });
         return;
       }
 

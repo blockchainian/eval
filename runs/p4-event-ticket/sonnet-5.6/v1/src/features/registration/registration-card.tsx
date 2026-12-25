@@ -1,109 +1,129 @@
-import { CalendarPlus } from 'lucide-react';
+import { CalendarPlus, Forward } from 'lucide-react';
 import Image from 'next/image';
+import { FormDialog } from '@/components/form-dialog';
 import { buttonVariants } from '@/components/ui/button';
+import { inviteFriend } from '@/features/registration/actions';
 import { CancelRegistrationDialog } from '@/features/registration/cancel-registration-dialog';
-import { InviteFriendDialog } from '@/features/registration/invite-friend-dialog';
-import { RegisterAgainButton } from '@/features/registration/register-again-button';
 import { ReminderDialog } from '@/features/registration/reminder-dialog';
-import { TicketDialog } from '@/features/registration/ticket-dialog';
-import { WalletButton } from '@/features/registration/wallet-button';
+import { RestoreRegistrationButton } from '@/features/registration/restore-registration-button';
+import { TicketPassDialog } from '@/features/registration/ticket-pass-dialog';
 import type { EventRegistration, EventTicket } from '@/types/event';
 import { cn } from '@/utils/cn';
 
-export function RegistrationCard({
-  registration,
-  startsInLabel,
-  ticket,
-}: {
+interface RegistrationCardProps {
   registration: EventRegistration;
-  startsInLabel: string;
   ticket: EventTicket;
-}) {
-  const [messageLead, ...messageRest] = registration.confirmationMessage.split(
-    registration.attendeeEmail,
-  );
+  startsInLabel: string;
+}
+
+const actionClassName = 'h-11 gap-1.5 bg-control px-3 text-sm text-soft md:h-[30px]';
+const iconActionClassName = 'size-11 bg-control text-soft md:size-[30px]';
+
+export function RegistrationCard({ registration, ticket, startsInLabel }: RegistrationCardProps) {
+  const isGoing = registration.status === 'going';
 
   return (
-    <section
-      aria-label="Registration"
-      className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]"
-    >
-      <div className="p-4">
+    <section aria-label="Your registration" className="rounded-2xl border border-line bg-card shadow-sm">
+      <div className="px-[19px] pt-[19px] pb-4">
         {/* Attendee and countdown */}
-        <div className="flex items-center justify-between gap-3">
-          <Image
-            src={registration.attendeeAvatarUrl}
-            alt={registration.attendeeName}
-            width={40}
-            height={40}
-            className="size-10 rounded-full"
-          />
-          <p className="rounded-full bg-[var(--surface-control)] px-3 py-1 text-xs font-medium tabular-nums text-[var(--text-secondary)]">
-            Starting in{' '}
-            <span className="text-[var(--accent-countdown)]">{startsInLabel}</span>
-          </p>
+        <div className="flex items-start justify-between gap-3">
+          <Image src={registration.attendeeAvatarUrl} alt="" width={40} height={40} className="size-10 rounded-full" />
+          {isGoing && (
+            <p className="rounded-full bg-control/70 px-2 py-[3px] text-sm text-soft">
+              Starting in <span className="text-countdown">{startsInLabel}</span>
+            </p>
+          )}
         </div>
 
-        {registration.status === 'going' ? (
+        {isGoing ? (
           <>
-            <h2 className="mt-3 text-2xl font-semibold tracking-tight">
-              You&apos;re In
-            </h2>
-            <p className="mt-1 text-sm break-words text-[var(--text-secondary)]">
-              {messageLead}
-              {messageRest.length > 0 && (
-                <>
-                  <span className="font-medium text-[var(--text-primary)]">
-                    {registration.attendeeEmail}
-                  </span>
-                  {messageRest.join(registration.attendeeEmail)}
-                </>
-              )}
+            {/* Confirmation */}
+            <h2 className="mt-2.5 text-xl leading-7 font-semibold text-ink">You’re In</h2>
+            <p className="mt-0.5 text-base leading-6 tracking-[-0.017em] text-soft [overflow-wrap:anywhere] md:-mr-2">
+              <ConfirmationMessage message={registration.confirmationMessage} email={registration.attendeeEmail} />
             </p>
 
             {/* Ticket actions */}
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <a
-                href="/api/calendar"
-                className={cn(buttonVariants({ variant: 'secondary' }), 'max-md:h-11')}
-              >
-                <CalendarPlus aria-hidden className="size-4" />
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <a href="/api/calendar" download className={cn(buttonVariants({ variant: 'secondary' }), actionClassName)}>
+                <CalendarPlus aria-hidden className="size-3.5" />
                 Add to Calendar
               </a>
-              <TicketDialog
+
+              <TicketPassDialog
+                triggerClassName={cn(buttonVariants({ variant: 'secondary', size: 'icon' }), iconActionClassName)}
                 eventTitle={ticket.eventTitle}
                 attendeeName={ticket.attendeeName}
                 attendeeEmail={ticket.attendeeEmail}
                 qrCodeImageUrl={ticket.qrCodeImageUrl}
               />
-              <WalletButton />
-              <InviteFriendDialog />
+
+              <button
+                type="button"
+                aria-label="Add to Apple Wallet"
+                className={cn(buttonVariants({ variant: 'secondary', size: 'icon' }), iconActionClassName)}
+              >
+                <Image src="/images/apple-wallet.svg" alt="" width={16} height={13} className="h-auto w-4" />
+              </button>
+
+              <FormDialog
+                triggerContent={
+                  <>
+                    <Forward aria-hidden className="size-3.5" />
+                    Invite a Friend
+                  </>
+                }
+                triggerClassName={cn(buttonVariants({ variant: 'secondary' }), actionClassName, 'ml-auto')}
+                title="Invite a Friend"
+                description="Send an invitation to this event by email."
+                fieldName="email"
+                fieldLabel="Friend’s email"
+                fieldType="email"
+                submitLabel="Send Invite"
+                submitForm={inviteFriend}
+              />
             </div>
 
-            <p className="mt-3 text-sm text-[var(--text-secondary)]">
-              No longer able to attend? Notify the host by{' '}
-              <CancelRegistrationDialog />.
+            {/* Cancellation */}
+            <p className="mt-3 text-sm leading-5 text-muted">
+              No longer able to attend? Notify the host by <CancelRegistrationDialog />.
             </p>
           </>
         ) : (
           <>
-            <h2 className="mt-3 text-2xl font-semibold tracking-tight">
-              Registration Canceled
-            </h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              You are no longer on the guest list. Changed your mind? You can
-              register again.
+            <h2 className="mt-2.5 text-xl leading-7 font-semibold text-ink">Registration Canceled</h2>
+            <p className="mt-0.5 text-base leading-6 text-soft">
+              You are no longer on the guest list. Changed your mind?
             </p>
-            <RegisterAgainButton />
+            <RestoreRegistrationButton />
           </>
         )}
       </div>
 
-      <ReminderDialog
-        title={registration.readiness.title}
-        summary={registration.readiness.summary}
-        reminderChannel={registration.readiness.reminderChannel}
-      />
+      {isGoing && (
+        <div className="mx-4 border-t border-line">
+          <ReminderDialog
+            title={registration.readiness.title}
+            summary={registration.readiness.summary}
+            reminderChannel={registration.readiness.reminderChannel}
+          />
+        </div>
+      )}
     </section>
+  );
+}
+
+function ConfirmationMessage({ message, email }: { message: string; email: string }) {
+  const emailStart = message.indexOf(email);
+  if (emailStart === -1) {
+    return message;
+  }
+
+  return (
+    <>
+      {message.slice(0, emailStart)}
+      <strong className="font-semibold">{email}</strong>
+      {message.slice(emailStart + email.length)}
+    </>
   );
 }

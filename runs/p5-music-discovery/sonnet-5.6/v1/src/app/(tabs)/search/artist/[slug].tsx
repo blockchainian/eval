@@ -1,1 +1,1 @@
-export { ArtistProfileScreen as default } from '@/features/artist-profile/artist-profile-screen';
+export { ArtistProfileScreen as default } from '@/screens/artist-profile-screen';

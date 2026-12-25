@@ -1,6 +1,6 @@
 # 视觉评审汇总：p4-event-ticket / gpt-6.2-sol (v1)
 
-- **去重校准后视觉问题数**：`0/14/2`
+- **去重校准后视觉问题数**：`0/3/12`
 - **原始报告**：[visual-astra.md](visual-astra.md) · [visual-fable.md](visual-fable.md)
 - **对比图**：左为原图，右为实现
 
@@ -14,22 +14,21 @@ None.
 
 ## Medium
 
-1. **Page layout** — 两栏起点整体下移约 37px（顶边 y 68→105/106），总宽由 928px 增至 967px，栏间距由 32.5px 翻倍至 70–71.5px。 (astra, fable)
-2. **Top navigation** — 顶栏收进居中容器，品牌星标右移约 118px 且变粗黑，Events 不再对齐内容左栏且变为近黑 `#131517` 选中态，右侧头像由 24px 增至 34px 并远离屏幕右边，y=64 处多出通栏底线。 (astra, fable)
-3. **Presented by** — 社区 Logo（32→40px）与订阅圆钮（30→36px）偏大，订阅图标由人像加勾变为铃铛，社区名缩小，简介折行位置变化，网站图标加深且缩进。 (astra, fable)
-4. **Hosted By** — 分隔线由标题下方移至标题上方，标题由灰变近黑 `#131517` 半粗，头像由 24px 增至 28px，姓名缩小约 10%，X 图标加深并向内缩进。 (astra, fable)
-5. **Going** — 分隔线由标题下方移至标题上方，标题变近黑，六个头像由 24px 增至 30px，整排宽由 96px 增至 140px，叠放明显变疏。 (astra, fable)
-6. **Utility links** — Contact the Host 与 Report Event 由上下两行浅灰 `#97999b` 改为同行并排的较小深灰 `#525252` 链接。 (astra, fable)
-7. **Featured badge** — 由无边框浅灰圆角矩形（`#eceeef`、圆角方形图标、浅灰前缀）变为带 `#e6e7e9` 描边的白底全圆角胶囊（`#f8f8fa`、圆形图标、深灰前缀）。 (fable M, astra L)
-8. **Event title** — 字号放大（大写 R 高 34→38px）、竖笔加粗约 24%、字距收紧，两行在相近栏宽内明显更重更密。 (astra, fable)
-9. **Registration card** — 倒计时胶囊由灰底 `#eff1f3` 变为带边框米黄底 `#fffbeb`，标题放大约 20%，确认正文和取消行缩小，操作按钮由 30px 增至 36px 且图标更换，内部分隔线变为通栏，页脚新增对勾图标且标题由浅灰变为近黑粗体。 (astra, fable)
-10. **About Event** — 分隔线由标题下方移至上方，正文由近黑 16px 变为灰字 14px，小标题与下段间距由 24px 增至 35px，链接由浅灰淡下划线变为近黑实线下划线。 (astra, fable)
-11. **Backdrop** — 遮罩更暗（画布 `#ced0d1` → `#b6b8b9`、封面 `#b58285` → `#a30d22`），并对背景页面叠加了模糊。 (astra, fable)
-12. **Modal container** — 弹窗顶边下移约 97px（y 142/143 → 240）且尺寸偏大（340×430 → 352×466px），顶部多出 "Ticket QR Code" 标题栏与关闭按钮，表面由微透灰白 `#f8f8f8` 变为不透明纯白 `#ffffff`。 (astra, fable)
-13. **QR frame** — 虚线框由仅围住二维码的 284×276px 粗虚线框扩大为包住整张票面的 312×379px 细虚线框，二维码由 200px 增至 216px。 (astra, fable)
-14. **Ticket details** — 活动名由框外左对齐大字变为框内居中缩小的文字，通栏点状分隔线改为框内短虚线，Name/Email 标签由近黑变灰且字号缩小。 (astra, fable)
+1. **Top navigation** — 品牌图标由实心四角星变为轮廓钻石 `Gem`；导航项、时钟、搜索与铃铛颜色由浅灰 `#989a9c`–`#a4a6a7` 统一加深至 `#5c6168`，与 Create Event 拉平层级；票券、日历与铃铛图标轮廓不同，时钟与 Create Event 左移 3–4 px。 (astra, fable)
+2. **Registration card** — 底部 Get Ready for the Event 整行及箭头由浅灰 `#97999b`–`#a4a6a7` 加深至 `#5c6168`；确认文案中的邮箱未单独加粗；倒计时强调色由亮橙 `#e37a42`/`#e96d23` 变为深棕橙 `#a34b12` 且胶囊缩窄（131.5→126 px）；二维码、钱包与邀请三个操作图标轮廓明显不同；取消说明下划线加深（`#e7e6e9`→`#929ba2`），卡片略矮约 3 px。 (astra, fable)
+3. **Utility links** — Contact the Host 与 Report Event 由浅灰 `#97999b`–`#a3a5a6` 加深至 `#5c6168`，与正文同色；两行间距由 28.5 px 收紧至 24 px，Report Event 上移 8.5 px。 (astra, fable)
 
 ## Low
 
-1. **Event cover** — 尺寸一致（约 330px），但圆角由约 12px 增至 20px，底部粉红环境光晕明显减弱，外缘多出 1px 细边。 (fable L, astra M)
-2. **Schedule & venue rows** — 日期与地点方块多出浅白底色，月份、日期数字、主文字及外链箭头均偏深偏粗，图块与文字间距略紧。 (astra, fable)
+1. **Event cover** — 封面尺寸与圆角一致（330×330 px），但下沿两侧红色光晕略偏冷偏紫（`#efc9c6`→`#eecad0`、`#f0c4c7`→`#edc7cd`）。 (astra)
+2. **Presented by** — 社区名略宽偏粗（127→132 px），右箭头右移 7.5 px；箭头与网站地球图标由浅灰加深至 `#5c6168`，简介与图标上移约 3 px，订阅图标轮廓不同。 (astra, fable)
+3. **Hosted By** — 主持人姓名略宽（110→115 px），X 图标略小且加深（14.5×13 `#999b9d`→10.5×10.5 `#5c6168`）。 (astra, fable)
+4. **Going** — 头像堆叠略小（26→24 px）且重叠处浅色描边由约 2 px 缩至 1 px，摘要文字略宽（223.5→230 px）且上移约 2 px。 (astra, fable)
+5. **Featured badge** — 药丸略宽（192→197 px），"Featured in" 前缀与右箭头由浅灰加深至 `#5c6168`，右箭头右移约 5 px。 (astra, fable)
+6. **Event title** — 换行一致，笔画更厚（"M" 竖笔 5.5→7 px），首行下移约 2 px。 (astra, fable)
+7. **Schedule & venue rows** — 日期与地点主文字偏粗偏宽（191→199.5 px），地点行下移约 2 px，外链箭头由浅灰加深至 `#5c6168`。 (astra, fable)
+8. **About Event** — 换行一致，链接下划线明显加深（`#dcdedf`→`#9da6ad`），小标题略窄（355→341.5 px）。 (astra, fable)
+9. **Backdrop** — 空白画布处遮罩接近（`#ced0d1`→`#d0d0d1`），但遮罩下深色标题被冲得略浅（`#717676`→`#7c7e7f`）。 (astra)
+10. **Modal container** — 位置（586, 142）与宽度（340 px）一致且无多余关闭按钮，但表面为纯色 `#f8f8f8`（缺少原图左缘淡粉透色 `#f6efef`），底部阴影收得更快。 (astra, fable)
+11. **QR frame** — 虚线边框由 4 实 2 空变为 6 实 4 空，二维码白底为纯白 `#ffffff`（原图近灰白 `#f9fbfa`），在 `#f8f8f8` 表面上略显方框边界。 (astra, fable)
+12. **Ticket details** — 标题上移 2 px 且与字段值略粗，邮箱提前两字符截断（`alexsmith.mobbi…`→`alexsmith.mob…`）。 (astra, fable)

@@ -71,18 +71,11 @@ export const fetchEventTicket = cache(
 
 export async function fetchEventCalendar(
   slug: string = DEFAULT_EVENT_SLUG,
-): Promise<string> {
-  const path = `/api/events/${encodeURIComponent(slug)}/calendar.ics`;
-  const response = await fetch(`${getMockApiBaseUrl()}${path}`, { cache: 'no-store' });
-
-  if (!response.ok) {
-    throw new ApiRequestError(
-      response.status,
-      `API request failed (${response.status}) for ${path}`,
-    );
-  }
-
-  return response.text();
+): Promise<Response> {
+  return fetch(
+    `${getMockApiBaseUrl()}/api/events/${encodeURIComponent(slug)}/calendar.ics`,
+    { cache: 'no-store' },
+  );
 }
 
 export async function toggleCommunitySubscription(

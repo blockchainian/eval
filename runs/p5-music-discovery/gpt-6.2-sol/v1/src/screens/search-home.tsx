@@ -1,167 +1,106 @@
-import * as Haptics from 'expo-haptics';
+import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { PillButton } from '@/components/ui/pill-button';
-import { useDiscoveryHome } from '@/hooks/use-music';
-import { useTabClearance } from '@/hooks/use-tab-clearance';
+import { IconButton } from '@/components/ui/icon-button';
+import { LoadStatus } from '@/components/ui/load-status';
+import { TouchButton } from '@/components/ui/touch-button';
+import { fetchDiscover } from '@/lib/api/client';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { colors, radius, spacing } from '@/theme';
-import type { BrowseCategoryTile, DiscoverCard } from '@/types/music';
+import { colors } from '@/theme';
+import type { BrowseCategoryTile } from '@/types/music';
 
-const CATEGORY_GAP = 15;
-
-function openSearch(query?: string) {
-  void Haptics.selectionAsync();
-
-  if (query === undefined) {
-    router.push('/search/results');
-  } else {
-    router.push({ pathname: '/search/results', params: { q: query } });
-  }
-}
-
-function openCamera() {
-  void Haptics.selectionAsync();
-  Alert.alert('Camera');
-}
-
-export default function SearchHome() {
-  const { data: discovery, isPending, isError, refetch } = useDiscoveryHome();
-  const tabClearance = useTabClearance();
+export function SearchHome({ openSearch }: { openSearch: (query?: string) => void }) {
+  const discover = useQuery({ queryKey: ['discover'], queryFn: fetchDiscover });
+  const content = discover.data;
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: tabClearance }]}>
-        <View style={styles.topBar}>
-          {discovery && (
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.header}>
+          {content && (
             <View
               accessible
-              accessibilityLabel={discovery.viewer.displayName}
-              accessibilityRole="image"
-              style={[styles.avatar, { backgroundColor: discovery.viewer.avatarBgColor }]}
+              accessibilityLabel={content.viewer.displayName}
+              style={[styles.avatar, { backgroundColor: content.viewer.avatarBgColor }]}
             >
-              <Text style={styles.initial}>{discovery.viewer.initial}</Text>
+              <Text style={styles.initial}>{content.viewer.initial}</Text>
             </View>
           )}
           <Text accessibilityRole="header" style={styles.title}>Search</Text>
-          <Pressable
-            accessibilityLabel="Camera"
-            accessibilityRole="button"
-            onPress={openCamera}
-            style={({ pressed }) => [styles.camera, pressed && styles.pressed]}
-          >
-            <SymbolView name="camera" size={24} tintColor={colors.textPrimary} />
-          </Pressable>
+          <IconButton
+            name="camera" label="Camera" size={26}
+            onPress={() => Alert.alert('Camera', 'Camera search is unavailable in this preview.')}
+          />
         </View>
 
-        {isPending && <ActivityIndicator accessibilityLabel="Loading discovery" color={colors.textPrimary} />}
-        {isError && !discovery && (
-          <View style={styles.loadError}>
-            <Text accessibilityRole="alert" style={styles.message}>Unable to load discovery.</Text>
-            <PillButton label="Try again" onPress={() => void refetch()} />
-          </View>
-        )}
-
-        {discovery && (
+        {content ? (
           <>
-            <Pressable
-              accessibilityLabel={discovery.searchPlaceholder}
-              accessibilityRole="button"
-              onPress={() => openSearch()}
-              style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
-              testID="search-entry"
-            >
-              <SymbolView name="magnifyingglass" size={22} weight="semibold" tintColor="#000000" />
-              <Text style={styles.entryText}>{discovery.searchPlaceholder}</Text>
-            </Pressable>
+            <TouchButton onPress={() => openSearch()} style={styles.search}>
+              <SymbolView name="magnifyingglass" size={23} tintColor="#080808" />
+              <Text style={styles.searchText}>{content.searchPlaceholder}</Text>
+            </TouchButton>
 
-            <BrowseSection title="Start browsing" tiles={discovery.startBrowsing} />
-            <DiscoverSection cards={discovery.discoverSomethingNew} />
-            <BrowseSection title="Browse all" tiles={discovery.browseAll} tall />
+            <BrowseGrid title="Start browsing" tiles={content.startBrowsing} openSearch={openSearch} />
+
+            <View style={styles.section}>
+              <Text accessibilityRole="header" style={styles.heading}>Discover something new</Text>
+              <View style={styles.discoverCards}>
+                {content.discoverSomethingNew.map((card) => (
+                  <TouchButton
+                    key={card.id}
+                    accessibilityLabel={card.title}
+                    style={styles.discoverCard}
+                    onPress={() => openSearch(card.query)}
+                  >
+                    <Image source={IMAGE_ASSETS[card.imageKey]} style={StyleSheet.absoluteFill} />
+                    <LinearGradient colors={['transparent', '#0009']} style={styles.cardShade} />
+                    <Text style={styles.discoverLabel}>{card.title}</Text>
+                  </TouchButton>
+                ))}
+              </View>
+            </View>
+
+            <BrowseGrid title="Browse all" tiles={content.browseAll} openSearch={openSearch} tall />
           </>
+        ) : (
+          <LoadStatus
+            message={discover.isError ? 'Unable to load discovery.' : undefined}
+            retry={() => void discover.refetch()}
+          />
         )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function BrowseSection({ title, tiles, tall = false }: {
+function BrowseGrid({
+  title, tiles, openSearch, tall,
+}: {
   title: string;
   tiles: BrowseCategoryTile[];
+  openSearch: (query: string) => void;
   tall?: boolean;
 }) {
-  const { width } = useWindowDimensions();
-  const tileWidth = (width - 2 * spacing.lg - CATEGORY_GAP) / 2;
-
   return (
     <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>
-      <View style={[styles.categoryGrid, tall && styles.tallGrid]}>
+      <Text accessibilityRole="header" style={styles.heading}>{title}</Text>
+      <View style={styles.browseGrid}>
         {tiles.map((tile) => (
-          <Pressable
+          <TouchButton
             key={tile.id}
             accessibilityLabel={tile.title}
-            accessibilityRole="button"
             onPress={() => openSearch(tile.query)}
-            style={({ pressed }) => [
-              styles.category,
-              tall && styles.tallCategory,
-              { width: tileWidth, backgroundColor: tile.backgroundColor },
-              pressed && styles.pressed,
-            ]}
+            style={[styles.tile, tall && styles.tallTile, { backgroundColor: tile.backgroundColor }]}
           >
-            {tall && (
-              <LinearGradient
-                colors={['transparent', 'rgba(0, 0, 0, 0.36)']}
-                style={StyleSheet.absoluteFill}
-              />
-            )}
             <Image
               source={IMAGE_ASSETS[tile.imageKey]}
-              style={[styles.categoryArtwork, tall && styles.tallArtwork]}
+              style={[styles.tileImage, tall && styles.tallTileImage]}
             />
-            <Text style={[styles.categoryTitle, tall && styles.tallTitle]}>{tile.title}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </View>
-  );
-}
-
-function DiscoverSection({ cards }: { cards: DiscoverCard[] }) {
-  return (
-    <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.sectionTitle}>Discover something new</Text>
-      <View style={styles.discoverRow}>
-        {cards.map((card) => (
-          <Pressable
-            key={card.id}
-            accessibilityLabel={card.title}
-            accessibilityRole="button"
-            onPress={() => openSearch(card.query)}
-            style={({ pressed }) => [styles.discoverCard, pressed && styles.pressed]}
-          >
-            <Image source={IMAGE_ASSETS[card.imageKey]} style={StyleSheet.absoluteFill} />
-            <LinearGradient
-              colors={['transparent', 'rgba(0, 0, 0, 0.72)']}
-              locations={[0.48, 1]}
-              style={StyleSheet.absoluteFill}
-            />
-            <Text numberOfLines={2} style={styles.discoverTitle}>{card.title}</Text>
-          </Pressable>
+            <Text style={styles.tileLabel}>{tile.title}</Text>
+          </TouchButton>
         ))}
       </View>
     </View>
@@ -169,143 +108,37 @@ function DiscoverSection({ cards }: { cards: DiscoverCard[] }) {
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.background,
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 104 },
+  header: { minHeight: 44, flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 14 },
+  avatar: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  initial: { color: '#111', fontSize: 18, fontWeight: '500' },
+  title: { flex: 1, color: colors.textPrimary, fontSize: 24, fontWeight: '700', letterSpacing: -0.5 },
+  search: {
+    minHeight: 48, paddingHorizontal: 16, paddingVertical: 8, gap: 10,
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#FCFCFC',
+    borderRadius: 7, borderCurve: 'continuous',
   },
-  content: {
-    paddingHorizontal: spacing.lg,
+  searchText: { color: '#080808', flex: 1, fontSize: 16 },
+  section: { marginTop: 16, gap: 16 },
+  heading: { color: colors.textPrimary, fontSize: 20, fontWeight: '700', letterSpacing: -0.35 },
+  browseGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
+  tile: { flexBasis: '47%', flexGrow: 1, minHeight: 64, overflow: 'hidden', borderRadius: 5, borderCurve: 'continuous' },
+  tallTile: { minHeight: 106 },
+  tileLabel: { color: colors.textPrimary, fontSize: 16, fontWeight: '700', padding: 8, paddingTop: 10, marginRight: 42 },
+  tileImage: {
+    position: 'absolute', width: 56, height: 56, right: -8, bottom: -1,
+    borderRadius: 4, borderCurve: 'continuous', transform: [{ rotate: '25deg' }],
   },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    marginBottom: spacing.md,
-    minHeight: 44,
-  },
-  avatar: {
-    width: 33,
-    height: 33,
-    borderRadius: 17,
-    borderCurve: 'continuous',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initial: {
-    color: '#000000',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  title: {
-    flex: 1,
-    fontSize: 24,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  camera: {
-    width: 44,
-    minHeight: 44,
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-  },
-  entry: {
-    minHeight: 48,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    gap: spacing.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.textPrimary,
-    borderRadius: radius.sm,
-    borderCurve: 'continuous',
-    marginBottom: spacing.xl,
-  },
-  entryText: {
-    flex: 1,
-    color: '#000000',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  section: {
-    gap: spacing.md,
-    marginBottom: spacing.xxl,
-  },
-  sectionTitle: {
-    color: colors.textPrimary,
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  categoryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: CATEGORY_GAP,
-    rowGap: 14,
-  },
-  tallGrid: {
-    rowGap: CATEGORY_GAP,
-  },
-  category: {
-    minHeight: 66,
-    borderRadius: radius.sm,
-    borderCurve: 'continuous',
-    overflow: 'hidden',
-    padding: spacing.md,
-  },
-  tallCategory: {
-    minHeight: 107,
-  },
-  categoryArtwork: {
-    width: 64,
-    height: 64,
-    position: 'absolute',
-    bottom: -14,
-    right: -9,
-    borderRadius: 3,
-    borderCurve: 'continuous',
-    transform: [{ rotate: '25deg' }],
-  },
-  tallArtwork: {
-    width: 78,
-    height: 78,
-    bottom: -9,
-    right: -9,
-  },
-  categoryTitle: {
-    color: colors.textPrimary,
-    fontSize: 16,
-    fontWeight: '700',
-    maxWidth: '76%',
-  },
-  tallTitle: {
-    maxWidth: '100%',
-  },
-  discoverRow: {
-    flexDirection: 'row',
-    gap: spacing.lg,
-  },
+  tallTileImage: { bottom: 17 },
+  discoverCards: { flexDirection: 'row', gap: 16, marginTop: 4 },
   discoverCard: {
-    flex: 1,
-    aspectRatio: 110 / 191,
-    justifyContent: 'flex-end',
-    paddingHorizontal: spacing.sm,
-    paddingBottom: spacing.md,
-    borderRadius: radius.md,
-    borderCurve: 'continuous',
-    backgroundColor: colors.surface,
-    overflow: 'hidden',
+    flex: 1, aspectRatio: 330 / 574, justifyContent: 'flex-end',
+    borderRadius: 9, borderCurve: 'continuous', overflow: 'hidden',
   },
-  discoverTitle: {
-    color: colors.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  pressed: {
-    opacity: 0.76,
-  },
-  loadError: {
-    gap: spacing.md,
-  },
-  message: {
-    color: colors.textSecondary,
+  cardShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '52%' },
+  discoverLabel: {
+    color: colors.textPrimary, fontSize: 13, fontWeight: '700',
+    paddingLeft: 12, paddingRight: 5, paddingBottom: 14,
   },
 });

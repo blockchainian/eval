@@ -1,12 +1,5 @@
 @import "tailwindcss";
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    transition-duration: 0s !important;
-    animation-duration: 0s !important;
-  }
-}
-
 :root {
   --surface-canvas: #f3f5f7;
   --surface-card: #f8f8fa;
@@ -25,4 +18,18 @@ body {
   color: var(--text-primary);
   font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.015em;
+}
+
+@layer base {
+  button:enabled {
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
 }

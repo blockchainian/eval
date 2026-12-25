@@ -1,22 +1,25 @@
 import { fetchEventCalendar } from '@/lib/api/client';
 
-export async function GET(): Promise<Response> {
+export async function GET() {
   try {
     const calendar = await fetchEventCalendar();
-    if (!calendar.ok) {
-      return new Response('Calendar download unavailable.', { status: calendar.status });
-    }
-
-    const headers = new Headers({ 'Cache-Control': 'no-store' });
-    for (const header of ['Content-Type', 'Content-Disposition']) {
-      const upstreamHeader = calendar.headers.get(header);
-      if (upstreamHeader !== null) {
-        headers.set(header, upstreamHeader);
+    if (calendar.ok) {
+      // The mock API serializes calendar line separators as literal escapes.
+      const contents = (await calendar.text()).replaceAll('\\r\\n', '\r\n');
+      const headers = new Headers({
+        'Cache-Control': 'no-store',
+        'Content-Type': 'text/calendar; charset=utf-8',
+      });
+      const disposition = calendar.headers.get('Content-Disposition');
+      if (disposition) {
+        headers.set('Content-Disposition', disposition);
       }
-    }
 
-    return new Response(calendar.body, { headers });
+      return new Response(contents, { headers });
+    }
   } catch {
-    return new Response('Calendar download unavailable.', { status: 502 });
+    // Return the same gateway response for network and upstream failures.
   }
+
+  return new Response('Calendar download is unavailable.', { status: 502 });
 }

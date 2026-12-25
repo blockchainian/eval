@@ -1,32 +1,36 @@
 import { Pressable, StyleSheet } from 'react-native';
 import { SymbolView } from 'expo-symbols';
-import { triggerSelectionHaptic } from '@/lib/feedback/haptics';
+import { useReducedMotionPreference } from '@/hooks/use-reduced-motion';
+import { triggerLightHaptic } from '@/lib/haptics';
 import { colors } from '@/theme';
 
-export interface SaveToggleButtonProps {
+interface SaveToggleButtonProps {
   isSaved: boolean;
+  onPress: () => void;
   itemTitle: string;
   disabled?: boolean;
-  onPress: () => void;
   testID?: string;
 }
 
 export function SaveToggleButton({
   isSaved,
+  onPress,
   itemTitle,
   disabled = false,
-  onPress,
   testID,
 }: SaveToggleButtonProps) {
-  const handlePress = () => {
-    triggerSelectionHaptic();
+  const reducedMotion = useReducedMotionPreference();
+
+  function handlePress() {
+    triggerLightHaptic();
     onPress();
-  };
+  }
 
   return (
     <Pressable
       testID={testID}
       disabled={disabled}
+      onPress={handlePress}
       accessibilityRole="button"
       accessibilityLabel={
         isSaved
@@ -34,9 +38,11 @@ export function SaveToggleButton({
           : `Save ${itemTitle} to Library`
       }
       accessibilityState={{ selected: isSaved, disabled }}
-      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-      onPress={handlePress}
-      style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.button,
+        disabled && styles.disabled,
+        pressed && !reducedMotion && styles.pressed,
+      ]}
     >
       <SymbolView
         name={isSaved ? 'checkmark.circle.fill' : 'plus.circle'}
@@ -49,12 +55,16 @@ export function SaveToggleButton({
 
 const styles = StyleSheet.create({
   button: {
-    width: 28,
-    height: 28,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  disabled: {
+    opacity: 0.5,
+  },
   pressed: {
-    opacity: 0.7,
+    opacity: 0.75,
+    transform: [{ scale: 0.9 }],
   },
 });

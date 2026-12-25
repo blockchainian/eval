@@ -1,145 +1,178 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActionSheetIOS,
+  Alert,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { SaveToggleButton } from '@/components/ui/save-toggle-button';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { triggerSelectionHaptic } from '@/lib/feedback/haptics';
-import { colors, radius, spacing, typography } from '@/theme';
+import { triggerLightHaptic } from '@/lib/haptics';
+import { colors, radius, spacing } from '@/theme';
 import type { SearchResultItem } from '@/types/music';
 
-export interface SearchResultRowProps {
-  result: SearchResultItem;
-  onPressRow: (artistSlug: string) => void;
+interface SearchResultRowProps {
+  item: SearchResultItem;
+  onPressItem: (artistSlug: string) => void;
   onToggleSave: (itemId: string) => void;
-  onOpenOverflowMenu: (result: SearchResultItem) => void;
-  isSavePending?: boolean;
+  isSavePending: boolean;
 }
 
 export function SearchResultRow({
-  result,
-  onPressRow,
+  item,
+  onPressItem,
   onToggleSave,
-  onOpenOverflowMenu,
-  isSavePending = false,
+  isSavePending,
 }: SearchResultRowProps) {
-  const handleOverflowPress = () => {
-    triggerSelectionHaptic();
-    onOpenOverflowMenu(result);
-  };
+  function handleOverflowPress() {
+    triggerLightHaptic();
+    const saveOptionLabel = item.isSaved
+      ? 'Remove from Library'
+      : 'Save to Library';
+
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: item.title,
+          options: [saveOptionLabel, 'Go to Artist', 'Cancel'],
+          cancelButtonIndex: 2,
+          userInterfaceStyle: 'dark',
+        },
+        (selectedIndex) => {
+          if (selectedIndex === 0) {
+            onToggleSave(item.id);
+          } else if (selectedIndex === 1) {
+            onPressItem(item.artistSlug);
+          }
+        },
+      );
+      return;
+    }
+
+    Alert.alert(item.title, undefined, [
+      {
+        text: saveOptionLabel,
+        onPress: () => onToggleSave(item.id),
+      },
+      {
+        text: 'Go to Artist',
+        onPress: () => onPressItem(item.artistSlug),
+      },
+      {
+        text: 'Cancel',
+        style: 'cancel',
+      },
+    ]);
+  }
 
   return (
-    <View style={styles.container}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${result.title}, ${result.subtitle}`}
-        onPress={() => onPressRow(result.artistSlug)}
-        style={({ pressed }) => [styles.rowButton, pressed && styles.pressed]}
-      >
-        <View style={styles.coverFrame}>
-          <Image
-            source={IMAGE_ASSETS[result.imageKey]}
-            style={styles.coverImage}
-            contentFit="cover"
-            accessible={false}
-          />
-        </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${item.title}, ${item.subtitle}`}
+      onPress={() => onPressItem(item.artistSlug)}
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+    >
+      <Image
+        source={IMAGE_ASSETS[item.imageKey]}
+        style={[
+          styles.artwork,
+          item.type === 'profile' ? styles.artworkCircular : styles.artworkSquare,
+        ]}
+        contentFit="cover"
+      />
 
-        <View style={styles.metaColumn}>
-          <Text style={styles.title} numberOfLines={1}>
-            {result.title}
-          </Text>
+      <View style={styles.meta}>
+        <Text style={styles.title} numberOfLines={1}>
+          {item.title}
+        </Text>
+        <Text style={styles.subtitle} numberOfLines={1}>
+          {item.subtitle}
+        </Text>
+      </View>
 
-          <Text style={styles.subtitle} numberOfLines={1}>
-            {result.subtitle}
-          </Text>
-        </View>
-      </Pressable>
-
-      <View style={styles.actionsRow}>
-        {result.hasOverflowMenu ? (
+      <View style={styles.controls}>
+        {item.hasOverflowMenu ? (
           <Pressable
-            testID={`overflow-button-${result.id}`}
+            testID={`result-overflow-button-${item.id}`}
             accessibilityRole="button"
-            accessibilityLabel={`More options for ${result.title}`}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityLabel={`More options for ${item.title}`}
             onPress={handleOverflowPress}
             style={({ pressed }) => [
               styles.overflowButton,
-              pressed && styles.pressed,
+              pressed && styles.overflowButtonPressed,
             ]}
           >
             <SymbolView
               name="ellipsis"
-              size={18}
               tintColor={colors.textSecondary}
+              size={18}
             />
           </Pressable>
         ) : null}
 
         <SaveToggleButton
-          testID={`save-button-${result.id}`}
-          isSaved={result.isSaved}
-          itemTitle={result.title}
+          testID={`result-save-button-${item.id}`}
+          isSaved={item.isSaved}
+          itemTitle={item.title}
           disabled={isSavePending}
-          onPress={() => onToggleSave(result.id)}
+          onPress={() => onToggleSave(item.id)}
         />
       </View>
-    </View>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 64,
-    paddingHorizontal: spacing.lg,
+    paddingLeft: spacing.lg,
+    paddingRight: 6,
     paddingVertical: spacing.sm,
-    gap: spacing.md,
   },
-  rowButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
+  rowPressed: {
+    opacity: 0.75,
   },
-  coverFrame: {
+  artwork: {
     width: 48,
     height: 48,
+  },
+  artworkSquare: {
     borderRadius: radius.xs,
-    borderCurve: 'continuous',
-    overflow: 'hidden',
-    backgroundColor: colors.surface,
   },
-  coverImage: {
-    width: '100%',
-    height: '100%',
+  artworkCircular: {
+    borderRadius: 24,
   },
-  metaColumn: {
+  meta: {
     flex: 1,
-    gap: 2,
+    marginLeft: spacing.md,
+    marginRight: spacing.xs,
   },
   title: {
-    ...typography.rowTitle,
     fontSize: 15,
+    fontWeight: '500',
     color: colors.textPrimary,
   },
   subtitle: {
-    ...typography.caption,
+    fontSize: 13,
     color: colors.textSecondary,
+    marginTop: 2,
   },
-  actionsRow: {
+  controls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
   },
   overflowButton: {
-    width: 28,
-    height: 28,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pressed: {
-    opacity: 0.72,
+  overflowButtonPressed: {
+    opacity: 0.65,
   },
 });

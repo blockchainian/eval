@@ -10,13 +10,7 @@
   --text-tertiary: #878c94;
   --border-subtle: rgba(19, 21, 23, 0.08);
   --accent-event: #d9132d;
-  --accent-countdown: #a84b13;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --default-transition-duration: 0ms;
-  }
+  --accent-countdown: #c85d17;
 }
 
 body {
@@ -24,4 +18,17 @@ body {
   color: var(--text-primary);
   font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+:where(a, button, input, textarea):focus-visible {
+  outline: 2px solid #45566e;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

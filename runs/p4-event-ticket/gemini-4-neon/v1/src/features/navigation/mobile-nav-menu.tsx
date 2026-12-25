@@ -1,16 +1,7 @@
 'use client';
 
-import {
-  CalendarDays,
-  Compass,
-  Menu,
-  Plus,
-  Ticket,
-  X,
-} from 'lucide-react';
-import Link from 'next/link';
 import { useState } from 'react';
-import { buttonVariants } from '@/components/ui/button';
+import { Calendar, Compass, Menu, PlusCircle, Ticket, X } from 'lucide-react';
 import {
   Dialog,
   DialogClose,
@@ -19,105 +10,66 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { cn } from '@/utils/cn';
+import type { ViewerProfile } from '@/types/event';
 
-export interface MobileNavMenuProps {
-  clockDisplay: string;
+interface MobileNavMenuProps {
+  viewer: ViewerProfile;
 }
 
-const MOBILE_NAV_ITEMS = [
-  {
-    label: 'Events',
-    href: '/',
-    icon: Ticket,
-    isActive: true,
-  },
-  {
-    label: 'Calendars',
-    href: '#calendars',
-    icon: CalendarDays,
-    isActive: false,
-  },
-  {
-    label: 'Discover',
-    href: '#discover',
-    icon: Compass,
-    isActive: false,
-  },
+const MOBILE_NAV_LINKS = [
+  { href: '#events', label: 'Events', Icon: Ticket },
+  { href: '#calendars', label: 'Calendars', Icon: Calendar },
+  { href: '#discover', label: 'Discover', Icon: Compass },
+  { href: '#create-event', label: 'Create Event', Icon: PlusCircle },
 ] as const;
 
-export function MobileNavMenu({ clockDisplay }: MobileNavMenuProps) {
+export function MobileNavMenu({ viewer }: MobileNavMenuProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   return (
     <Dialog open={isMenuOpen} onOpenChange={setIsMenuOpen}>
       <DialogTrigger
+        type="button"
         aria-label="Open navigation menu"
-        className={cn(
-          buttonVariants({ variant: 'ghost', size: 'icon' }),
-          'min-h-11 min-w-11 text-[var(--text-primary)] md:hidden',
-        )}
+        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[#5c6168] transition-colors hover:bg-neutral-200/60 hover:text-[#131517] focus-visible:ring-2 focus-visible:ring-neutral-900/20 focus-visible:outline-none"
       >
         <Menu className="size-5" aria-hidden="true" />
       </DialogTrigger>
 
-      <DialogContent className="w-[min(calc(100vw-2rem),22rem)] p-4">
-        <div className="flex items-center justify-between gap-2 pb-3">
+      <DialogContent className="w-[min(calc(100vw-2rem),22rem)] p-5">
+        <div className="flex items-start justify-between gap-3">
           <div>
-            <DialogTitle>Navigation</DialogTitle>
-            <DialogDescription className="tabular-nums text-xs text-[var(--text-secondary)]">
-              {clockDisplay}
+            <DialogTitle className="text-base font-semibold text-[#131517]">
+              Navigation
+            </DialogTitle>
+            <DialogDescription className="mt-0.5 text-xs text-[#5c6168] tabular-nums">
+              {viewer.name} · {viewer.clockDisplay}
             </DialogDescription>
           </div>
 
           <DialogClose
+            type="button"
             aria-label="Close navigation menu"
-            className={cn(
-              buttonVariants({ variant: 'ghost', size: 'icon' }),
-              'min-h-11 min-w-11 text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-            )}
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-[#5c6168] transition-colors hover:bg-neutral-100 hover:text-[#131517] focus-visible:ring-2 focus-visible:ring-neutral-900/20 focus-visible:outline-none"
           >
             <X className="size-5" aria-hidden="true" />
           </DialogClose>
         </div>
 
-        <nav
-          aria-label="Mobile navigation"
-          className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3"
-        >
-          {MOBILE_NAV_ITEMS.map((navItem) => {
-            const NavIcon = navItem.icon;
-
-            return (
-              <Link
-                key={navItem.label}
-                href={navItem.href}
-                aria-current={navItem.isActive ? 'page' : undefined}
-                onClick={() => setIsMenuOpen(false)}
-                className={cn(
-                  'flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-neutral-900/20 focus-visible:outline-none',
-                  navItem.isActive
-                    ? 'bg-[var(--surface-control)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--surface-control)]/70 hover:text-[var(--text-primary)]',
-                )}
-              >
-                <NavIcon className="size-4 shrink-0" aria-hidden="true" />
-                <span>{navItem.label}</span>
-              </Link>
-            );
-          })}
-
-          <Link
-            href="#create-event"
-            onClick={() => setIsMenuOpen(false)}
-            className={cn(
-              buttonVariants({ variant: 'secondary' }),
-              'mt-1 min-h-11 w-full justify-start gap-3 px-3 text-[var(--text-primary)]',
-            )}
-          >
-            <Plus className="size-4 shrink-0" aria-hidden="true" />
-            <span>Create Event</span>
-          </Link>
+        <nav aria-label="Mobile navigation" className="mt-4 flex flex-col gap-2">
+          {MOBILE_NAV_LINKS.map(({ href, label, Icon }) => (
+            <a
+              key={href}
+              href={href}
+              onClick={() => {
+                setIsMenuOpen(false);
+              }}
+              className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium text-[#131517] transition-colors hover:bg-[#f3f5f7] focus-visible:ring-2 focus-visible:ring-neutral-900/20 focus-visible:outline-none"
+            >
+              <Icon className="size-4 shrink-0 text-[#5c6168]" aria-hidden="true" />
+              <span>{label}</span>
+            </a>
+          ))}
         </nav>
       </DialogContent>
     </Dialog>

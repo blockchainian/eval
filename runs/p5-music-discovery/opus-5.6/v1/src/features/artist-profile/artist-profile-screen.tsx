@@ -1,75 +1,44 @@
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { IconButton } from '@/components/ui/icon-button';
 import { StatusMessage } from '@/components/ui/status-message';
+import { ArtistBackButton } from '@/features/artist-profile/artist-back-button';
 import { ArtistProfileContent } from '@/features/artist-profile/artist-profile-content';
 import { fetchArtistProfile } from '@/lib/api/client';
 import { queryKeys } from '@/lib/api/query-keys';
-import { colors, spacing } from '@/theme';
+import { colors } from '@/theme';
 
-function goBackToSearch() {
-  if (router.canDismiss()) {
-    router.back();
-  } else {
-    router.replace('/search');
-  }
-}
-
-export interface ArtistProfileScreenProps {
-  slug: string;
-}
-
-export function ArtistProfileScreen({ slug }: ArtistProfileScreenProps) {
-  const insets = useSafeAreaInsets();
+export function ArtistProfileScreen({ artistSlug }: { artistSlug: string }) {
   const {
     data: artist,
-    isPending,
+    error,
     refetch,
   } = useQuery({
-    queryKey: queryKeys.artist(slug),
-    queryFn: () => fetchArtistProfile(slug),
+    queryKey: queryKeys.artist(artistSlug),
+    queryFn: () => fetchArtistProfile(artistSlug),
   });
 
-  function renderArtist() {
-    if (isPending) {
+  function renderProfile() {
+    if (artist) {
+      return <ArtistProfileContent artist={artist} />;
+    }
+
+    if (error) {
       return (
-        <View style={styles.centered}>
-          <ActivityIndicator
-            accessibilityLabel="Loading artist"
-            color={colors.accent}
-          />
-        </View>
+        <StatusMessage
+          title="Artist unavailable"
+          description={error.message}
+          onRetry={() => void refetch()}
+        />
       );
     }
 
-    if (!artist) {
-      return (
-        <View style={styles.centered}>
-          <StatusMessage
-            title="Couldn't load this artist"
-            description="Check your connection and try again."
-            onRetry={() => void refetch()}
-          />
-        </View>
-      );
-    }
-
-    return <ArtistProfileContent key={artist.id} artist={artist} />;
+    return <ActivityIndicator accessibilityLabel="Loading artist" color={colors.accent} />;
   }
 
   return (
     <View style={styles.screen}>
-      {renderArtist()}
-
-      <View style={[styles.backButton, { top: insets.top }]}>
-        <IconButton
-          symbolName="chevron.left"
-          accessibilityLabel="Back"
-          onPress={goBackToSearch}
-        />
-      </View>
+      {renderProfile()}
+      <ArtistBackButton />
     </View>
   );
 }
@@ -77,14 +46,7 @@ export function ArtistProfileScreen({ slug }: ArtistProfileScreenProps) {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.artistBackground,
-  },
-  centered: {
-    flex: 1,
     justifyContent: 'center',
-  },
-  backButton: {
-    position: 'absolute',
-    left: spacing.xs,
+    backgroundColor: colors.profileBackground,
   },
 });

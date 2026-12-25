@@ -1,61 +1,24 @@
 # Specification: Event Detail & Ticket Pass (`p4-event-ticket`)
 
-Implement the Event Detail & Registration Confirmation page (`/`) and its Ticket QR Code Pass modal using the provided Next.js App Router boilerplate, pre-extracted assets in `public/images/`, and local mock API via `src/lib/api/client.ts`.
+Implement the UI shown in the two reference screenshots using the provided Next.js App Router boilerplate, pre-extracted assets in `public/images/`, and local mock API via `src/lib/api/client.ts`.
 
 Do not modify `mock-api/fixture.ts`, do not generate replacement images, and do not hardcode copy or counts that come from the API.
 
-## Layout & Visual Design
+## Reference Screens
 
-- **Canvas & Surface Hierarchy**: Use the cool neutral page canvas from `src/app/globals.css`. Structural cards use a subtle tonal surface with a `1px` low-opacity border rather than heavy drop shadows. Reserve drop shadows and a dimmed backdrop scrim for modal overlays.
-- **Cover Ambient Glow**: Echo the event cover's `themeColor` only as a soft, diffused radial glow directly behind the square cover image without reducing surrounding text contrast.
-- **Typography & Contrast**: Maintain clear typographic hierarchy with `tabular-nums` on times, dates, countdowns, and attendee counts. Keep `About Event` body copy within a `65ch–68ch` reading measure. Meet WCAG AA contrast (`>= 4.5:1` for body text, `>= 3:1` for large headings and interactive controls).
-- **Motion & Feedback**: Use CSS tonal hover/active transitions and respect `prefers-reduced-motion: reduce`. Apply `useOptimistic` / `useTransition` for immediate feedback on subscription and reminder updates.
-- **Responsive Behavior**: Zero horizontal overflow across desktop (`1440×900`), tablet (`834×1194`), and mobile (`390×844`).
-  - **Desktop (`>= 1024px`)**: Centered two-column layout (`max-width ~960–1000px`, left rail `~330px`, right column `~560–590px`) with the registration card visible above the fold at `1440×900`.
-  - **Tablet (`768px–1023px`)**: Balanced two-column or clean single-column layout without cramped controls.
-  - **Mobile (`< 768px`)**: Single-row header with secondary navigation collapsed into an accessible menu; reorder main content to a task-first vertical flow: Event Cover → Featured badge, Title, Date & Venue → Registration card → About Event → Presented By → Hosted By → Going → Contact/Report links.
-  - **Touch Targets**: On `< 768px`, ensure interactive controls have at least a `44×44 px` tap target with `>= 8px` spacing between adjacent controls.
+Match the visual design, layout, typography, spacing, surfaces, and hierarchy shown in:
 
-## Screen 1 — Event Detail & Registration Confirmation (`/`)
+1. **`reference/screen-1-event-detail.png`** — Event Detail & Registration Confirmation page (`/`).
+2. **`reference/screen-2-ticket-modal.png`** — Ticket QR Code Pass modal, opened via Base UI `Dialog` (`src/components/ui/dialog.tsx`) when activating the QR code icon button (`aria-label` containing `QR` or `ticket`) in the registration card.
 
-### Top Navigation Bar
+## Responsive & Interactive Behavior
 
-- **Left**: Minimal 4-point star brand mark linking to `/`, followed by **Events** (active), **Calendars**, and **Discover** items with subtle icons.
-- **Right**: `viewer.clockDisplay`, **Create Event**, **Search** and **Notifications** icon buttons (with `aria-label`), and the circular viewer avatar.
-
-### Left Column (Desktop)
-
-1. **Event Cover**: `1:1` rounded card displaying `event.coverImageUrl` with the soft ambient glow behind it.
-2. **Presented By**: `presentedBy.logoUrl` (rounded square), `Presented by` micro-label, `presentedBy.name` with trailing chevron, a right-aligned circular **Subscribe / Subscribed** toggle button (`aria-pressed`), `presentedBy.description`, and a globe icon link to `presentedBy.websiteUrl` (`target="_blank" rel="noopener noreferrer"`).
-3. **Hosted By**: Top divider, `Hosted By` heading, and each host's circular avatar, name, and right-aligned `X` social link when `socialLinks.x` is present.
-4. **Going**: Top divider, live `{going.totalCount} Going` heading, horizontally overlapping row of the 6 circular `going.featured` avatars separated by canvas-colored rings, and `going.summaryText` below.
-5. **Utility Links**: Subtle **Contact the Host** and **Report Event** links, each opening a dialog backed by the corresponding mutation.
-
-### Right Column (Desktop)
-
-1. **Featured Badge**: Compact pill with `featuredIn.iconUrl`, `featuredIn.label`, `featuredIn.region`, and trailing chevron.
-2. **Event Title**: `<h1>` displaying `event.title` in bold display typography with tight tracking.
-3. **Schedule Row**: `40×40 px` calendar tile (`schedule.monthShort` header strip + `schedule.dayOfMonth`) paired with `schedule.displayDate` and `schedule.displayTimeRange`.
-4. **Venue Row**: `40×40 px` map-pin icon tile paired with `venue.name` + external-link arrow (`↗`, linking to `venue.mapUrl`) and `venue.city`.
-5. **Registration Card**:
-   - **Header row**: Circular `registration.attendeeAvatarUrl` (`40–44 px`) on the left; `Starting in {schedule.startsInLabel}` pill on the right with `schedule.startsInLabel` highlighted in warm amber (`--accent-countdown`).
-   - **When `registration.status === 'going'`**:
-     - Heading `You're In` and `registration.confirmationMessage` (with the email subtly emphasized).
-     - **Action row**: Left cluster with **Add to Calendar** (calendar-plus icon), **Ticket QR Code** icon button (`aria-label` containing `QR` or `ticket`, opens Screen 2), and **Apple Wallet** icon button (`/images/apple-wallet.svg`); right-aligned **Invite a Friend** button (share icon, opens invite dialog).
-     - **Cancellation line**: `No longer able to attend? Notify the host by canceling your registration.`, where `canceling your registration` opens a confirmation dialog before canceling.
-   - **When `registration.status === 'cancelled'`**:
-     - Heading `Registration Canceled`, clear status copy, and a **Register Again** button that restores registration.
-   - **Card Footer**: Hairline divider followed by a full-width interactive row showing `readiness.title`, `readiness.summary`, and a right chevron (`>`), opening a dialog to change `reminderChannel` (`Email`, `SMS`, or `None`).
-6. **About Event**: Top divider, `about.heading`, and `about.blocks` rendered with bold subheadings and underlined external links (`target="_blank" rel="noopener noreferrer"`).
-
-## Screen 2 — Ticket QR Code Pass Modal
-
-- Triggered by the Ticket QR Code button in the registration card using Base UI `Dialog` (`src/components/ui/dialog.tsx`).
-- **Structure**:
-  - Centered inner rounded container with a subtle dashed border (`1px dashed rgba(19, 21, 23, 0.14)`) and quiet zone framing `ticket.qrCodeImageUrl` at crisp high contrast without cropping or stretching.
-  - `ticket.eventTitle` in semibold text below the QR frame.
-  - Subtle dashed horizontal divider separating the QR section from attendee metadata.
-  - Two-column metadata footer: left `Name` / `ticket.attendeeName`, right `Email` / `ticket.attendeeEmail` truncated to a single line (`truncate` + `min-w-0`) so long emails never break card geometry.
+- **Responsive Layout**: Zero horizontal overflow across desktop (`1440×900`), tablet (`834×1194`), and mobile (`390×844`). On `< 768px`, collapse secondary navigation into an accessible menu, keep a task-first vertical order (cover → header/date/venue → registration card → about event → community/hosts/going/links), and ensure interactive controls have at least a `44×44 px` tap target with `>= 8px` spacing between adjacent controls.
+- **Interactive Wiring**:
+  - Subscribe toggle (`aria-pressed`), reminder channel dialog from `Get Ready for the Event` (`Email`, `SMS`, or `None`), invite friend dialog, contact host dialog, and report event dialog must call the matching mutations in `src/lib/api/client.ts` (use `useOptimistic` / `useTransition` for subscription and reminder updates).
+  - `canceling your registration` opens a confirmation dialog before canceling; when `registration.status === 'cancelled'`, show a cancelled state with a **Register Again** button that restores registration.
+  - **Add to Calendar** downloads the `.ics` file via `GET /api/calendar`.
+  - Respect `prefers-reduced-motion: reduce` and meet WCAG AA contrast (`>= 4.5:1` for body text, `>= 3:1` for large headings and interactive controls).
 
 ## Testing
 

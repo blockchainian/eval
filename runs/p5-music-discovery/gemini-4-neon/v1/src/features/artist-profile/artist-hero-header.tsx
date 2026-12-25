@@ -4,13 +4,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { triggerSelectionHaptic } from '@/lib/feedback/haptics';
-import { colors, spacing, typography } from '@/theme';
+import { colors, spacing } from '@/theme';
 import type { AssetKey } from '@/types/music';
 
-const HERO_HEIGHT = 318;
-
-export interface ArtistHeroHeaderProps {
+interface ArtistHeroHeaderProps {
   artistName: string;
   heroImageKey: AssetKey;
   onPressBack: () => void;
@@ -23,11 +20,6 @@ export function ArtistHeroHeader({
 }: ArtistHeroHeaderProps) {
   const insets = useSafeAreaInsets();
 
-  const handlePressBack = () => {
-    triggerSelectionHaptic();
-    onPressBack();
-  };
-
   return (
     <View style={styles.container}>
       <Image
@@ -38,9 +30,9 @@ export function ArtistHeroHeader({
       />
 
       <LinearGradient
-        colors={['rgba(17,17,17,0)', 'rgba(17,17,17,0.45)', '#111111']}
-        locations={[0, 0.58, 1]}
-        style={styles.bottomGradient}
+        colors={['transparent', 'rgba(17,17,17,0.5)', '#111111']}
+        locations={[0.45, 0.82, 1]}
+        style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
 
@@ -48,66 +40,58 @@ export function ArtistHeroHeader({
         testID="artist-back-button"
         accessibilityRole="button"
         accessibilityLabel="Go back"
-        hitSlop={{ top: 5, bottom: 5, left: 5, right: 5 }}
-        onPress={handlePressBack}
+        onPress={onPressBack}
         style={({ pressed }) => [
           styles.backButton,
-          { top: insets.top + spacing.sm },
+          { top: insets.top + 4 },
           pressed && styles.backButtonPressed,
         ]}
       >
         <SymbolView
           name="chevron.left"
-          size={18}
-          tintColor={colors.textPrimary}
+          tintColor={colors.white}
+          size={22}
+          weight="semibold"
         />
       </Pressable>
 
-      <Text
-        style={styles.artistName}
-        accessibilityRole="header"
-        numberOfLines={2}
-      >
-        {artistName}
-      </Text>
+      <View style={styles.titleContainer}>
+        <Text style={styles.artistName} numberOfLines={2}>
+          {artistName}
+        </Text>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
+    height: 326,
     width: '100%',
-    height: HERO_HEIGHT,
+    justifyContent: 'flex-end',
     backgroundColor: colors.artistBackground,
-    overflow: 'hidden',
-  },
-  bottomGradient: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 196,
   },
   backButton: {
     position: 'absolute',
-    left: spacing.lg,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderCurve: 'continuous',
-    backgroundColor: 'rgba(17, 17, 17, 0.55)',
+    left: spacing.sm,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
   backButtonPressed: {
-    opacity: 0.72,
+    opacity: 0.7,
+  },
+  titleContainer: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: 10,
   },
   artistName: {
-    position: 'absolute',
-    left: spacing.lg,
-    right: spacing.lg,
-    bottom: spacing.md,
-    ...typography.heroTitle,
+    fontSize: 46,
+    fontWeight: '800',
+    letterSpacing: -1.0,
+    lineHeight: 50,
     color: colors.textPrimary,
   },
 });

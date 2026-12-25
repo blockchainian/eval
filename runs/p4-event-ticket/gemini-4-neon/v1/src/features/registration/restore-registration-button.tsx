@@ -4,21 +4,15 @@ import { useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
 import { restoreRegistrationAction } from '@/features/registration/registration-actions';
 
-interface RestoreRegistrationButtonProps {
-  slug: string;
-}
-
-export function RestoreRegistrationButton({
-  slug,
-}: RestoreRegistrationButtonProps) {
+export function RestoreRegistrationButton() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  function handleRestoreRegistration() {
+  function handleRestore() {
     setErrorMessage(null);
 
     startTransition(async () => {
-      const result = await restoreRegistrationAction({ slug });
+      const result = await restoreRegistrationAction();
       if (!result.ok) {
         setErrorMessage(result.error);
       }
@@ -29,18 +23,15 @@ export function RestoreRegistrationButton({
     <div className="space-y-2">
       <Button
         type="button"
-        onClick={handleRestoreRegistration}
         disabled={isPending}
+        onClick={handleRestore}
         className="min-h-11 md:min-h-9"
       >
-        {isPending ? 'Restoring...' : 'Register Again'}
+        {isPending ? 'Registering...' : 'Register Again'}
       </Button>
 
       {errorMessage ? (
-        <p
-          role="alert"
-          className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"
-        >
+        <p role="alert" className="text-[13px] font-medium text-red-700">
           {errorMessage}
         </p>
       ) : null}

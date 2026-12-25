@@ -1,8 +1,8 @@
 # Calibrated Review Summary — `p5-music-discovery` / `gpt-6.3-astra` / `v1`
 
-- **Astra (high)**: H=2, M=2, L=0
-- **Fable (high)**: H=0, M=0, L=3
-- **Calibrated**: **H=0, M=4, L=2**
+- **Astra (high)**: H=2, M=4, L=1
+- **Fable (high)**: H=0, M=1, L=6
+- **Calibrated**: **H=0, M=5, L=6**
 
 ## Findings
 
@@ -10,13 +10,18 @@
 None.
 
 ### Medium
-1. **写入成功后若后续刷新失败，界面仍保留旧状态且无错误提示** (`src/components/library-controls.tsx:12-20`, `src/screens/artist-profile.tsx:22-37,155-157`, `src/screens/search-results.tsx:104-110`) — Astra H1（校准为 Medium：仅在 POST 成功且紧随其后的 GET 失败时触发）。
-2. **并发点击收藏按钮与更多菜单时，菜单操作可能执行与显示文案相反的切换** (`src/components/library-controls.tsx:49-58,69-84`) — Astra H2（校准为 Medium：需在直接收藏请求未完成前打开菜单并等待其完成后再点击菜单项，属窄窗口并发竞态）。
-3. **VoiceOver 语义存在重名与角色缺口** (`src/components/library-controls.tsx:55,103-116`, `src/screens/search-results.tsx:36-38`, `src/screens/artist-profile.tsx:124-139`) — Astra M1 + Fable L3（合并为 Medium：Events 中两场演出标题均为 `Laufey` 导致收藏按钮读屏标签完全相同；认证徽章无无障碍文案；艺人页标签容器缺少 `tablist` 角色）。
-4. **大字号 Dynamic Type 下搜索结果的艺人名与关注按钮可能横向重叠** (`src/screens/search-results.tsx:23-44,214-218`, `src/components/library-controls.tsx:122-127`) — Astra M2。
+1. **连续点击播放或随机播放会基于旧渲染态发送重复切换请求** (`src/screens/artist-profile.tsx:141-176`) — Astra H1（校准为 Medium：需在本地响应返回前快速连击）。
+2. **关注和收藏丢弃 POST 返回值，刷新失败时会留下旧缓存状态** (`src/components/library.tsx:9-16`, `src/screens/search-results.tsx:136-145`, `src/screens/artist-profile.tsx:151-158`) — Astra H2（校准为 Medium：需 POST 成功且后续 GET 失败边界）。
+3. **搜索框、清除按钮与错误重试按钮的有效点击区不足 44×44 pt** (`src/screens/search-results.tsx:95-113,159-167`, `src/screens/artist-profile.tsx:154-156`) — Astra M1 + Fable M1。
+4. **首页 6 张分类卡斜放封面放大过度导致人物和主体被裁切** (`src/screens/search-home.tsx:17-28`) — Astra M2。
+5. **大字号下艺人操作栏与播放量行缺少收缩换行策略会横向溢出** (`src/screens/artist-profile.tsx:89-98,206-225`) — Astra M3。
 
 ### Low
-1. **搜索输入无防抖且每次变更都退回加载态并整表重新挂载** (`src/screens/search-results.tsx:96-102,134,177`) — Fable L1。
-2. **错误恢复路径不完整：搜索失败时筛选条消失，艺人页失败缺少重试按钮** (`src/screens/search-results.tsx:159`, `src/screens/artist-profile.tsx:162`) — Fable L2。
+1. **热门曲目行 `accessibilityLabel` 覆盖子节点文字，VoiceOver 读不到排名、视频标记、播放量与收藏状态** (`src/screens/artist-profile.tsx:84-100`) — Astra M4 + Fable L6（按既有口径校准为 Low）。
+2. **底部导航图标轮廓、标签基线及部分操作图标颜色/尺寸与参考图存在细微偏差** (`src/app/(tabs)/_layout.tsx:27-54`, `src/components/track-menu.tsx:43-44`, `src/components/library.tsx:51`) — Astra L1 + Fable L5。
+3. **结果页 `q` 路由参数仅在首次挂载时写入本地状态，同页参数变更不同步** (`src/screens/search-results.tsx:78`) — Fable L1。
+4. **实时搜索缺少防抖与取消，每次输入或切筛选都会将列表替换为加载态** (`src/screens/search-results.tsx:82,88`) — Fable L2。
+5. **艺人页对空数组缺少防御，加载态与错误态缺少返回控件** (`src/screens/artist-profile.tsx:57,152-158,170-175`) — Fable L3。
+6. **`library.tsx` 导出内部样式供屏幕复用，且艺人页头部菜单与关注按钮各自维护独立 mutation** (`src/components/library.tsx:22,76`, `src/screens/artist-profile.tsx:26`) — Fable L4。
 
-COUNTS: H=0 M=4 L=2
+COUNTS: H=0 M=5 L=6

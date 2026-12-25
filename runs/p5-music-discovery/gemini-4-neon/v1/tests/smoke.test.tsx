@@ -6,25 +6,6 @@ import { render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import SearchDiscoverScreen from '@/app/(tabs)/search/index';
 
-jest.mock('react-native-reanimated', () => {
-  const { View } = jest.requireActual<typeof import('react-native')>(
-    'react-native',
-  );
-
-  return {
-    __esModule: true,
-    default: {
-      View,
-      createAnimatedComponent: (Component: unknown) => Component,
-    },
-    useSharedValue: (initialValue: unknown) => ({ value: initialValue }),
-    useAnimatedStyle: (updater: () => Record<string, unknown>) => updater(),
-    useReducedMotion: () => true,
-    withTiming: (toValue: unknown) => toValue,
-    withSpring: (toValue: unknown) => toValue,
-  };
-});
-
 const INITIAL_METRICS = {
   frame: { x: 0, y: 0, width: 390, height: 844 },
   insets: { top: 47, left: 0, right: 0, bottom: 34 },

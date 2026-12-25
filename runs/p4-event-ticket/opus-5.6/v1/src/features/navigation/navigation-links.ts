@@ -1,7 +1,13 @@
-import { CalendarDays, Compass, Ticket } from 'lucide-react';
+import { CalendarDays, Compass, Ticket, type LucideIcon } from 'lucide-react';
 
-export const navigationLinks = [
-  { label: 'Events', href: '/', Icon: Ticket, isActive: true },
-  { label: 'Calendars', href: '/#calendars', Icon: CalendarDays, isActive: false },
-  { label: 'Discover', href: '/#discover', Icon: Compass, isActive: false },
+interface NavigationLink {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+}
+
+export const NAVIGATION_LINKS: NavigationLink[] = [
+  { label: 'Events', href: '/', icon: Ticket },
+  { label: 'Calendars', href: '#community', icon: CalendarDays },
+  { label: 'Discover', href: '#featured-singapore', icon: Compass },
 ];

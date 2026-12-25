@@ -1,39 +1,38 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { CalendarDateTile } from '@/components/ui/calendar-date-tile';
+import { EventCalendarBadge } from '@/components/ui/event-calendar-badge';
 import { SaveToggleButton } from '@/components/ui/save-toggle-button';
-import { colors, spacing, typography } from '@/theme';
+import { colors, spacing } from '@/theme';
 import type { ArtistEventItem } from '@/types/music';
 
-export interface UpcomingEventRowProps {
+interface UpcomingEventRowProps {
   event: ArtistEventItem;
   onToggleSave: (itemId: string) => void;
-  isSavePending?: boolean;
+  isSavePending: boolean;
 }
 
 export function UpcomingEventRow({
   event,
   onToggleSave,
-  isSavePending = false,
+  isSavePending,
 }: UpcomingEventRowProps) {
   return (
-    <View style={styles.container}>
-      <CalendarDateTile
+    <View style={styles.row}>
+      <EventCalendarBadge
         monthShort={event.monthShort}
         dayOfMonth={event.dayOfMonth}
       />
 
-      <View style={styles.metaColumn}>
+      <View style={styles.meta}>
         <Text style={styles.title} numberOfLines={1}>
           {event.title}
         </Text>
-
         <Text style={styles.subtitle} numberOfLines={1}>
           {event.subtitle}
         </Text>
       </View>
 
       <SaveToggleButton
-        testID={`save-button-${event.id}`}
+        testID="upcoming-event-save-button"
         isSaved={event.isSaved}
         itemTitle={event.title}
         disabled={isSavePending}
@@ -44,25 +43,26 @@ export function UpcomingEventRow({
 }
 
 const styles = StyleSheet.create({
-  container: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 64,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    gap: spacing.md,
+    paddingLeft: spacing.lg,
+    paddingRight: 6,
+    paddingVertical: 10,
   },
-  metaColumn: {
+  meta: {
     flex: 1,
-    gap: 2,
+    marginLeft: spacing.md,
+    marginRight: spacing.xs,
   },
   title: {
-    ...typography.rowTitle,
-    fontSize: 15,
+    fontSize: 16,
+    fontWeight: '600',
     color: colors.textPrimary,
   },
   subtitle: {
-    ...typography.caption,
+    fontSize: 13,
     color: colors.textSecondary,
+    marginTop: 2,
   },
 });

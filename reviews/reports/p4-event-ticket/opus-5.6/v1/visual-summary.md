@@ -1,6 +1,6 @@
 # 视觉评审汇总：p4-event-ticket / opus-5.6 (v1)
 
-- **去重校准后视觉问题数**：`0/14/2`
+- **去重校准后视觉问题数**：`0/2/8`
 - **原始报告**：[visual-astra.md](visual-astra.md) · [visual-fable.md](visual-fable.md)
 - **对比图**：左为原图，右为实现
 
@@ -14,22 +14,16 @@ None.
 
 ## Medium
 
-1. **Page layout** — 双栏整体下移 20px（顶边 y 68→88），栏间距由 32px 增至 40px，内容总宽由 928px 增至 936px（左右栏各向外移 4px）。 (astra, fable)
-2. **Top navigation** — 主导航左移约 215px（Events x 292→76.5）贴近品牌星标且不再对齐内容栏，Events 变为近黑 `#121416` 选中态，其余项与图标由 `#989A9C` 加深至 `#5C6168`，Create Event 加深至 `#131517`，头像由 24px 增至 32px。 (astra, fable)
-3. **Presented by** — Logo（32→40px）与订阅圆钮（30→36px）偏大，订阅图标由人形加勾变为单勾，简介行距由 21px 增至 23px 且前两行重新折行，地球与箭头图标由浅灰加深至 `#5C6168`。 (astra, fable)
-4. **Hosted By** — 分隔线由标题下方移至上方，头像由 24px 增至 32px，姓名间距拉宽，X 图标加深至 `#5C6168` 并向内缩进约 8px。 (astra, fable)
-5. **Going** — 分隔线由标题下方移至上方，六个头像由 24px 增至 32px，整排堆叠宽度由 95.5px 增至 152px（+59%）。 (astra, fable)
-6. **Utility links** — 链接上方多出一条通栏分隔线，文字由浅灰 `#97999B` 加深至 `#5C6168`，Report Event 被挤出 945px 首屏视口底边不可见。 (astra, fable)
-7. **Featured badge** — 由无边框浅灰圆角矩形（`#ECEEF0`，192×27.5px）变为带 1px `#DCDCE0` 描边的全圆角胶囊（205×28px），地区图标由圆角方形变为圆形，前缀文字与箭头由浅灰加深至 `#5C6168`。 (fable M, astra L)
-8. **Event title** — 字号偏小（约 48→44px），标题由两行（"Ruby SG November / Meetup"）压成单行，下方内容整体上提。 (astra, fable)
-9. **Registration card** — 柔和投影与 12px 圆角变为 1px `#E5E6E8` 描边与 16px 圆角，头像由 40px 增至 44px，倒计时由浅灰无边（132×25.5px）变为白底描边（145×30px、橙色 `#E96D23`→`#B34F0E`），操作按钮高由 30px 增至 36px 且图文加深，确认文案由约 16px 缩至 14px 且邮箱与取消链接变黑，底栏分隔线变为通栏、高度由 80px 缩至 64px，页脚标题由浅灰 `#97999B` 变为近黑 `#131517`。 (astra, fable)
-10. **About Event** — 分隔线由标题下方移至上方，小标题放大且与下段间距由 24px 拉大至 43.5px，正文行距由 24px 增至 26px 且折行改变，链接由灰字浅下划线变为近黑 `#131517` 加深下划线。 (astra, fable)
-11. **Backdrop** — 遮罩由浅色半透明雾面（画布 `#CED0D1`、封面灰粉 `#B58285`、轮廓清晰）变为压暗磨砂模糊（画布 `#B6B8B9`、封面深红 `#A30D22`、背景文字发虚）。 (astra, fable)
-12. **Modal container** — 弹窗垂直居中下移约 88.5px（顶边 y 142→230.5），尺寸由 340×432.5px 增至 352×485px，顶部多出 "Your Ticket" 标题栏与右上角 × 关闭按钮，表面由微透 `#F8F8F8` 变为纯白 `#FFFFFF`，底部投影变短。 (astra, fable)
-13. **QR frame** — 二维码由 200×200px 放大至 240×240px（+20%），虚线框由 284×275px 增至 304–312×290px，码到框四周留白收窄，2px 浅灰虚线变为 1px 细虚线。 (astra, fable)
-14. **Ticket details** — 活动名由左对齐变为居中且缩小，通栏 2px 点线变为缩进 1px 短虚线，Name/Email 标签由近黑变为 `#5C6168`，两列由等宽截断邮箱变为不等宽且完整展示邮箱。 (astra, fable)
+1. **Top navigation** — 共用弱化变量 `--text-tertiary`（`#6b6f76`）较原图约 `#989a9c`–`#a3a5a6` 明显加深，导致顶栏导航项、时钟及连带的 `Presented by` 箭头与地球、主办人 X、`Contact the Host` / `Report Event`、`Featured in`、场地外链箭头和 `Get Ready for the Event` 弱化层级变平；品牌星标略小（约 16×16 对 19.5×19 px），`Events`、`Calendars` 与铃铛图标轮廓不同，时钟右移约 4.5 px。 (astra, fable)
+2. **Registration card** — 倒计时强调色由亮橙约 `#ed753a` 变为暗棕橙 `#b44d0e`，胶囊宽约 5 px；钱包图标带 `#1f2328` 深色描边且条纹更饱和，扫码图标内部改为圆点；取消链接下划线偏低 2.5 px（y 562.5→565）且加深（`#e7e6e9`→`#d3d5d8`）。 (astra, fable)
 
 ## Low
 
-1. **Event cover** — 圆角由约 12px 增至 16px，四周粉色环境光晕明显变淡。 (astra, fable)
-2. **Schedule & venue rows** — 日期与定位图块主体由透明底变为纯白 `#FFFFFF`，日期数字由灰加深至近黑，图块与文字间距由 16px 缩至 12px，外链箭头加深。 (astra, fable)
+1. **Presented by** — 订阅图标笔画更粗且轮廓不同（15×13 对 13×14 px），`Presented by` 标签略宽（73→76 px），社区名后箭头间距多 2.5 px（7→9.5 px）。 (astra, fable)
+2. **Featured badge** — 文字略宽约 5%，胶囊总宽由 192 px 增至 197 px，右侧箭头右移约 5.5 px。 (astra, fable)
+3. **Event title** — 字形略高略重，`y`/`p` 下伸部深 2.5–3 px，换行与位置一致。 (astra, fable)
+4. **Schedule & venue rows** — `NOV` 月份标签宽 17.5→20 px，定位针窄 17→15 px，外链箭头 8→7 px。 (astra, fable)
+5. **About Event** — `Rails 8` 小标题宽 355→345 px，正文跨行链接与下划线略深（`#e1e3e5`→`#d3d5d8`）。 (astra)
+6. **Modal container** — 底部投影偏浅且衰减更快，左侧表面透出背景红色更少（`#f7f0f0`→`#f7f6f6`）。 (astra, fable)
+7. **QR frame** — 虚线由 4 px / 2 px 变为 6 px / 4 px，二维码主色由 `#131517` 变为纯黑 `#000000`。 (astra, fable)
+8. **Ticket details** — 票面文字笔画略轻，横向分隔点由圆点变为 2×2 小方块。 (astra)

@@ -16,7 +16,7 @@ export function StatusMessage({ title, description, onRetry }: StatusMessageProp
         {title}
       </Text>
       {description ? <Text style={styles.description}>{description}</Text> : null}
-      {onRetry ? <PillButton label="Try again" onPress={onRetry} /> : null}
+      {onRetry ? <PillButton label="Try again" variant="outline" onPress={onRetry} /> : null}
     </View>
   );
 }
@@ -26,7 +26,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
     paddingHorizontal: spacing.xxl,
-    paddingVertical: 64,
+    paddingVertical: 96,
   },
   title: {
     ...typography.sectionTitle,

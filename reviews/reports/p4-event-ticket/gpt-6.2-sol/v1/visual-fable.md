@@ -1,13 +1,8 @@
 ## Coverage
-- 对比了 `reference/` 与 `rendered/` 的两张全屏图，并逐张看过 `compare/` 下的 10 张对比图：`overview-screen-1`、`overview-screen-2`、`s1-header-left`、`s1-header-right`、`s1-left-column-top`、`s1-left-column-bottom`、`s1-right-column-title`、`s1-right-column-card`、`s1-right-column-about`、`s2-modal`。
-- 用 Pillow 和 numpy 在 3024×1890 原图上测量，脚本在 `.scratch/`，数值均已换算为 CSS px：
-  - 画布与遮罩取色，封面红色区域外接框、圆角拟合和四周光晕取色。
-  - 顶栏各元素的水平范围、高度和最深色值。
-  - 左右两栏逐行的外接框，得到每行文字的位置、宽度、字高和颜色。
-  - 卡片、徽章、日期方块、按钮、倒计时胶囊的边界和填充色，用横向和纵向扫描线取得。
-  - 标题字母 R 的大写高度和竖笔宽度，用来推算字号和字重。
-  - 弹窗外接框、圆角、虚线框范围、二维码外接框、弹窗内各行文字位置。
-- 两张图的画布颜色一致，都是 `#f3f5f7`；右栏宽度一致，都约 567px；封面边长 329px 对 328px。这几项没有问题。
+- Compared `reference/screen-1-event-detail.png` vs `rendered/screen-1-event-detail.png` and `reference/screen-2-ticket-modal.png` vs `rendered/screen-2-ticket-modal.png` (all 3024×1890), plus every image in `compare/` (both overviews, `s1-header-left`, `s1-header-right`, `s1-left-column-top`, `s1-left-column-bottom`, `s1-right-column-title`, `s1-right-column-card`, `s1-right-column-about`, `s2-modal`).
+- Measured with Pillow on the full-resolution PNGs (scratch crops in `.scratch/`); all values below are CSS px (image px ÷ 2). Colours are the darkest pixel of the glyph/stroke, so text colours are approximate (≈).
+- Measurements taken: canvas and scrim colours; cover bounding box, corner profile and glow samples on all four sides; column edges; bounding boxes (x, y, width, height) and colour of every nav item, left-column row, badge, title line, schedule/venue row, card row, card border and About line; modal box, corner profile, surface/shadow samples, QR box, dash patterns and every text run in the modal.
+- Components with no reportable difference: **Page layout** (canvas `#f3f5f7` both; left column x 292–622, right column x 654–1220, cover top y 68, right column top y 73 in both), **Event cover** (330×330 at 292,68 in both; identical corner profile; glow samples within ~3 levels), **Backdrop** (scrim `#ced0d1` vs `#d0d0d1`; page content under the scrim is equally sharp in both crops).
 
 ## Findings
 
@@ -15,111 +10,64 @@
 None.
 
 ### Medium
-1. **[Page layout] 两栏间距翻倍，内容整体下移** (`compare/overview-screen-1.png`, `src/app/page.tsx:28`)
-   - **Evidence**: 参考图左栏 x 292.5–621.5，右栏 x 654–1220.5，栏间距 32.5px，内容总宽 928px。候选图左栏 x 273–601，右栏 x 672.5–1239.5，栏间距 71.5px，内容总宽 966.5px。左栏因此左移 19.5px，右栏右移 18.5px。两栏起始高度：参考图封面顶 y 68.5、徽章顶 y 68；候选图都在 y 106，下移 37.5px。
-   - **Impact**: 封面和正文之间空出一条明显更宽的空白，首屏内容整体靠下，底部少显示约 38px 的内容。
+1. **[Top navigation] Wrong brand mark and nav items rendered a full tone darker** (`compare/s1-header-left.png`, `compare/s1-header-right.png`, `src/features/event/site-header.tsx:21`, `:23`)
+   - **Evidence**: Brand mark is a solid four-point sparkle in the reference (18.5×19 at x 17, ≈`#989a9c`) but an outlined gem in the candidate (17×16, ≈`#5b6067`). Events / Calendars / Discover icons and labels, the clock, search and bell are ≈`#989a9c`–`#9b9a9d` in the reference and ≈`#5c6168` in the candidate, so the muted nav reads at the same strength as Create Event (≈`#585a5c` vs `#5c6168`, which does match). Icon silhouettes also differ: Events is a 16×14 rounded ticket in the reference vs a 15×11 notched ticket; the calendar and bell glyphs are different drawings. Clock and Create Event sit 3–4 px further left (x 1178.5 → 1175.5, 1307.5 → 1303.5). Viewer avatar matches (24×24 at x 1472).
+   - **Impact**: The header shows a different logo and loses the faded/tertiary look; the whole bar is visibly heavier than the reference.
 
-2. **[Top navigation] 顶栏收进居中容器，加了分隔线，颜色整体变深** (`compare/s1-header-left.png`, `src/features/event/site-header.tsx:9`)
-   - **Evidence**: 
-     - 品牌图标：参考图 x 17–35.5，18.5px，浅灰 `#989a9c`；候选图 x 135–157，22px，实心近黑 `#121416`，右移 118px。
-     - 导航项：参考图 Events 起点 x 292，与内容左边对齐，三项都是浅灰 `#9a999c`；候选图 Events 起点 x 192.5，Events 是近黑 `#131517` 的选中态，图标从票券形换成了叠层形，另两项是 `#5c6168`。
-     - 右侧一组：参考图头像右边 x 1496，距视口右边 16px；候选图 x 1387.5，距右边 124.5px。时钟起点 x 1178.5 → 1010，颜色 `#989a9c` → `#5c6168`。Create Event 颜色 `#585a5c` → `#131517`，字重更粗。
-     - 搜索和通知图标：15px → 16–18px，颜色 `#999b9d` → `#525252`，两者间距 17.5px → 28px。
-     - 头像：24px → 34px，大了 42%。
-     - 顶栏内容的垂直中心 y 26 → 32；候选图在 y 64 多了一条通栏分隔线 `#e1e3e5`，参考图没有。
-   - **Impact**: 参考图的顶栏是铺满全宽、很淡的一行；候选图是居中、带底线、黑色加重的一条导航，一眼就能看出不一样。
+2. **[Utility links] Links too dark and packed closer together** (`compare/s1-left-column-bottom.png`, `src/features/event/message-dialogs.tsx:17`, `src/features/event/event-sidebar.tsx:78`)
+   - **Evidence**: Contact the Host / Report Event are ≈`#97999b`–`#999b9d` in the reference and ≈`#5c6168` in the candidate (same tone as the body copy above them). Contact the Host top is y 847.5 → 843.5 (4 px up); Report Event top is y 876 → 867.5 (8.5 px up); line pitch 28.5 → 24 px. Text widths match (x 292.5–404 and 293–377 in both).
+   - **Impact**: The two links read as normal secondary text instead of faint footer links, and the pair sits higher and tighter.
 
-3. **[Presented by] 图标、名称字号、订阅按钮和描述换行都不一致** (`compare/s1-left-column-top.png`, `src/features/event/event-community.tsx:18`)
-   - **Evidence**: 
-     - 社区图标 32px → 40px，大了 25%。
-     - 社区名称：参考图 16px 中等字重，宽约 127px；候选图 14px 半粗，宽约 116px。
-     - 订阅按钮：参考图是 30px 的半透明灰圆，图标是带对勾的人形，颜色 `#585556`；候选图是 36px 的 `#e8e8e9` 圆，图标是响铃，颜色 `#262626`。
-     - 描述文字：字号都是 14px，行距 21px → 23px。参考图换行为 “…Join us / …and make / new friends.”，候选图为 “…Join / …Ruby and / make new friends.”。
-     - 网站图标：参考图 15px，`#989a9c`，贴左边 x 292.5；候选图 16px，`#5b6067`，向右缩进 7.5px；与描述的间距 15.5px → 22px。
-   - **Impact**: 订阅按钮变成另一种图标，社区名变小变粗，描述每行断在不同的词上。
-
-4. **[Hosted By] 标题变黑变粗，分隔线从标题下方移到标题上方** (`compare/s1-left-column-bottom.png`, `src/features/event/event-community.tsx:40`)
-   - **Evidence**: 
-     - 标题：参考图灰色 `#5d6165` 中等字重；候选图近黑 `#131517` 半粗。
-     - 分隔线：参考图在标题下方 10.5px 处，y 617.5；候选图在标题上方 16.5px 处，y 647，标题下方没有线。标题到第一行主持人的距离 27px → 12px。
-     - 主持人头像 24px → 28px；姓名 16px → 14px，“Johansson” 宽 79px → 72px；行距 38.5px → 40px。
-     - X 图标：参考图 13px，`#999b9d`，贴右边；候选图是 10.5px 的 𝕏 字符，`#5c6168`，离栏右边 10px。
-   - **Impact**: 区块从“灰色小标签加下划线”变成“上方横线加黑色粗标题”，层级关系反了；姓名明显变小。
-
-5. **[Going] 标题和分隔线样式同样反了，头像组明显变大** (`compare/s1-left-column-bottom.png`, `src/features/event/event-community.tsx:63`)
-   - **Evidence**: 
-     - 标题：参考图灰色 `#5c6064`，分隔线在标题下方 y 751.5；候选图近黑 `#131517` 半粗，分隔线在标题上方 y 780，下方没有线。
-     - 头像组：参考图单个 24px，整组宽 95.5px，相邻间隔约 14px；候选图单个 30px，整组宽 140px，相邻间隔 22px。高度大 25%，宽度大 47%。
-     - 摘要文字两边一致，都是 14px 灰色。
-   - **Impact**: 头像组占的宽度接近参考图的一倍半，标题比参考图抢眼。
-
-6. **[Utility links] 两个链接由上下排列变成并排，字变小、颜色变深** (`compare/s1-left-column-bottom.png`, `src/features/event/event-community.tsx:75`)
-   - **Evidence**: 参考图两个链接上下排列，y 847.5 和 y 876，行距 28.5px，贴左边 x 292.5，14px，浅灰 `#97999b`，“Contact the Host” 宽 111.5px。候选图两个链接在同一行 y 921，x 280.5–474.5，向右缩进 7.5px，12px，深灰 `#525252`，“Contact the Host” 宽约 96px。
-   - **Impact**: 参考图是两行很淡的辅助链接，候选图是一行更小更黑的链接，排列方式不同。
-
-7. **[Featured badge] 徽章底色、边框和形状都不对** (`compare/s1-right-column-title.png`, `src/features/event/event-overview.tsx:33`)
-   - **Evidence**: 参考图是 191×27.5px 的圆角矩形，填充 `#eceeef`，比画布深，没有边框；图标是 16.5px 的圆角方形，左内边距 6px；“Featured in” 是浅灰 `#9d9fa0`。候选图是 194×26px 的全圆角胶囊，填充 `#f8f8fa`，比画布浅，带 1px `#e6e7e9` 边框；图标是 17px 圆形，左内边距 11px；“Featured in” 是 `#5c6168`。
-   - **Impact**: 灰底方角标签变成了白底描边的胶囊，图标也从方变圆。
-
-8. **[Event title] 标题更大、更粗、字距更紧** (`compare/s1-right-column-title.png`, `src/features/event/event-overview.tsx:40`)
-   - **Evidence**: 字母 R 的大写高度 34.5px → 38px，对应字号约 48px → 52px。R 的竖笔宽 6.25px → 7.75px，粗了 24%，相当于半粗变成粗体。第一行宽 416px → 449px，R 的字宽 27px → 30px，字距明显更紧。行距 55.5px → 56.5px，颜色 `#060c11` → `#131417`。换行位置一致，都是两行。
-   - **Impact**: 标题看起来更重、更挤，比参考图更抢眼。
-
-9. **[Registration card] 倒计时胶囊换了色系，字号层级和底部一行与参考图不符** (`compare/s1-right-column-card.png`, `src/features/event/registration-card.tsx:25`)
-   - **Evidence**: 
-     - 倒计时胶囊：参考图填充灰色 `#eff1f3`，无边框，标签灰色 `#676b6e`，顶边与头像顶对齐；候选图填充米黄 `#fffbeb`，带 `#f2e6d4` 边框，标签为深棕色，相对头像垂直居中。
-     - 头像 40px → 44px。
-     - 标题 “You’re In”：宽 85px → 102px，字高 16.5px → 19.5px，大了约 20%，字重更粗；撇号从弯引号变成直引号。
-     - 确认信息：参考图 16px，单行宽 520px，邮箱与正文同为灰色、字重略粗；候选图 14px，宽 473px，邮箱是近黑 `#131517`。
-     - 按钮行：按钮高 30px → 36px，图标按钮 29px → 36px，填充 `#f0eff2` → `#eaeaeb`，文字和图标从灰色 `#555758` 变成深色 `#1f2328`。Invite a Friend 的图标从转发箭头换成三点分享；二维码和钱包图标的造型也不同，钱包图标更大并带深色描边。
-     - 取消报名一行：参考图 14px，宽 460px，链接与正文同色、下划线很淡；候选图 12px，宽 405.5px，链接是近黑 `#121416`、实线下划线。
-     - 卡内分隔线：参考图两端各缩进约 17px；候选图贯通卡片全宽。
-     - 底部一行：参考图没有前置图标，标题 16px 浅灰 `#97999b`，宽 183px，副标题 14px 浅灰，箭头 `#9a9c9e`，整行高约 82px；候选图多了一个 18px 的对勾圆圈图标，标题 14px 半粗近黑 `#131517`，宽 160.5px，副标题 12px `#5c6168`，箭头 `#5c6168`，整行高约 57px。
-     - 卡片整体高度 302.5px → 295.5px。
-   - **Impact**: 卡片右上角出现参考图没有的黄色胶囊，标题更大而正文更小，底部那行从淡灰的弱提示变成带图标的黑色粗体行，卡片内的强弱关系和参考图不同。
-
-10. **[About Event] 正文变小变灰，标题和分隔线的顺序反了** (`compare/s1-right-column-about.png`, `src/features/event/about-event.tsx:7`)
-    - **Evidence**: 
-      - 标题：参考图灰色 `#5a5e61`，分隔线在标题下方 y 715.5；候选图近黑 `#131517` 半粗，分隔线在标题上方 y 730.5，标题下方没有线。
-      - 正文：参考图 16px，行距 24px，近黑 `#03070a`；候选图 14px，行距约 23px，灰色 `#5c6168`。第一句宽 448.5px → 411px，窄了 8%。
-      - 小标题：参考图的粗体小标题与下一行同属一段，行距 24px；候选图把它拆成独立一段，到下一行的距离是 35px。
-      - 链接：参考图是灰色 `#61686c` 配很淡的下划线；候选图是近黑 `#131517` 配实线下划线。
-      - 标题到正文首行的距离 34px → 20px；段落间距 44px → 35px。
-    - **Impact**: 参考图里正文是黑色主文字、链接是灰色；候选图正好相反，正文发灰变小，链接和小标题反而最黑。
-
-11. **[Backdrop] 遮罩更暗，并且给页面加了模糊** (`compare/overview-screen-2.png`, `src/components/ui/dialog.tsx:20`)
-    - **Evidence**: 遮罩下的画布：参考图 `#ced0d1`，候选图 `#b6b8b9`，暗了约 24 个色阶。遮罩下的封面红色：参考图被冲淡成粉色 `#b58285`，候选图仍是饱和的暗红 `#a30d22`。遮罩下的标题文字：参考图被提亮到约 `#686a6c`，边缘清晰，没有模糊；候选图的页面文字全部被模糊。
-    - **Impact**: 参考图的背景像蒙了一层浅色薄纱，文字仍清晰可读；候选图的背景变暗变糊，封面保持深红。
-
-12. **[Modal container] 多了标题栏和关闭按钮，弹窗位置偏下、尺寸偏大** (`compare/s2-modal.png`, `src/features/event/ticket-pass.tsx:25`)
-    - **Evidence**: 
-      - 参考图弹窗 x 586–926，y 143–573，尺寸 340×430px，没有标题栏，也没有关闭按钮。
-      - 候选图弹窗 x 580–932，y 240–706，尺寸 352×466px，顶部多了 “Ticket QR Code” 标题和 X 关闭按钮；弹窗顶边到虚线框的距离 28px → 67.5px。
-      - 位置：参考图顶边 y 143，垂直中心 y 358，偏上；候选图垂直居中在 y 473，顶边下移 97px。
-      - 表面：参考图约 `#f8f8f8`，盖住封面的部分带淡粉色 `#f6efef`，略微透明；候选图是不透明的纯白 `#ffffff`。
-      - 两边圆角都约 16px，没有差别。
-    - **Impact**: 候选弹窗多出一条标题栏和关闭按钮，整体明显更靠下、更高。
-
-13. **[QR frame] 虚线框把标题和姓名邮箱也框了进去，二维码偏大** (`compare/s2-modal.png`, `src/features/event/ticket-pass.tsx:35`)
-    - **Evidence**: 参考图虚线框只包住二维码，x 614–898，y 171–446，尺寸 284×275px；二维码 200×200px，四周留白约 37–42px。候选图虚线框 x 600–912，y 307.5–686.5，尺寸 312×379px，把二维码、活动标题和姓名邮箱全部包在里面；二维码 216×216px，大了 8%。虚线：参考图线宽约 2px，短划之间间隔较大，颜色 `#e2e0e1`；候选图线宽 1px，短划更密，颜色 `#dcdddd`。
-    - **Impact**: 参考图是“框里只有二维码，文字在框外”；候选图是一张把所有内容框住的票面，结构不同。
-
-14. **[Ticket details] 标题居中变小，标签变灰变小，分隔线样式不同** (`compare/s2-modal.png`, `src/features/event/ticket-pass.tsx:49`)
-    - **Evidence**: 
-      - 活动标题：参考图左对齐在 x 615，约 18px，宽 230px，位于虚线框下方；候选图水平居中，14px，位于虚线框内。
-      - 分隔线：参考图是贯通弹窗全宽的点线，y 502；候选图是只在虚线框内的短划线。
-      - Name 和 Email 标签：参考图 14px 近黑 `#0a0a0a`；候选图 12px 灰色 `#5c6168`。
-      - 值：参考图约 16px，字高 13px；候选图 14px。
-      - 邮箱截断：参考图显示 “alexsmith.mobbi...”，候选图显示 “alexsmith.mobbin...”，多露出一个字母。
-    - **Impact**: 标题从左对齐的大字变成居中的小字，标签和值都小了一号，信息区看起来更弱。
+3. **[Registration card] Footer row not muted, email not emphasised, different action icons and countdown accent** (`compare/s1-right-column-card.png`, `src/features/event/registration-card.tsx:28`, `:33`, `:37`, `:42`, `src/features/event/reminder-dialog.tsx:61`, `src/features/event/ticket-controls.tsx:34`, `:96`, `src/features/event/message-dialogs.tsx:33`, `src/features/event/registration-controls.tsx:30`)
+   - **Evidence**:
+     - Readiness footer row: heading ≈`#97999b` → `#5c6168`, sub-line ≈`#989a9c` → `#5c6168`, chevron ≈`#9a9c9e` → `#5c6168`; chevron centre y 621.5 → 618 and x 1192.5 → 1190; text inset x 671.5 → 673.5.
+     - Confirmation message: the email is set in a heavier weight in the reference (email run 233 px wide, line ends x 1193) and in the same regular weight as the sentence in the candidate (218.5 px, line ends x 1176.5).
+     - Countdown pill: value ≈`#e96d23` (bright orange) → `#a34b12` (dark brown-orange); pill text glyph height 10.5 → 9.5 px and pill 131.5 → 126 px wide; fill `#eff1f3` → `#eceff1`.
+     - Action row icons: QR button shows a 2×2 QR-grid glyph vs a scan-frame glyph; wallet button shows a flat coloured card stack vs a dark-outlined (`#1f2328`) wallet; Invite a Friend uses an outlined share arrow (13×11.5) vs a thin forward arrow (11.5×8.5). Button widths 149 → 151 (Add to Calendar) and 135 → 139 (Invite a Friend); row top y 502 → 500.
+     - Heading: typographic apostrophe in "You’re In" vs straight apostrophe; heading 85 → 89 px wide.
+     - Cancellation line: link underline ≈`#e7e6e9` (barely visible) → `#929ba2`; line 460 → 470.5 px wide; top y 548.5 → 546.
+     - Surface: reference edge is a soft ≈`#ebedee` line with a ~2 px shadow falloff; candidate has a crisper `#e5e6e8` 1 px border. Card height 302 → 299 px (bottom y 663 → 660); attendee avatar 42 → 40 px; divider y 581 → 578.
+   - **Impact**: The "Get Ready for the Event" row looks like active primary content instead of a faded footer, the email no longer stands out in the confirmation sentence, the three action icons are recognisably different, and the countdown accent is a darker colour.
 
 ### Low
-1. **[Event cover] 圆角偏大，光晕偏弱，多了一圈细边** (`compare/s1-left-column-top.png`, `src/features/event/event-overview.tsx:20`)
-   - **Evidence**: 圆角按边缘拟合，参考图约 12px，候选图约 20px。光晕：参考图在封面下方 7.5px 处是 `#f3cbcf`，下方 17px 处是 `#f2d6d8`，左侧 10px 处是 `#f1dce1`，红色明显且偏向下方；候选图对应位置是 `#f1e9ec`、`#f2ecef`、`#f2eaed`，很淡且四周均匀。候选图封面外沿有一圈 1px 的 `#dfd7db` 细边，参考图没有。封面尺寸 329px 对 328px，一致。
-   - **Impact**: 并排看时封面的角更圆，下方那片红色光晕几乎看不到。
+1. **[Presented by] Heavier community name, darker chevron and globe, block shifted up** (`compare/s1-left-column-top.png`, `src/features/event/event-sidebar.tsx:26`, `:27`, `:33`, `:37`, `src/features/event/subscription-toggle.tsx:31`)
+   - **Evidence**: Community name 127 → 132 px wide with visibly thicker strokes; chevron ≈`#9f9c9d` → `#5c6168` and x 471 → 478.5; website globe ≈`#989a9c` → `#5b6067`, y 547 → 543.5; description lines y 478/499/520 → 475/496/517 (3 px up, same 21 px pitch and wrapping); subscribe glyph is a different person-check drawing (13×14 → 15×14), button fill `#ece7e9` → `#e8e9eb`, 2 px higher.
+   - **Impact**: The community name looks bolder and the small icons darker; visible only side by side.
 
-2. **[Schedule & venue rows] 日期方块的文字和主文字偏黑偏粗** (`compare/s1-right-column-title.png`, `src/features/event/event-overview.tsx:46`)
-   - **Evidence**: 日期方块都是 40px。参考图月份条 `#e6e5e8`，“NOV” 灰色 `#65676b`，“13” 灰色 `#666869` 常规字重，下半部分透明；候选图月份条 `#eeecf0`，“NOV” 和 “13” 都是近黑 `#141518` 半粗，下半部分填充 `#f7f7f9`。地点方块：参考图透明，图标 `#6c6c6e`；候选图填充 `#f7f7f9`，图标 `#5c6168`。主文字 “Wednesday, November 13” 宽 195.5px → 204.5px，字重更粗。地点名后的箭头从浅灰变成近黑。两行间距 18px → 16px。
-   - **Impact**: 并排看时日期数字和箭头更黑更粗，方块多了一层浅色底。
+2. **[Hosted By] Looser host names and smaller, darker X icon** (`compare/s1-left-column-bottom.png`, `src/features/event/event-sidebar.tsx:51`, `:56`)
+   - **Evidence**: "Ted Johansson" 110 → 115 px wide, "Onur Ozer" 75.5 → 78 px (same 12.5 px glyph height, so looser tracking); X icon 14.5×13 ≈`#999b9d` → 10.5×10.5 ≈`#5c6168`; rows 1–1.5 px higher. Heading, divider and 24 px avatars match.
+   - **Impact**: Names are slightly wider and the X link is smaller but darker.
 
-COUNTS: H=0 M=14 L=2
+3. **[Going] Avatar stack smaller without light ring; summary text wider** (`compare/s1-left-column-bottom.png`, `src/features/event/event-sidebar.tsx:72`, `:75`)
+   - **Evidence**: Visible avatar size 26 → 24 px (stack 96.5×26 → 94×24); the reference shows a ~2 px light ring (≈`#f0f0f0`) separating overlapping avatars, the candidate's ring is ~1 px; summary text 223.5 → 230 px wide; stack and summary 1.5–2 px higher.
+   - **Impact**: The avatar stack looks slightly smaller and less separated.
+
+4. **[Featured badge] Darker label and chevron, wider pill** (`compare/s1-right-column-title.png`, `src/features/event/event-details.tsx:14`, `:18`)
+   - **Evidence**: "Featured in" ≈`#919395` → `#5c6168`; chevron ≈`#969899` → `#5c6168` and x 829 → 834; pill width 192 → 197 px (right edge x 846 → 851); fill `#edeff1` → `#eaedef`. Icon, region text and 28 px height match.
+   - **Impact**: The muted half of the label has less contrast with "Singapore" than in the reference.
+
+5. **[Event title] Heavier, slightly larger title, 2 px lower** (`compare/s1-right-column-title.png`, `src/features/event/event-details.tsx:20`)
+   - **Evidence**: Vertical stem of "M" 5.5 → 7 px thick; line height of glyphs 43.5 → 45 px; first line top y 114 → 116, line pitch 55.5 → 54.5 px; line width (x 657–1072) and the two-line break are unchanged.
+   - **Impact**: The title is a touch bolder and sits slightly lower.
+
+6. **[Schedule & venue rows] Bolder primary text, darker arrow, venue row 2 px lower** (`compare/s1-right-column-title.png`, `src/features/event/event-details.tsx:31`, `:40`, `:41`)
+   - **Evidence**: Date line 191 → 199.5 px wide and "ARC 380" 66 → 68.5 px (heavier weight); external-link arrow ≈`#a6aaab` 8×8 → ≈`#5c6067` 7×7; venue tile top y 295 → 297, pin glyph 17×20 → 16×19. Calendar tile (40 px at 654,238) and secondary text match.
+   - **Impact**: Date and venue names look bolder and the arrow is no longer faint.
+
+7. **[About Event] Stronger link underline, narrower subheading** (`compare/s1-right-column-about.png`, `src/features/event/event-details.tsx:68`, `:78`)
+   - **Evidence**: Link underline ≈`#dcdedf` → `#9da6ad` (link text tone matches, ≈`#64686c` vs `#5c6168`); subheading 355 → 341.5 px wide (4% narrower); body lines ~1% narrower (448.5 → 444.5 px), wrapping unchanged. Line pitches (45.5 / 44 / 24 px) match; the ~3.5 px upward shift of the section is knock-on from the shorter registration card.
+   - **Impact**: Links look underlined rather than faintly ruled, and the bold subheading is slightly narrower.
+
+8. **[Modal container] Opaque surface instead of translucent glass** (`compare/s2-modal.png`, `src/features/event/ticket-controls.tsx:39`)
+   - **Evidence**: Reference surface picks up what is behind it (pink tint `#f6efef`–`#f7f0f0` over the cover at x 588–616, faint ghosting near the top edge); candidate is flat `#f8f8f8` everywhere. Height 431 → 430 px. Position (586,142), 340 px width, corner profile and shadow falloff match; no extra chrome in either.
+   - **Impact**: The modal looks slightly flatter where it overlaps the red cover.
+
+9. **[QR frame] Coarser dash pattern and pure-white QR tile** (`compare/s2-modal.png`, `src/features/event/ticket-controls.tsx:54`, `:55`)
+   - **Evidence**: Dashed border is 4 px dash / 2 px gap in the reference and 6 px dash / 4 px gap in the candidate (`#e9e9e9` vs `#e7e7e7`). QR image light modules are `#f9fbfa` and dark modules `#131517` in the reference (blends with the surface) vs `#ffffff` / `#000000` in the candidate, so a white 200×200 square is visible on the `#f8f8f8` surface. Frame box (x 614–898, y 170–446) and QR box (200×200 at 656,208) match.
+   - **Impact**: The frame outline looks more broken up and the QR sits on a faintly visible white tile.
+
+10. **[Ticket details] Bolder title and values, earlier email truncation** (`compare/s2-modal.png`, `src/features/event/ticket-controls.tsx:66`, `:75`, `:80`)
+   - **Evidence**: Event title top y 468.5 → 466.5 with thicker strokes (same 230 px width); "Alex Smith" 78 → 81 px wide (heavier weight); email value ends x 894 showing "alexsmith.mobbi…" vs x 888 showing "alexsmith.mob…". Dotted divider and Name / Email labels match in position and size.
+   - **Impact**: Text in the ticket block is slightly heavier and two fewer characters of the email are visible.
+
+COUNTS: H=0 M=3 L=10

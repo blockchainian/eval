@@ -1,84 +1,87 @@
+import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
 import { HapticPressable } from '@/components/ui/haptic-pressable';
-import { SaveButton } from '@/components/ui/save-button';
-import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { colors } from '@/theme';
-import type { SearchResultItem } from '@/types/music';
+import { colors, spacing } from '@/theme';
 
-interface SearchResultRowProps {
-  result: SearchResultItem;
-  onOpenMenu: () => void;
-  onToggleSave: () => void;
+export interface SearchResultRowProps {
+  artwork: ReactNode;
+  title: string;
+  titleBadge?: ReactNode;
+  subtitle: string;
+  onPress?: () => void;
+  children: ReactNode;
 }
 
-export function SearchResultRow({ result, onOpenMenu, onToggleSave }: SearchResultRowProps) {
+export function SearchResultRow({
+  artwork,
+  title,
+  titleBadge,
+  subtitle,
+  onPress,
+  children,
+}: SearchResultRowProps) {
+  const summary = (
+    <>
+      {artwork}
+      <View style={styles.text}>
+        <View style={styles.titleLine}>
+          <Text numberOfLines={1} style={styles.title}>
+            {title}
+          </Text>
+          {titleBadge}
+        </View>
+        <Text numberOfLines={1} style={styles.subtitle}>
+          {subtitle}
+        </Text>
+      </View>
+    </>
+  );
+
   return (
     <View style={styles.row}>
-      <Image source={IMAGE_ASSETS[result.imageKey]} style={styles.cover} contentFit="cover" />
-
-      <View style={styles.text}>
-        <Text style={styles.title} numberOfLines={1}>
-          {result.title}
-        </Text>
-        <Text style={styles.subtitle} numberOfLines={1}>
-          {result.subtitle}
-        </Text>
-      </View>
-
-      <View style={styles.actions}>
-        {result.hasOverflowMenu ? (
-          <HapticPressable
-            haptic
-            accessibilityLabel={`More options for ${result.title}`}
-            onPress={onOpenMenu}
-            style={styles.menuButton}
-          >
-            <SymbolView name="ellipsis" tintColor={colors.textSecondary} size={20} />
-          </HapticPressable>
-        ) : null}
-        <SaveButton itemTitle={result.title} isSaved={result.isSaved} onPress={onToggleSave} />
-      </View>
+      {onPress ? (
+        <HapticPressable
+          accessibilityLabel={`${title}, ${subtitle}`}
+          onPress={onPress}
+          style={styles.summary}
+        >
+          {summary}
+        </HapticPressable>
+      ) : (
+        <View style={styles.summary}>{summary}</View>
+      )}
+      {children}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingLeft: 16,
-    paddingRight: 8,
   },
-  cover: {
-    width: 48,
-    height: 48,
-    borderRadius: 3,
+  summary: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
   },
   text: {
     flex: 1,
-    gap: 2,
+    gap: 3,
+  },
+  titleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   title: {
+    flexShrink: 1,
     color: colors.textPrimary,
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: 16,
   },
   subtitle: {
     color: colors.textSecondary,
     fontSize: 13,
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  menuButton: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

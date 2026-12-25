@@ -7,10 +7,24 @@
   --surface-control: #eeedf1;
   --text-primary: #131517;
   --text-secondary: #5c6168;
-  --text-tertiary: #878c94;
+  --text-muted: #6b7078;
   --border-subtle: rgba(19, 21, 23, 0.08);
   --accent-event: #d9132d;
-  --accent-countdown: #b05010;
+  --accent-countdown: #a94b0d;
+}
+
+@theme inline {
+  --color-canvas: var(--surface-canvas);
+  --color-card: var(--surface-card);
+  --color-elevated: var(--surface-elevated);
+  --color-control: var(--surface-control);
+  --color-ink: var(--text-primary);
+  --color-soft: var(--text-secondary);
+  --color-muted: var(--text-muted);
+  --color-line: var(--border-subtle);
+  --color-event: var(--accent-event);
+  --color-countdown: var(--accent-countdown);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
 }
 
 body {
@@ -18,4 +32,15 @@ body {
   color: var(--text-primary);
   font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.011em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

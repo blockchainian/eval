@@ -27,12 +27,13 @@ export function DialogBackdrop({
 
 export function DialogContent({
   className,
+  backdropClassName,
   children,
   ...props
-}: ComponentProps<typeof BaseDialog.Popup>) {
+}: ComponentProps<typeof BaseDialog.Popup> & { backdropClassName?: string }) {
   return (
     <DialogPortal>
-      <DialogBackdrop />
+      <DialogBackdrop className={backdropClassName} />
       <BaseDialog.Popup
         data-slot="dialog-content"
         className={cn(
