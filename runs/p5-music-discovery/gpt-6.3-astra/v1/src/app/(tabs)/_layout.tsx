@@ -1,5 +1,6 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { Tabs } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { StyleSheet } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { colors } from '@/theme';
 
@@ -16,14 +17,15 @@ export default function TabsLayout() {
         tabBarActiveTintColor: colors.textPrimary,
         tabBarInactiveTintColor: colors.textSecondary,
         tabBarStyle: { position: 'absolute', backgroundColor: 'transparent', borderTopWidth: 0 },
-        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '500' },
         tabBarBackground: () => (
           <LinearGradient
-            colors={['transparent', 'rgba(16,15,17,0.94)', '#100F11']}
-            locations={[0, 0.37, 0.7]}
-            style={{ position: 'absolute', top: -38, bottom: 0, left: 0, right: 0 }}
+            colors={['#14111500', colors.background]}
+            style={[StyleSheet.absoluteFill, { top: -64 }]}
+            locations={[0, 0.58]}
           />
         ),
+        tabBarIconStyle: { marginTop: -3 },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '400', marginBottom: -1 },
       }}
     >
       <Tabs.Screen
@@ -31,7 +33,7 @@ export default function TabsLayout() {
         options={{
           title: 'Home',
           tabBarIcon: ({ color, size }) => (
-            <SymbolView name="house.fill" tintColor={color} size={size} />
+            <SymbolView name="house" tintColor={color} size={size + 2} />
           ),
         }}
       />
@@ -40,7 +42,7 @@ export default function TabsLayout() {
         options={{
           title: 'Search',
           tabBarIcon: ({ color, size }) => (
-            <SymbolView name="magnifyingglass" tintColor={color} size={size} />
+            <SymbolView name="magnifyingglass" weight="semibold" tintColor={color} size={size + 2} />
           ),
         }}
       />
@@ -49,7 +51,7 @@ export default function TabsLayout() {
         options={{
           title: 'Your Library',
           tabBarIcon: ({ color, size }) => (
-            <SymbolView name="books.vertical.fill" tintColor={color} size={size} />
+            <SymbolView name="books.vertical" tintColor={color} size={size + 3} />
           ),
         }}
       />
@@ -58,7 +60,7 @@ export default function TabsLayout() {
         options={{
           title: 'Create',
           tabBarIcon: ({ color, size }) => (
-            <SymbolView name="plus" tintColor={color} size={size} />
+            <SymbolView name="plus" tintColor={color} size={size + 3} />
           ),
         }}
       />

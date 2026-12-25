@@ -1,4 +1,4 @@
-# Blind Visual Fidelity Review Prompt — `p5-music-discovery` / `p5-music-discovery-hl`
+# Blind Visual Fidelity Review Prompt — `p5-music-discovery`
 
 You are performing a strict, independent, **blind** visual fidelity review of a single anonymized candidate implementation of the three-screen iOS music discovery flow (`Search Home`, `Search Results`, and `Artist Profile`). Judge only how closely the candidate's rendered iOS screens match the original reference screens.
 

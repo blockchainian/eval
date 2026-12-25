@@ -1,34 +1,28 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { colors, spacing } from '@/theme';
+import { colors, spacing, typography } from '@/theme';
 import type { AssetKey } from '@/types/music';
 
 export interface ArtistHeroProps {
   name: string;
-  heroImageKey: AssetKey;
+  imageKey: AssetKey;
 }
 
-export function ArtistHero({ name, heroImageKey }: ArtistHeroProps) {
+export function ArtistHero({ name, imageKey }: ArtistHeroProps) {
   return (
     <View style={styles.hero}>
       <Image
-        source={IMAGE_ASSETS[heroImageKey]}
-        contentFit="cover"
-        contentPosition="top"
-        accessible={false}
+        source={IMAGE_ASSETS[imageKey]}
         style={StyleSheet.absoluteFill}
-      />
-      <LinearGradient
-        colors={[colors.artistBackgroundTransparent, colors.artistBackground]}
-        style={styles.gradient}
+        contentFit="cover"
+        accessible={false}
       />
 
       <Text
         accessibilityRole="header"
-        numberOfLines={1}
         adjustsFontSizeToFit
+        numberOfLines={1}
         style={styles.name}
       >
         {name}
@@ -39,21 +33,14 @@ export function ArtistHero({ name, heroImageKey }: ArtistHeroProps) {
 
 const styles = StyleSheet.create({
   hero: {
-    height: 318,
+    width: '100%',
+    aspectRatio: 1179 / 954,
     justifyContent: 'flex-end',
-  },
-  gradient: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 170,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.sm,
   },
   name: {
-    paddingHorizontal: spacing.lg,
-    fontSize: 50,
-    fontWeight: '800',
-    letterSpacing: -1.5,
+    ...typography.heroTitle,
     color: colors.textPrimary,
   },
 });

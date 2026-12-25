@@ -1,13 +1,15 @@
 import type { Metadata } from 'next';
-import { PresentedBy } from '@/features/community/components/presented-by';
-import { AboutEvent } from '@/features/event/components/about-event';
+import { CommunityCard } from '@/features/community/components/community-card';
+import { EventAbout } from '@/features/event/components/event-about';
 import { EventCover } from '@/features/event/components/event-cover';
-import { EventSummary } from '@/features/event/components/event-summary';
-import { EventUtilityLinks } from '@/features/event/components/event-utility-links';
-import { GoingSummary } from '@/features/event/components/going-summary';
-import { HostedBy } from '@/features/event/components/hosted-by';
+import { EventGoing } from '@/features/event/components/event-going';
+import { EventHeadline } from '@/features/event/components/event-headline';
+import { EventHosts } from '@/features/event/components/event-hosts';
+import { EventLogistics } from '@/features/event/components/event-logistics';
 import { SiteHeader } from '@/features/navigation/components/site-header';
 import { RegistrationCard } from '@/features/registration/components/registration-card';
+import { ContactHostDialog } from '@/features/support/components/contact-host-dialog';
+import { ReportEventDialog } from '@/features/support/components/report-event-dialog';
 import { fetchEventDetail, fetchEventTicket, fetchViewer } from '@/lib/api/client';
 
 export const dynamic = 'force-dynamic';
@@ -17,11 +19,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
   return {
     title: event.title,
-    description: `${event.schedule.displayDate} at ${event.venue.name}, ${event.venue.city}`,
+    description: `${event.schedule.displayDate}, ${event.venue.name}, ${event.venue.city}`,
   };
 }
 
-export default async function HomePage() {
+export default async function EventPage() {
   const [viewer, event, ticket] = await Promise.all([
     fetchViewer(),
     fetchEventDetail(),
@@ -32,30 +34,37 @@ export default async function HomePage() {
     <>
       <SiteHeader viewer={viewer} />
 
-      {/* DOM order is the mobile task-first order; the grid moves the sidebar under the cover. */}
-      <main className="mx-auto grid w-full max-w-[1000px] gap-x-8 gap-y-6 px-4 pt-4 pb-16 md:grid-cols-[260px_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:px-8 md:pt-8 lg:grid-cols-[330px_minmax(0,1fr)] lg:gap-x-10">
+      <main className="mx-auto grid max-w-[960px] grid-cols-1 gap-x-8 px-4 pt-4 pb-16 md:grid-cols-[280px_minmax(0,1fr)] md:grid-rows-[auto_1fr] lg:grid-cols-[330px_minmax(0,1fr)]">
         <EventCover
           title={event.title}
-          coverImageUrl={event.coverImageUrl}
+          imageUrl={event.coverImageUrl}
           themeColor={event.themeColor}
         />
 
-        <div className="min-w-0 space-y-6 md:col-start-2 md:row-span-2 md:row-start-1">
-          <EventSummary event={event} />
+        <div className="min-w-0 max-md:mt-6 md:col-start-2 md:row-span-2 md:row-start-1">
+          <EventHeadline title={event.title} featuredIn={event.featuredIn} />
+          <EventLogistics schedule={event.schedule} venue={event.venue} />
           <RegistrationCard
             registration={event.registration}
             ticket={ticket}
             startsInLabel={event.schedule.startsInLabel}
           />
-          <AboutEvent about={event.about} />
+          <EventAbout about={event.about} />
         </div>
 
-        <div className="min-w-0 space-y-6 max-md:border-t max-md:border-hairline max-md:pt-6">
-          <PresentedBy community={event.presentedBy} />
-          <HostedBy hosts={event.hostedBy} />
-          <GoingSummary going={event.going} />
-          <EventUtilityLinks />
-        </div>
+        <aside
+          aria-label="Event organizers and guests"
+          className="relative min-w-0 max-md:mt-8 md:col-start-1 md:row-start-2 md:mt-[23px]"
+        >
+          <CommunityCard community={event.presentedBy} />
+          <EventHosts hosts={event.hostedBy} />
+          <EventGoing going={event.going} />
+
+          <div className="mt-[21px] flex flex-col items-start gap-2">
+            <ContactHostDialog />
+            <ReportEventDialog />
+          </div>
+        </aside>
       </main>
     </>
   );

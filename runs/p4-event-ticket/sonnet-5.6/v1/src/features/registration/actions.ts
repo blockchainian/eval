@@ -2,64 +2,51 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import type { ActionResult } from '@/lib/actions/action-result';
 import {
-  ApiRequestError,
   cancelEventRegistration,
   inviteFriendToEvent,
   restoreEventRegistration,
   updateReminderPreference,
 } from '@/lib/api/client';
+import type { ActionState } from '@/types/action';
+import type { ReminderChannel } from '@/types/event';
 
-const inviteEmailSchema = z
-  .string()
-  .trim()
-  .pipe(z.email('Please enter a valid email address.'));
+const reminderChannelSchema = z.enum(['Email', 'SMS', 'None']);
+const invitedEmailSchema = z.email('Enter a valid email address.');
 
-const reminderChannelSchema = z.enum(['Email', 'SMS', 'None'], {
-  error: 'Choose Email, SMS, or None.',
-});
-
-async function runRegistrationMutation(
-  mutate: () => Promise<unknown>,
-): Promise<ActionResult> {
+async function runMutation(mutate: () => Promise<unknown>, successMessage: string): Promise<ActionState> {
   try {
     await mutate();
-  } catch (error) {
-    if (error instanceof ApiRequestError) {
-      return { ok: false, error: error.message };
-    }
-    throw error;
+  } catch {
+    return { status: 'error', message: 'Something went wrong. Please try again.' };
   }
 
   revalidatePath('/');
-  return { ok: true };
+  return { status: 'success', message: successMessage };
 }
 
-export async function cancelRegistration(): Promise<ActionResult> {
-  return runRegistrationMutation(() => cancelEventRegistration());
+export async function cancelRegistration(): Promise<ActionState> {
+  return runMutation(() => cancelEventRegistration(), 'Registration canceled.');
 }
 
-export async function restoreRegistration(): Promise<ActionResult> {
-  return runRegistrationMutation(() => restoreEventRegistration());
+export async function restoreRegistration(): Promise<ActionState> {
+  return runMutation(() => restoreEventRegistration(), 'Registration restored.');
 }
 
-export async function changeReminderChannel(
-  reminderChannel: string,
-): Promise<ActionResult> {
-  const parsed = reminderChannelSchema.safeParse(reminderChannel);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0].message };
+export async function updateReminder(reminderChannel: ReminderChannel): Promise<ActionState> {
+  const parsedChannel = reminderChannelSchema.safeParse(reminderChannel);
+  if (!parsedChannel.success) {
+    return { status: 'error', message: 'Choose Email, SMS, or None.' };
   }
 
-  return runRegistrationMutation(() => updateReminderPreference(parsed.data));
+  return runMutation(() => updateReminderPreference(parsedChannel.data), 'Reminder updated.');
 }
 
-export async function inviteFriend(email: string): Promise<ActionResult> {
-  const parsed = inviteEmailSchema.safeParse(email);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0].message };
+export async function inviteFriend(_previousState: ActionState, formData: FormData): Promise<ActionState> {
+  const parsedEmail = invitedEmailSchema.safeParse(formData.get('email'));
+  if (!parsedEmail.success) {
+    return { status: 'error', message: parsedEmail.error.issues[0].message };
   }
 
-  return runRegistrationMutation(() => inviteFriendToEvent(parsed.data));
+  return runMutation(() => inviteFriendToEvent(parsedEmail.data), `Invitation sent to ${parsedEmail.data}.`);
 }

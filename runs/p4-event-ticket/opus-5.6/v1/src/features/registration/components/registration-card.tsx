@@ -1,7 +1,6 @@
 import Image from 'next/image';
 import { CancelledRegistration } from '@/features/registration/components/cancelled-registration';
 import { ConfirmedRegistration } from '@/features/registration/components/confirmed-registration';
-import { ReminderSettings } from '@/features/registration/components/reminder-settings';
 import type { EventRegistration, EventTicket } from '@/types/event';
 
 interface RegistrationCardProps {
@@ -10,45 +9,36 @@ interface RegistrationCardProps {
   startsInLabel: string;
 }
 
-export function RegistrationCard({
-  registration,
-  ticket,
-  startsInLabel,
-}: RegistrationCardProps) {
+export function RegistrationCard({ registration, ticket, startsInLabel }: RegistrationCardProps) {
+  const isCancelled = registration.status === 'cancelled';
+
   return (
     <section
       aria-label="Registration"
-      className="overflow-hidden rounded-2xl border border-hairline bg-card"
+      className="mt-6 rounded-xl bg-[var(--surface-card)] px-[19px] pt-[19px] shadow-[0_1px_4px_rgb(19_21_23/0.12)]"
     >
-      <div className="p-4">
-        <div className="flex items-start justify-between gap-3">
-          <Image
-            src={registration.attendeeAvatarUrl}
-            alt={registration.attendeeName}
-            width={44}
-            height={44}
-            className="size-11 rounded-full"
-          />
-          <p className="rounded-full border border-hairline bg-elevated px-2.5 py-1 text-sm text-ink-secondary">
-            Starting in{' '}
-            <span className="font-medium text-countdown tabular-nums">{startsInLabel}</span>
-          </p>
-        </div>
+      <div className="flex items-start justify-between gap-3">
+        <Image
+          src={registration.attendeeAvatarUrl}
+          alt={registration.attendeeName}
+          width={40}
+          height={40}
+          className="rounded-full"
+        />
 
-        <div aria-live="polite" className="mt-3">
-          {registration.status === 'going' ? (
-            <ConfirmedRegistration registration={registration} ticket={ticket} />
-          ) : (
-            <CancelledRegistration />
-          )}
-        </div>
+        {!isCancelled && (
+          <p className="rounded-full bg-[#f1f3f4] px-[9px] text-sm leading-[26px] text-[var(--text-secondary)]">
+            Starting in{' '}
+            <span className="font-medium text-[var(--accent-countdown)]">{startsInLabel}</span>
+          </p>
+        )}
       </div>
 
-      <ReminderSettings
-        title={registration.readiness.title}
-        summary={registration.readiness.summary}
-        reminderChannel={registration.readiness.reminderChannel}
-      />
+      {isCancelled ? (
+        <CancelledRegistration />
+      ) : (
+        <ConfirmedRegistration registration={registration} ticket={ticket} />
+      )}
     </section>
   );
 }

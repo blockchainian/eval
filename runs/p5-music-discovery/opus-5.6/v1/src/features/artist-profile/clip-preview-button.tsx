@@ -1,38 +1,27 @@
-import { Alert, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
-import { PressableScale } from '@/components/ui/pressable-scale';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
+import { showClipPreview } from '@/features/artist-profile/show-clip-preview';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
 import { colors } from '@/theme';
 import type { ArtistClip, AssetKey } from '@/types/music';
 
 export interface ClipPreviewButtonProps {
-  clip: ArtistClip | undefined;
-  previewImageKey: AssetKey;
+  clip: ArtistClip;
+  imageKey: AssetKey;
 }
 
-export function ClipPreviewButton({
-  clip,
-  previewImageKey,
-}: ClipPreviewButtonProps) {
-  if (!clip) {
-    return null;
-  }
-
+export function ClipPreviewButton({ clip, imageKey }: ClipPreviewButtonProps) {
   return (
-    <PressableScale
-      accessibilityRole="button"
-      accessibilityLabel={`Preview clip: ${clip.title}`}
+    <HapticPressable
+      testID="clip-preview"
+      accessibilityLabel={`Preview clip ${clip.title}`}
       hitSlop={6}
-      onPress={() => Alert.alert(clip.title, clip.durationLabel)}
+      onPress={() => showClipPreview(clip)}
       style={styles.frame}
     >
-      <Image
-        source={IMAGE_ASSETS[previewImageKey]}
-        contentFit="cover"
-        accessible={false}
-        style={styles.image}
-      />
-    </PressableScale>
+      <Image source={IMAGE_ASSETS[imageKey]} style={styles.thumbnail} contentFit="cover" />
+    </HapticPressable>
   );
 }
 
@@ -40,16 +29,13 @@ const styles = StyleSheet.create({
   frame: {
     width: 32,
     height: 40,
-    padding: 2,
     borderWidth: 2,
-    borderColor: colors.borderStrong,
+    borderColor: colors.textSecondary,
     borderRadius: 8,
     borderCurve: 'continuous',
+    overflow: 'hidden',
   },
-  image: {
-    width: 24,
-    height: 32,
-    borderRadius: 4,
-    borderCurve: 'continuous',
+  thumbnail: {
+    flex: 1,
   },
 });

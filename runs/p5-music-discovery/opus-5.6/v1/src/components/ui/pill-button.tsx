@@ -1,65 +1,79 @@
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
 import { colors, radius, spacing, typography } from '@/theme';
 
 export interface PillButtonProps {
   label: string;
+  variant?: 'filled' | 'outline';
   selected?: boolean;
+  accessibilityLabel?: string;
   onPress: () => void;
   testID?: string;
 }
 
 export function PillButton({
   label,
+  variant = 'filled',
   selected = false,
+  accessibilityLabel = label,
   onPress,
   testID,
 }: PillButtonProps) {
+  const isHighlighted = variant === 'filled' && selected;
+
   return (
-    <Pressable
+    <HapticPressable
       testID={testID}
-      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected }}
       hitSlop={6}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.base,
-        selected ? styles.selected : styles.default,
-        pressed && styles.pressed,
+        variant === 'outline' ? styles.outline : styles.filled,
+        isHighlighted && styles.highlighted,
       ]}
     >
-      <Text style={[styles.label, selected && styles.selectedLabel]}>
+      <Text
+        style={[
+          styles.label,
+          variant === 'outline' && styles.outlineLabel,
+          isHighlighted && styles.highlightedLabel,
+        ]}
+      >
         {label}
       </Text>
-    </Pressable>
+    </HapticPressable>
   );
 }
 
 const styles = StyleSheet.create({
   base: {
+    minHeight: 32,
+    justifyContent: 'center',
+    alignItems: 'center',
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
     borderRadius: radius.pill,
     borderCurve: 'continuous',
+  },
+  filled: {
+    backgroundColor: colors.chip,
+  },
+  outline: {
     borderWidth: 1,
-    alignSelf: 'flex-start',
+    borderColor: colors.borderStrong,
   },
-  default: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-  },
-  selected: {
+  highlighted: {
     backgroundColor: colors.accent,
-    borderColor: colors.accent,
-  },
-  pressed: {
-    opacity: 0.78,
   },
   label: {
     ...typography.caption,
     color: colors.textPrimary,
-    fontWeight: '600',
   },
-  selectedLabel: {
+  outlineLabel: {
+    fontWeight: '700',
+  },
+  highlightedLabel: {
     color: colors.background,
   },
 });

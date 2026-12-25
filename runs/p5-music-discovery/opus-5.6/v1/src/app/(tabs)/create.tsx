@@ -1,28 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, spacing, typography } from '@/theme';
+import { PlaceholderScreen } from '@/components/ui/placeholder-screen';
 
-export default function CreateScreen() {
-  return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.content}>
-        <Text style={styles.title}>Create</Text>
-      </View>
-    </SafeAreaView>
-  );
+export default function CreateRoute() {
+  return <PlaceholderScreen title="Create" />;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
-    flex: 1,
-    padding: spacing.lg,
-  },
-  title: {
-    ...typography.screenTitle,
-    color: colors.textPrimary,
-  },
-});

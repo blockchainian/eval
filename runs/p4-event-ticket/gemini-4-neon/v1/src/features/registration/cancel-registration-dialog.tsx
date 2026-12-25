@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -13,21 +12,13 @@ import {
 } from '@/components/ui/dialog';
 import { cancelRegistrationAction } from '@/features/registration/registration-actions';
 
-interface CancelRegistrationDialogProps {
-  slug: string;
-  eventTitle: string;
-}
-
-export function CancelRegistrationDialog({
-  slug,
-  eventTitle,
-}: CancelRegistrationDialogProps) {
-  const [isOpen, setIsOpen] = useState(false);
+export function CancelRegistrationDialog() {
+  const [open, setOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   function handleOpenChange(nextOpen: boolean) {
-    setIsOpen(nextOpen);
+    setOpen(nextOpen);
     if (nextOpen) {
       setErrorMessage(null);
     }
@@ -37,54 +28,33 @@ export function CancelRegistrationDialog({
     setErrorMessage(null);
 
     startTransition(async () => {
-      const result = await cancelRegistrationAction({ slug });
+      const result = await cancelRegistrationAction();
       if (!result.ok) {
         setErrorMessage(result.error);
         return;
       }
 
-      setIsOpen(false);
+      setOpen(false);
     });
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
-      <DialogTrigger
-        type="button"
-        className="inline cursor-pointer font-medium text-[var(--text-primary)] underline decoration-[var(--text-secondary)] underline-offset-2 transition-colors hover:text-[var(--accent-event)] focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
-      >
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogTrigger className="cursor-pointer rounded-sm text-[#5c6168] underline decoration-neutral-400 underline-offset-2 transition-colors outline-none hover:text-[#131517] focus-visible:ring-2 focus-visible:ring-neutral-900/20">
         canceling your registration
       </DialogTrigger>
 
-      <DialogContent className="w-[min(calc(100vw-2rem),26rem)] p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <DialogTitle>Cancel Registration</DialogTitle>
-            <DialogDescription className="mt-1">
-              Are you sure you want to cancel your registration for {eventTitle}?
-              Your ticket will be deactivated and the host will be notified.
-            </DialogDescription>
-          </div>
-          <DialogClose
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Close cancellation dialog"
-                className="size-8 rounded-full"
-              />
-            }
-          >
-            <X className="size-4" aria-hidden="true" />
-          </DialogClose>
-        </div>
+      <DialogContent className="w-[min(calc(100vw-2rem),24rem)]">
+        <DialogTitle className="text-[16px] font-semibold text-[#131517]">
+          Cancel Registration
+        </DialogTitle>
+        <DialogDescription className="mt-1.5 text-[13.5px] leading-relaxed text-[#5c6168]">
+          Are you sure you want to cancel your registration? Your spot will be
+          released.
+        </DialogDescription>
 
         {errorMessage ? (
-          <p
-            role="alert"
-            className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"
-          >
+          <p role="alert" className="mt-3 text-[13px] font-medium text-red-700">
             {errorMessage}
           </p>
         ) : null}
@@ -95,12 +65,11 @@ export function CancelRegistrationDialog({
               <Button
                 type="button"
                 variant="outline"
-                disabled={isPending}
                 className="min-h-11 md:min-h-9"
               />
             }
           >
-            Keep Spot
+            Keep Registration
           </DialogClose>
           <Button
             type="button"

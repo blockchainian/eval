@@ -1,306 +1,399 @@
 import { useState } from 'react';
 import {
+  ActionSheetIOS,
   ActivityIndicator,
   Alert,
+  FlatList,
+  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { fetchArtistProfile } from '@/lib/api/client';
-import { presentNativeActionMenu } from '@/lib/feedback/action-menu';
-import { triggerSelectionHaptic } from '@/lib/feedback/haptics';
+import { ArtistActionBar } from '@/features/artist-profile/artist-action-bar';
+import { ArtistHeroHeader } from '@/features/artist-profile/artist-hero-header';
 import {
-  musicQueryKeys,
+  ArtistClipCard,
+  ArtistEventRow,
+  ArtistMerchCard,
+} from '@/features/artist-profile/artist-tab-items';
+import { ArtistTrackRow } from '@/features/artist-profile/artist-track-row';
+import {
   useToggleFollowArtistMutation,
   useToggleSavedItemMutation,
   useUpdatePlaybackMutation,
-} from '@/lib/queries/music-queries';
-import { colors, radius, spacing, typography } from '@/theme';
-import { TAB_BAR_CONTENT_OFFSET } from '@/theme/tokens';
-import type { ArtistEventItem, ArtistPopularTrack } from '@/types/music';
-import { ArtistActionBar } from './artist-action-bar';
-import { ArtistHeroHeader } from './artist-hero-header';
-import {
-  ArtistClipsSection,
-  ArtistEventsSection,
-  ArtistMerchSection,
-} from './artist-secondary-tabs';
-import { ArtistTabStrip } from './artist-tab-strip';
-import { PopularTrackRow } from './popular-track-row';
+} from '@/hooks/use-music-mutations';
+import { fetchArtistProfile } from '@/lib/api/client';
+import { musicQueryKeys } from '@/lib/api/query-keys';
+import { colors, radius, spacing } from '@/theme';
+import type {
+  ArtistClip,
+  ArtistEventItem,
+  ArtistMerchItem,
+  ArtistPopularTrack,
+  ArtistProfileResponse,
+} from '@/types/music';
 
-export interface ArtistProfileScreenProps {
-  artistSlug: string;
+type ArtistListRow =
+  | { kind: 'track'; key: string; track: ArtistPopularTrack }
+  | { kind: 'clip'; key: string; clip: ArtistClip }
+  | { kind: 'event'; key: string; event: ArtistEventItem }
+  | { kind: 'merch'; key: string; merchItem: ArtistMerchItem };
+
+function buildTabRows(
+  profile: ArtistProfileResponse,
+  activeTab: string,
+): ArtistListRow[] {
+  const normalizedTab = activeTab.toLowerCase();
+
+  if (normalizedTab === 'clips') {
+    return profile.clips.map((clip) => ({
+      kind: 'clip',
+      key: `clip-${clip.id}`,
+      clip,
+    }));
+  }
+
+  if (normalizedTab === 'events') {
+    return profile.events.map((event) => ({
+      kind: 'event',
+      key: `event-${event.id}`,
+      event,
+    }));
+  }
+
+  if (normalizedTab === 'merch') {
+    return profile.merch.map((merchItem) => ({
+      kind: 'merch',
+      key: `merch-${merchItem.id}`,
+      merchItem,
+    }));
+  }
+
+  return profile.popularTracks.map((track) => ({
+    kind: 'track',
+    key: `track-${track.id}`,
+    track,
+  }));
 }
 
-export function ArtistProfileScreen({ artistSlug }: ArtistProfileScreenProps) {
+function getSectionHeading(activeTab: string): string {
+  const normalizedTab = activeTab.toLowerCase();
+
+  if (normalizedTab === 'clips') {
+    return 'Clips';
+  }
+
+  if (normalizedTab === 'events') {
+    return 'Upcoming Events';
+  }
+
+  if (normalizedTab === 'merch') {
+    return 'Merch';
+  }
+
+  return 'Popular';
+}
+
+export function ArtistProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { slug } = useLocalSearchParams<{ slug?: string }>();
+  const artistSlug =
+    typeof slug === 'string' && slug.length > 0 ? slug : 'laufey';
+
   const [selectedTab, setSelectedTab] = useState<string>('Music');
 
-  const {
-    data: artist,
-    isLoading,
-    isError,
-    refetch,
-  } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: musicQueryKeys.artist(artistSlug),
     queryFn: () => fetchArtistProfile(artistSlug),
   });
 
-  const toggleFollowMutation = useToggleFollowArtistMutation();
-  const toggleSavedItemMutation = useToggleSavedItemMutation();
-  const updatePlaybackMutation = useUpdatePlaybackMutation(artistSlug);
+  const followMutation = useToggleFollowArtistMutation();
+  const saveMutation = useToggleSavedItemMutation();
+  const playbackMutation = useUpdatePlaybackMutation(artistSlug);
 
-  const handlePressBack = () => {
+  function handleGoBack() {
     if (router.canGoBack()) {
       router.back();
     } else {
       router.replace('/search');
     }
-  };
+  }
 
   if (isLoading) {
     return (
-      <View style={styles.screen}>
-        <Pressable
-          testID="artist-back-button"
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          hitSlop={{ top: 5, bottom: 5, left: 5, right: 5 }}
-          onPress={handlePressBack}
-          style={({ pressed }) => [
-            styles.fallbackBackButton,
-            { top: insets.top + spacing.sm },
-            pressed && styles.pressed,
-          ]}
-        >
-          <SymbolView
-            name="chevron.left"
-            size={18}
-            tintColor={colors.textPrimary}
-          />
-        </Pressable>
-
-        <View style={styles.centeredState}>
-          <ActivityIndicator size="large" color={colors.accent} />
-        </View>
+      <View style={styles.stateContainer}>
+        <ActivityIndicator size="large" color={colors.accent} />
       </View>
     );
   }
 
-  if (isError || !artist) {
+  if (isError || !data) {
     return (
-      <View style={styles.screen}>
+      <View style={styles.stateContainer}>
         <Pressable
           testID="artist-back-button"
           accessibilityRole="button"
           accessibilityLabel="Go back"
-          hitSlop={{ top: 5, bottom: 5, left: 5, right: 5 }}
-          onPress={handlePressBack}
-          style={({ pressed }) => [
-            styles.fallbackBackButton,
-            { top: insets.top + spacing.sm },
-            pressed && styles.pressed,
-          ]}
+          onPress={handleGoBack}
+          style={[styles.errorBackButton, { top: insets.top + 4 }]}
         >
           <SymbolView
             name="chevron.left"
-            size={18}
-            tintColor={colors.textPrimary}
+            tintColor={colors.white}
+            size={22}
+            weight="semibold"
           />
         </Pressable>
 
-        <View style={styles.centeredState}>
-          <Text style={styles.errorTitle}>Unable to load artist</Text>
-          <Text style={styles.errorSubtitle}>
-            Check your connection and try again.
-          </Text>
-          <Pressable
-            testID="artist-retry-button"
-            accessibilityRole="button"
-            accessibilityLabel="Retry loading artist"
-            onPress={() => {
-              triggerSelectionHaptic();
-              void refetch();
-            }}
-            style={({ pressed }) => [
-              styles.retryButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={styles.retryButtonText}>Try again</Text>
-          </Pressable>
-        </View>
+        <Text style={styles.errorTitle}>Unable to load artist</Text>
+        <Text style={styles.errorSubtitle}>
+          Check your connection and try again.
+        </Text>
+
+        <Pressable
+          testID="artist-retry-button"
+          accessibilityRole="button"
+          accessibilityLabel="Retry"
+          onPress={() => {
+            void refetch();
+          }}
+          style={({ pressed }) => [
+            styles.retryButton,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={styles.retryButtonLabel}>Retry</Text>
+        </Pressable>
       </View>
     );
   }
 
-  const activeTab = artist.tabs.includes(selectedTab)
+  const profile = data;
+  const availableTabs = profile.tabs.length > 0 ? profile.tabs : ['Music'];
+  const activeTab = availableTabs.includes(selectedTab)
     ? selectedTab
-    : (artist.tabs[0] ?? 'Music');
+    : availableTabs[0];
+  const rows = buildTabRows(profile, activeTab);
+  const sectionHeading = getSectionHeading(activeTab);
 
-  const handleToggleFollow = () => {
-    toggleFollowMutation.mutate({ slug: artist.slug });
-  };
+  function handleClipPreview() {
+    const featuredClip = profile.clips[0];
+    const clipTitle = featuredClip?.title ?? `${profile.name} Clip`;
+    const duration = featuredClip?.durationLabel ?? '0:30';
 
-  const handlePressClipPreview = () => {
-    const featuredClip = artist.clips[0];
-    const message = featuredClip
-      ? `${featuredClip.title} (${featuredClip.durationLabel})`
-      : `Previewing short clip from ${artist.name}.`;
+    Alert.alert(clipTitle, `Clip preview • ${duration}`, [{ text: 'Close' }]);
+  }
 
-    Alert.alert('Artist Clip', message);
-  };
+  function handleToggleFollow() {
+    followMutation.mutate({ slug: profile.slug });
+  }
 
-  const handlePressHeaderMenu = () => {
-    presentNativeActionMenu(artist.name, [
+  function handleHeaderOverflow() {
+    const followOption = profile.isFollowing ? 'Unfollow' : 'Follow';
+    const shareOption = 'Share Artist';
+
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: profile.name,
+          options: [followOption, shareOption, 'Cancel'],
+          cancelButtonIndex: 2,
+        },
+        (buttonIndex) => {
+          if (buttonIndex === 0) {
+            handleToggleFollow();
+          } else if (buttonIndex === 1) {
+            Alert.alert(
+              profile.name,
+              `Share link ready for ${profile.name}.`,
+              [{ text: 'OK' }],
+            );
+          }
+        },
+      );
+      return;
+    }
+
+    Alert.alert(profile.name, undefined, [
+      { text: followOption, onPress: handleToggleFollow },
       {
-        label: artist.isFollowing ? 'Unfollow' : 'Follow',
-        onPress: handleToggleFollow,
-      },
-      {
-        label: 'Share Artist',
+        text: shareOption,
         onPress: () => {
-          Alert.alert('Share Artist', `Share link for ${artist.name} is ready.`);
+          Alert.alert(
+            profile.name,
+            `Share link ready for ${profile.name}.`,
+            [{ text: 'OK' }],
+          );
         },
       },
+      { text: 'Cancel', style: 'cancel' },
     ]);
-  };
+  }
 
-  const handleToggleShuffle = () => {
-    updatePlaybackMutation.mutate({
-      shuffleEnabled: !artist.playback.shuffleEnabled,
+  function handleToggleShuffle() {
+    playbackMutation.mutate({
+      shuffleEnabled: !profile.playback.shuffleEnabled,
     });
-  };
+  }
 
-  const handleTogglePlay = () => {
-    if (!artist.playback.isPlaying && artist.playback.activeTrackId === null) {
-      const firstTrackId = artist.popularTracks[0]?.id ?? null;
-      updatePlaybackMutation.mutate({
-        trackId: firstTrackId,
-        isPlaying: true,
-      });
-      return;
-    }
+  function handleTogglePlay() {
+    const fallbackTrackId = profile.popularTracks[0]?.id ?? null;
 
-    updatePlaybackMutation.mutate({
-      trackId: artist.playback.activeTrackId,
-      isPlaying: !artist.playback.isPlaying,
+    playbackMutation.mutate({
+      trackId: profile.playback.activeTrackId ?? fallbackTrackId,
+      isPlaying: !profile.playback.isPlaying,
     });
-  };
+  }
 
-  const handlePressTrack = (track: ArtistPopularTrack) => {
-    if (artist.playback.activeTrackId === track.id) {
-      updatePlaybackMutation.mutate({
+  function handlePressTrack(track: ArtistPopularTrack) {
+    if (profile.playback.activeTrackId === track.id) {
+      playbackMutation.mutate({
         trackId: track.id,
-        isPlaying: !artist.playback.isPlaying,
+        isPlaying: !profile.playback.isPlaying,
       });
       return;
     }
 
-    updatePlaybackMutation.mutate({
+    playbackMutation.mutate({
       trackId: track.id,
       isPlaying: true,
     });
-  };
+  }
 
-  const handlePressTrackMenu = (track: ArtistPopularTrack) => {
-    presentNativeActionMenu(track.title, [
+  function handleTrackOverflow(track: ArtistPopularTrack) {
+    const saveOption = track.isSaved
+      ? 'Remove from Library'
+      : 'Save to Library';
+
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: track.title,
+          options: [saveOption, 'Cancel'],
+          cancelButtonIndex: 1,
+        },
+        (buttonIndex) => {
+          if (buttonIndex === 0) {
+            saveMutation.mutate({ itemId: track.id });
+          }
+        },
+      );
+      return;
+    }
+
+    Alert.alert(track.title, undefined, [
       {
-        label: track.isSaved ? 'Remove from Library' : 'Save to Library',
+        text: saveOption,
         onPress: () => {
-          toggleSavedItemMutation.mutate({ itemId: track.id });
+          saveMutation.mutate({ itemId: track.id });
         },
       },
+      { text: 'Cancel', style: 'cancel' },
     ]);
-  };
+  }
 
-  const handleToggleSaveEvent = (eventItem: ArtistEventItem) => {
-    toggleSavedItemMutation.mutate({ itemId: eventItem.id });
-  };
+  function handlePressClip(clip: ArtistClip) {
+    Alert.alert(clip.title, `Clip preview • ${clip.durationLabel}`, [
+      { text: 'Close' },
+    ]);
+  }
+
+  function handleToggleEventSave(event: ArtistEventItem) {
+    saveMutation.mutate({ itemId: event.id });
+  }
+
+  function handlePressMerch(merchItem: ArtistMerchItem) {
+    Alert.alert(
+      merchItem.title,
+      `${merchItem.priceDisplay} • Available in the official artist store.`,
+      [{ text: 'Close' }],
+    );
+  }
+
+  function renderRow({ item }: { item: ArtistListRow }) {
+    if (item.kind === 'track') {
+      const isActiveTrack = profile.playback.activeTrackId === item.track.id;
+
+      return (
+        <ArtistTrackRow
+          track={item.track}
+          isActiveTrack={isActiveTrack}
+          onPressTrack={handlePressTrack}
+          onPressOverflow={handleTrackOverflow}
+        />
+      );
+    }
+
+    if (item.kind === 'clip') {
+      return <ArtistClipCard clip={item.clip} onPressClip={handlePressClip} />;
+    }
+
+    if (item.kind === 'event') {
+      return (
+        <ArtistEventRow
+          event={item.event}
+          isSavePending={saveMutation.isPending}
+          onPressSave={handleToggleEventSave}
+        />
+      );
+    }
+
+    return (
+      <ArtistMerchCard
+        merchItem={item.merchItem}
+        onPressMerch={handlePressMerch}
+      />
+    );
+  }
 
   return (
     <View style={styles.screen}>
-      <ScrollView
-        contentInsetAdjustmentBehavior="never"
+      <FlatList
+        data={rows}
+        keyExtractor={(row) => row.key}
+        renderItem={renderRow}
+        contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{
-          paddingBottom: insets.bottom + TAB_BAR_CONTENT_OFFSET,
-        }}
-      >
-        <ArtistHeroHeader
-          artistName={artist.name}
-          heroImageKey={artist.heroImageKey}
-          onPressBack={handlePressBack}
-        />
+        ListHeaderComponent={
+          <View>
+            <ArtistHeroHeader
+              artistName={profile.name}
+              heroImageKey={profile.heroImageKey}
+              onPressBack={handleGoBack}
+            />
 
-        <ArtistActionBar
-          artistName={artist.name}
-          monthlyListenersLabel={artist.monthlyListenersLabel}
-          clipPreviewImageKey={artist.clipPreviewImageKey}
-          isFollowing={artist.isFollowing}
-          isFollowPending={toggleFollowMutation.isPending}
-          playback={artist.playback}
-          isPlaybackPending={updatePlaybackMutation.isPending}
-          onPressClipPreview={handlePressClipPreview}
-          onPressToggleFollow={handleToggleFollow}
-          onPressMoreMenu={handlePressHeaderMenu}
-          onPressToggleShuffle={handleToggleShuffle}
-          onPressTogglePlay={handleTogglePlay}
-        />
+            <ArtistActionBar
+              artistName={profile.name}
+              monthlyListenersLabel={profile.monthlyListenersLabel}
+              clipPreviewImageKey={profile.clipPreviewImageKey}
+              isFollowing={profile.isFollowing}
+              isFollowPending={followMutation.isPending}
+              playback={profile.playback}
+              tabs={availableTabs}
+              activeTab={activeTab}
+              onPressClipPreview={handleClipPreview}
+              onPressFollow={handleToggleFollow}
+              onPressOverflow={handleHeaderOverflow}
+              onPressShuffle={handleToggleShuffle}
+              onPressPlayToggle={handleTogglePlay}
+              onSelectTab={setSelectedTab}
+            />
 
-        <ArtistTabStrip
-          tabs={artist.tabs}
-          activeTab={activeTab}
-          onSelectTab={setSelectedTab}
-        />
-
-        {activeTab === 'Music' ? (
-          <View style={styles.popularSection}>
-            <Text style={styles.popularHeading} accessibilityRole="header">
-              Popular
-            </Text>
-
-            {artist.popularTracks.map((track) => {
-              const isActiveTrack = artist.playback.activeTrackId === track.id;
-              const isPlayingTrack = isActiveTrack && artist.playback.isPlaying;
-
-              return (
-                <PopularTrackRow
-                  key={track.id}
-                  track={track}
-                  isActiveTrack={isActiveTrack}
-                  isPlayingTrack={isPlayingTrack}
-                  onPressTrack={handlePressTrack}
-                  onPressTrackMenu={handlePressTrackMenu}
-                />
-              );
-            })}
+            <Text style={styles.sectionHeading}>{sectionHeading}</Text>
           </View>
-        ) : null}
-
-        {activeTab === 'Clips' ? (
-          <ArtistClipsSection clips={artist.clips} />
-        ) : null}
-
-        {activeTab === 'Events' ? (
-          <ArtistEventsSection
-            events={artist.events}
-            isSavePending={toggleSavedItemMutation.isPending}
-            onToggleSaveEvent={handleToggleSaveEvent}
-          />
-        ) : null}
-
-        {activeTab === 'Merch' ? (
-          <ArtistMerchSection merch={artist.merch} />
-        ) : null}
-      </ScrollView>
+        }
+        ListEmptyComponent={
+          <View style={styles.emptySection}>
+            <Text style={styles.emptyText}>Nothing here yet.</Text>
+          </View>
+        }
+      />
     </View>
   );
 }
@@ -310,58 +403,69 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.artistBackground,
   },
-  fallbackBackButton: {
-    position: 'absolute',
-    left: spacing.lg,
-    zIndex: 10,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderCurve: 'continuous',
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  listContent: {
+    paddingBottom: 110,
   },
-  centeredState: {
+  sectionHeading: {
+    fontSize: 19,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: colors.textPrimary,
+    paddingHorizontal: spacing.lg,
+    paddingTop: 18,
+    paddingBottom: spacing.md,
+  },
+  stateContainer: {
     flex: 1,
+    backgroundColor: colors.artistBackground,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xxl,
     gap: spacing.sm,
   },
+  errorBackButton: {
+    position: 'absolute',
+    left: spacing.sm,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   errorTitle: {
-    ...typography.sectionTitle,
+    fontSize: 19,
+    fontWeight: '700',
     color: colors.textPrimary,
     textAlign: 'center',
   },
   errorSubtitle: {
-    ...typography.body,
+    fontSize: 14,
     color: colors.textSecondary,
     textAlign: 'center',
   },
   retryButton: {
-    marginTop: spacing.sm,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.md,
+    marginTop: spacing.md,
+    height: 44,
+    paddingHorizontal: spacing.xxl,
     borderRadius: radius.pill,
     borderCurve: 'continuous',
-    backgroundColor: colors.textPrimary,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  retryButtonText: {
-    ...typography.label,
-    fontSize: 14,
-    color: colors.black,
-  },
-  popularSection: {
-    paddingTop: spacing.lg,
-  },
-  popularHeading: {
-    ...typography.sectionTitle,
-    color: colors.textPrimary,
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
+  retryButtonLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.artistBackground,
   },
   pressed: {
-    opacity: 0.72,
+    opacity: 0.75,
+  },
+  emptySection: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xl,
+  },
+  emptyText: {
+    fontSize: 14,
+    color: colors.textSecondary,
   },
 });

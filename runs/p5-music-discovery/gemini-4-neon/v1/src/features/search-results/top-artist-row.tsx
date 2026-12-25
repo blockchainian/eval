@@ -3,120 +3,102 @@ import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { FollowPillButton } from '@/components/ui/follow-pill-button';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { colors, spacing, typography } from '@/theme';
+import { colors, spacing } from '@/theme';
 import type { TopArtistSummary } from '@/types/music';
 
-export interface TopArtistRowProps {
+interface TopArtistRowProps {
   artist: TopArtistSummary;
   onPressArtist: (slug: string) => void;
   onToggleFollow: (slug: string) => void;
-  isFollowPending?: boolean;
+  isFollowPending: boolean;
 }
 
 export function TopArtistRow({
   artist,
   onPressArtist,
   onToggleFollow,
-  isFollowPending = false,
+  isFollowPending,
 }: TopArtistRowProps) {
   return (
-    <View style={styles.container}>
-      <Pressable
-        testID="top-artist-row"
-        accessibilityRole="button"
-        accessibilityLabel={`${artist.name}, ${artist.subtitle}`}
-        onPress={() => onPressArtist(artist.slug)}
-        style={({ pressed }) => [styles.artistButton, pressed && styles.pressed]}
-      >
-        <View style={styles.avatarFrame}>
-          <Image
-            source={IMAGE_ASSETS[artist.imageKey]}
-            style={styles.avatarImage}
-            contentFit="cover"
-            accessible={false}
-          />
-        </View>
+    <Pressable
+      testID="top-artist-row"
+      accessibilityRole="button"
+      accessibilityLabel={`${artist.name}, ${artist.subtitle}`}
+      onPress={() => onPressArtist(artist.slug)}
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+    >
+      <Image
+        source={IMAGE_ASSETS[artist.imageKey]}
+        style={styles.avatar}
+        contentFit="cover"
+      />
 
-        <View style={styles.metaColumn}>
-          <View style={styles.nameRow}>
-            <Text style={styles.artistName} numberOfLines={1}>
-              {artist.name}
-            </Text>
-
-            {artist.verified ? (
-              <SymbolView
-                name="checkmark.seal.fill"
-                size={15}
-                tintColor={colors.verifiedBlue}
-              />
-            ) : null}
-          </View>
-
-          <Text style={styles.subtitle} numberOfLines={1}>
-            {artist.subtitle}
+      <View style={styles.meta}>
+        <View style={styles.nameRow}>
+          <Text style={styles.name} numberOfLines={1}>
+            {artist.name}
           </Text>
+
+          {artist.verified ? (
+            <SymbolView
+              name="checkmark.seal.fill"
+              tintColor={colors.verifiedBlue}
+              size={16}
+            />
+          ) : null}
         </View>
-      </Pressable>
+
+        <Text style={styles.subtitle} numberOfLines={1}>
+          {artist.subtitle}
+        </Text>
+      </View>
 
       <FollowPillButton
         testID="top-artist-follow-button"
         isFollowing={artist.isFollowing}
         artistName={artist.name}
-        compact
         disabled={isFollowPending}
         onPress={() => onToggleFollow(artist.slug)}
       />
-    </View>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 68,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    gap: spacing.md,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.sm,
   },
-  artistButton: {
+  rowPressed: {
+    opacity: 0.75,
+  },
+  avatar: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+  },
+  meta: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  avatarFrame: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderCurve: 'continuous',
-    overflow: 'hidden',
-    backgroundColor: colors.surface,
-  },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
-  },
-  metaColumn: {
-    flex: 1,
-    gap: 2,
+    marginLeft: spacing.md,
+    marginRight: spacing.md,
   },
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
-  artistName: {
-    ...typography.rowTitle,
-    fontWeight: '700',
+  name: {
+    fontSize: 16,
+    fontWeight: '600',
     color: colors.textPrimary,
     flexShrink: 1,
   },
   subtitle: {
-    ...typography.caption,
+    fontSize: 13,
     color: colors.textSecondary,
-  },
-  pressed: {
-    opacity: 0.72,
+    marginTop: 2,
   },
 });

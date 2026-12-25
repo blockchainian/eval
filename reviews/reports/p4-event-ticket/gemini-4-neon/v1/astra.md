@@ -1,72 +1,75 @@
 ## Verification
-- `npm run typecheck`：通过，退出码 0。
-- `npm run lint`：通过，退出码 0，无警告。
-- `npm run build`：失败，退出码 1。Turbopack 无法在工作区内解析 `next/package.json`。现有证据指向依赖解析环境，无法归因于候选代码。
-- `_review_artifacts/runtime.json`：`/` 渲染成功，控制台错误、页面错误、请求失败、hydration 错误均为 0。1512×945、768×1024、390×844 均无横向溢出。票码弹窗成功打开，二维码可见。预采集记录未覆盖规格指定的 1440×900 和 834×1194。
-- 清单确认只读 fixture、图片资源和依赖文件均未修改。按审查限制未运行 `npm test`，也没有实测 CLS。
+- `npm run typecheck`、`npm run lint`、`npm run build` 均通过，退出码均为 0，无警告。按限制未运行 `npm test`，下文的测试问题来自静态检查。
+- `_review_artifacts/runtime.json` 显示 `/` 渲染成功，票券弹窗已打开，控制台、页面和水合错误及失败请求均为 0。1512×945、768×1024、390×844 均无横向溢出。
+- 已将两张参考图分别与桌面详情页、票券弹窗截图对照，并检查平板和手机截图。手机内容顺序符合要求。预录证据未覆盖 1440×900、834×1194 或 CLS。清单显示只读数据、图片和依赖文件均未改动。
 
 ## Findings
 
 ### High
+1. **默认配置下，端到端测试在重置数据时就会失败** (`tests/event-ticket.spec.ts:3`)
+   - **Evidence**: 第 3–16 行在每个用例前和整组结束后向默认端口 `4108` 发送 `POST /api/reset`。Playwright 启动的服务和应用默认都用 `4010`，见 `playwright.config.ts:22`、`mock-api/server.ts:4`、`src/config/env.ts:4`。
+   - **Impact**: 未设置 `MOCK_API_URL` 时，新用例无法重置应用使用的服务，默认的 `npm test` 无法通过。
 
-1. **生产构建未通过** (`SPEC.md:77`)
-   - **Evidence**: `npm run build` 报错 `Could not find the Next.js package (next/package.json)`，退出码 1。
-   - **Impact**: 未达到生产构建质量门槛。按评分规则计一次构建失败，无法确认是候选实现造成的。
+2. **页面重新取数后，订阅和邀请列表仍会显示旧值** (`src/features/event-detail/subscribe-toggle.tsx:17`)
+   - **Evidence**: 订阅状态和 `src/features/registration/invite-friend-dialog.tsx:32` 的邮箱列表只在首次挂载时读取服务端属性，之后只接收各自提交的结果。另一标签页更改订阅或发出邀请后，原页保存提醒会触发 `revalidatePath('/')`，但这两份本地状态会保留。
+   - **Impact**: 原页拿到新数据后，`aria-pressed` 和受邀名单仍可能与 API 不一致。再次切换订阅还会根据旧值提交错误的目标状态。
 
-2. **提醒摘要绕过 API，直接拼接固定文案** (`src/features/registration/reminder-settings-dialog.tsx:45`)
-   - **Evidence**: 第 45–52、70–73、114 行自行拼接 `Profile Complete`、`Profile Incomplete` 和 `Reminder:`，始终没有读取 `readiness.summary`。
-   - **Impact**: 违反禁止硬编码 API 文案的明确要求。即使服务端更新摘要，页面仍显示本地拼接的内容。
-
-3. **提交期间继续输入会丢失新内容** (`src/features/event-overview/contact-host-dialog.tsx:44`)
-   - **Evidence**: 联系主办方和举报弹窗均只禁用提交按钮，文本框仍可编辑。上一次请求成功后，第 51 行无条件清空当前输入。`src/features/event-overview/report-event-dialog.tsx:44–52,87–101` 存在相同行为。
-   - **Impact**: 用户等待提交结果时输入的下一条消息或举报理由，会被前一次提交的响应清除。
+3. **上一次提交的结果会覆盖重新打开的表单** (`src/features/event-detail/contact-host-dialog.tsx:21`)
+   - **Evidence**: 第 21–51 行在关闭时清空状态，异步请求返回后仍直接设置成功或错误状态。`src/features/event-detail/report-event-dialog.tsx:21` 同样处理。发送后立即按 Escape 关闭，等响应返回再打开，便会看到上一次的结果。
+   - **Impact**: 新一次联系或举报会直接显示旧的成功页。如果在响应前重新打开并输入，旧请求成功还会清空新草稿。
 
 ### Medium
+1. **取消和恢复报名缺少规定的 Zod 校验** (`src/features/registration/registration-actions.ts:19`)
+   - **Evidence**: 第 19–24、37–42 行直接调用取消和恢复接口。同文件仅为提醒和邀请定义了校验规则。
+   - **Impact**: 这两个操作没有表单参数，正常路径仍可用，但未满足所有写操作都由 Zod 校验的要求。
 
-1. **多处移动端点击区域小于 44×44** (`src/features/registration/ticket-pass-modal.tsx:48`)
-   - **Evidence**: 票码、邀请、取消和提醒弹窗的关闭按钮均使用 `size-8`，即 32px。`src/features/event-overview/contact-host-dialog.tsx:73,118–122` 和 `report-event-dialog.tsx:73,118–122` 的关闭及操作按钮同样只有 32px 高。`src/features/registration/cancel-registration-dialog.tsx:54` 的取消入口也没有最小点击高度。
-   - **Impact**: 多个核心操作不满足移动端触控尺寸要求。
+2. **客户端组件收到了用不到的完整记录** (`src/features/navigation/top-nav.tsx:98`)
+   - **Evidence**: `mobile-nav-menu.tsx:46` 只用姓名和时钟，却接收整个 `viewer`。`src/features/registration/registration-card.tsx:93` 将完整票券传给两个入口，`ticket-modal.tsx:52–85` 只使用二维码地址、标题、姓名和邮箱。
+   - **Impact**: 用户 ID、票券 ID 和签到码等无关字段也进入客户端载荷，违反最小化传参要求。
 
-2. **倒计时文字和焦点指示对比度不足** (`src/app/globals.css:13`)
-   - **Evidence**: `src/features/registration/registration-card.tsx:62–65` 在白底上使用 `#c85d17` 显示 12px 倒计时，对比度约 4.17:1。`src/features/navigation/top-nav-bar.tsx:48,70` 和 `src/features/event-overview/subscribe-toggle-button.tsx:50` 等处移除默认轮廓，仅使用 20% 不透明度的深色焦点环。
-   - **Impact**: 倒计时低于正文要求的 4.5:1，浅色背景上的焦点环也低于控件要求的 3:1。
+3. **部分手机控件的点击高度不足 44 px** (`src/features/registration/cancel-registration-dialog.tsx:43`)
+   - **Evidence**: 取消入口沿用约 21 px 的行高，`src/features/event-detail/community-section.tsx:29` 的社区链接也只有一行高。联系与举报弹窗的提交、取消和完成按钮沿用 `src/components/ui/button.tsx:20` 的 36 px 默认高度，见 `contact-host-dialog.tsx:123`、`report-event-dialog.tsx:122`。
+   - **Impact**: 在 390×844 下，这些操作的触控区域低于规格要求的 44×44 px。
 
-3. **提醒单选组缺少对应的键盘操作** (`src/features/registration/reminder-settings-dialog.tsx:147`)
-   - **Evidence**: 三个普通按钮设置了 `role="radio"` 和 `aria-checked`，但没有方向键切换逻辑，也没有管理 `tabIndex`。每个选项都会独立进入 Tab 顺序。
-   - **Impact**: 辅助技术将其识别为单选组，键盘操作却与单选组语义不一致。仍可通过 Tab 和空格操作。
+4. **首页图标、倒计时和键盘焦点对比度不足** (`src/features/navigation/top-nav.tsx:23`)
+   - **Evidence**: 首页图标 `#9aa0a6` 与底色 `#f3f5f7` 的对比度约为 2.4:1。`src/features/registration/registration-card.tsx:65–68` 的 12 px 倒计时用 `#b54d0c` 配 `#eeedf1`，约为 4.47:1。导航和 `ticket-modal.tsx:33` 等处移除原生轮廓，仅用 20% 不透明度的深色焦点环。
+   - **Impact**: 图标和焦点提示低于 3:1，倒计时低于正文要求的 4.5:1。
 
-4. **完整票据对象传入客户端** (`src/features/registration/registration-card.tsx:97`)
-   - **Evidence**: `TicketPassModal` 接收整个 `EventTicket`，实际只使用活动标题、二维码地址、姓名和邮箱。`src/types/event.ts:113–121` 中的 `ticketId`、`eventSlug`、`checkInCode` 和 `status` 也随之跨过客户端边界。
-   - **Impact**: 违反仅传递必要可序列化属性的要求，额外下发了弹窗不需要的票据数据。
+5. **邀请名单变长后弹窗会超出视口** (`src/features/registration/invite-friend-dialog.tsx:150`)
+   - **Evidence**: 第 150–163 行逐条展开全部邮箱。`src/components/ui/dialog.tsx:39` 将弹窗固定居中，未限制高度，也没有内部滚动区。30 条邮箱仅列表就约高 701 px，另有标题、表单和按钮。
+   - **Impact**: 在 390×844 下，弹窗上下两端会被裁掉，滚动页面也无法查看完整名单。
 
-5. **邀请名单增长后弹窗会超出视口** (`src/features/registration/invite-friend-dialog.tsx:147`)
-   - **Evidence**: 第 147–159 行完整展开所有受邀邮箱。第 84 行没有限制弹窗高度或设置滚动区域，所用弹窗是固定定位、垂直居中的容器。仅 40 行邮箱及其间距就已超过 844px。
-   - **Impact**: 连续邀请多人后，移动端输入框和操作按钮会被移出可视区域，无法通过弹窗内部滚动找回。
+6. **订阅测试在写入完成前就可能刷新页面** (`tests/event-ticket.spec.ts:91`)
+   - **Evidence**: 第 91–94 行看到 `aria-pressed=false` 就刷新。`src/features/event-detail/subscribe-toggle.tsx:25–30` 在等待服务端操作前就乐观更新了这个值。
+   - **Impact**: 刷新可能中断提交或读到旧值，持久化检查取决于请求时序，不符合确定性要求。
 
-6. **联系和举报弹窗重复实现整套交互逻辑** (`src/features/event-overview/contact-host-dialog.tsx:20`)
-   - **Evidence**: `src/features/event-overview/report-event-dialog.tsx:20–130` 重复了联系弹窗的状态管理、开关重置、异步提交、文本框、错误提示、成功反馈和按钮布局，主要差异是字段、文案和调用的 Action。
-   - **Impact**: 两份约 110 行的实现需要同步维护，提交期间丢失输入的问题已经在两处同时出现。
+7. **邀请、联系和举报测试没有核实持久化结果** (`tests/event-ticket.spec.ts:129`)
+   - **Evidence**: 第 129–133 行只检查当前弹窗的本地邮箱列表，第 146–148、161–163 行只匹配成功文案。三个用例都未核对服务端保存的内容或返回的记录。
+   - **Impact**: 即使界面显示成功但实际写入内容有误，这些断言仍能通过，缺少规格要求的持久化验证。
 
-7. **部分变更测试没有验证持久化** (`tests/event-ticket.spec.ts:136`)
-   - **Evidence**: 第 136–177 行只检查邀请、联系和举报后的成功提示。邀请成功后没有重新加载并核对受邀名单，联系和举报也没有核对实际写入结果。第 200–202 行恢复报名后只检查当前页面。
-   - **Impact**: 即使成功提示正常、实际数据没有保存，这些测试也可能通过，未完整覆盖规格要求的持久化验证。
+8. **票券位置偏低，二维码占比偏大** (`src/features/registration/ticket-modal.tsx:49`)
+   - **Evidence**: 对照 `screen-2-ticket-modal.png` 和 `ticket-modal-1512x945.png`，票券顶边从约 142 px 下移到 263 px。`src/components/ui/dialog.tsx:39` 按视口居中。票券内边距约从 28 px 缩至 20 px，二维码从约 200 px 增至 216 px。
+   - **Impact**: 票券整体下移约 120 px，二维码四周留白减少，标题和持票人信息更贴近卡边。
+
+9. **弹窗遮罩未能弱化背景的红色封面** (`src/components/ui/dialog.tsx:20`)
+   - **Evidence**: `screen-2-ticket-modal.png` 中封面呈低饱和灰粉色，背景文字也明显淡化。`ticket-modal-1512x945.png` 只叠加了 18% 黑色，封面仍是深红色，背景标题仍接近黑色。
+   - **Impact**: 大面积红色封面和深色标题仍然抢眼，削弱了票券的视觉层级。
+
+10. **详情页多处字号偏小，关键信息缺少强调** (`src/features/registration/registration-card.tsx:73`)
+    - **Evidence**: 对照 `screen-1-event-detail.png` 与 `desktop-1512x945.png`，确认信息整行使用 14 px 常规字重，参考图中较大的加粗邮箱没有保留。主持人姓名、提醒标题和活动正文也偏小，见 `hosts-and-going-section.tsx:52`、`reminder-dialog.tsx:104`、`event-about.tsx:66`。
+    - **Impact**: 邮箱和主持人姓名不够突出，正文每行容纳更多字，首屏底部比参考图多露出近一行内容。
 
 ### Low
+1. **订阅失败时没有提示** (`src/features/event-detail/subscribe-toggle.tsx:27`)
+   - **Evidence**: `event-actions.ts:43–50` 返回错误信息，按钮只处理 `result.ok` 为真的分支。
+   - **Impact**: 请求失败时乐观状态会回退，用户看不到失败原因。
 
-1. **订阅失败没有提示** (`src/features/event-overview/subscribe-toggle-button.tsx:28`)
-   - **Evidence**: 第 30–33 行等待 Action 完成后直接丢弃返回值。`src/features/event-overview/event-overview-actions.ts:59–64` 返回的错误信息没有展示。
-   - **Impact**: 写入失败时乐观状态会回退，用户无法知道失败原因。
+2. **提醒更新期间重新拼写了 API 摘要** (`src/features/registration/reminder-dialog.tsx:43`)
+   - **Evidence**: 第 43–50、71 行把资料状态和提醒前缀写死，重复了 `mock-api/server.ts:228` 的文案。稳定状态下才使用 `readiness.summary`。
+   - **Impact**: 乐观更新期间未遵守 API 文案来源约束，服务端修改措辞后会短暂显示旧格式。
 
-2. **部分日期和人数没有使用等宽数字** (`src/features/event-overview/event-header.tsx:54`)
-   - **Evidence**: `displayDate` 所在段落和 `src/features/event-overview/going-summary.tsx:34` 的人数摘要均缺少 `tabular-nums`，相邻时间和总人数标题则已设置。
-   - **Impact**: 日期及人数的数字排版没有完整满足规格。
+3. **详情页间距和装饰细节有偏差** (`src/app/page.tsx:28`)
+   - **Evidence**: `desktop-1512x945.png` 的双栏间距为 36 px，参考图约为 32 px。`event-cover.tsx:18` 的红色光晕扩散到导航和日期区，`hosts-and-going-section.tsx:81` 的头像重叠也更少。
+   - **Impact**: 右栏起点略向右移，封面周围染色范围更大，参会者头像组更宽。
 
-3. **订阅测试在乐观更新后立即刷新** (`tests/event-ticket.spec.ts:101`)
-   - **Evidence**: 第 101–104 行看到 `aria-pressed="false"` 就执行 `reload()`。该属性由 `useOptimistic` 立即更新，此时服务端写入可能尚未完成。
-   - **Impact**: 测试结果依赖请求完成时机，存在偶发失败风险。
-
-4. **桌面与移动导航重复维护同一份配置** (`src/features/navigation/top-nav-bar.tsx:18`)
-   - **Evidence**: `src/features/navigation/mobile-nav-menu.tsx:28–47` 重复定义了相同的三个导航项、地址、图标和激活状态。
-   - **Impact**: 修改导航内容时需要同步维护两份配置，容易出现端间差异。
-
-COUNTS: H=3 M=7 L=4
+COUNTS: H=3 M=10 L=3

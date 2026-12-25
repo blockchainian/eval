@@ -1,151 +1,149 @@
-import { useRef, useState, type ComponentRef } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HapticPressable } from '@/components/ui/haptic-pressable';
-import { PillButton } from '@/components/ui/pill-button';
-import { colors } from '@/theme';
+import { colors, radius, spacing } from '@/theme';
 import type { SearchFilterKey, SearchFilterOption } from '@/types/music';
 
-interface SearchHeaderProps {
+export interface SearchHeaderProps {
   query: string;
-  placeholder: string | undefined;
+  shouldAutoFocus: boolean;
   filters: SearchFilterOption[];
   activeFilter: SearchFilterKey;
   onChangeQuery: (query: string) => void;
-  onChangeFilter: (filter: SearchFilterKey) => void;
+  onSelectFilter: (filter: SearchFilterKey) => void;
   onCancel: () => void;
 }
 
 export function SearchHeader({
   query,
-  placeholder,
+  shouldAutoFocus,
   filters,
   activeFilter,
   onChangeQuery,
-  onChangeFilter,
+  onSelectFilter,
   onCancel,
 }: SearchHeaderProps) {
   const insets = useSafeAreaInsets();
-  const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
-  // Focus only an empty search, so a prefilled deep link is not hidden by the keyboard.
-  const [shouldAutoFocus] = useState(query === '');
-
-  function clearQuery() {
-    onChangeQuery('');
-    searchInputRef.current?.focus();
-  }
 
   return (
-    <View style={[styles.header, { paddingTop: insets.top + 2 }]}>
-      {/* Search field and cancel */}
-      <View style={styles.inputRow}>
-        <View style={styles.searchField}>
-          <SymbolView name="magnifyingglass" tintColor={colors.textPrimary} size={16} />
+    <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
+      <View style={styles.searchRow}>
+        <View style={styles.inputContainer}>
           <TextInput
-            ref={searchInputRef}
-            accessibilityLabel="Search query"
+            accessibilityLabel="Search"
+            autoCapitalize="none"
             autoCorrect={false}
             autoFocus={shouldAutoFocus}
-            hitSlop={{ top: 6, bottom: 6 }}
             keyboardAppearance="dark"
             onChangeText={onChangeQuery}
-            placeholder={placeholder}
-            placeholderTextColor={colors.textSecondary}
             returnKeyType="search"
             selectionColor={colors.accent}
             style={styles.input}
             value={query}
           />
-          {query !== '' ? (
+          {query.length > 0 && (
             <HapticPressable
               accessibilityLabel="Clear search"
-              hitSlop={8}
-              onPress={clearQuery}
+              onPress={() => onChangeQuery('')}
               style={styles.clearButton}
             >
-              <SymbolView name="xmark" tintColor={colors.textPrimary} size={14} />
+              <SymbolView name="xmark" size={18} tintColor={colors.textSecondary} />
             </HapticPressable>
-          ) : null}
+          )}
         </View>
-
-        <HapticPressable accessibilityLabel="Cancel" onPress={onCancel} style={styles.cancelButton}>
+        <HapticPressable hitSlop={12} onPress={onCancel}>
           <Text style={styles.cancelLabel}>Cancel</Text>
         </HapticPressable>
       </View>
 
-      {/* Filter chips */}
-      <ScrollView
+      <FlatList
         horizontal
+        contentContainerStyle={styles.chipList}
+        data={filters}
         keyboardShouldPersistTaps="handled"
+        keyExtractor={(filterOption) => filterOption.key}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chips}
-      >
-        {filters.map((filter) => (
-          <PillButton
-            key={filter.key}
-            label={filter.label}
-            selected={filter.key === activeFilter}
-            onPress={() => {
-              onChangeFilter(filter.key === activeFilter ? 'all' : filter.key);
-            }}
-          />
-        ))}
-      </ScrollView>
+        renderItem={({ item: filterOption }) => {
+          const isActive = filterOption.key === activeFilter;
+
+          return (
+            <HapticPressable
+              accessibilityState={{ selected: isActive }}
+              hitSlop={6}
+              onPress={() => onSelectFilter(isActive ? 'all' : filterOption.key)}
+              style={[styles.chip, isActive && styles.activeChip]}
+            >
+              <Text style={[styles.chipLabel, isActive && styles.activeChipLabel]}>
+                {filterOption.label}
+              </Text>
+            </HapticPressable>
+          );
+        }}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   header: {
-    backgroundColor: colors.headerSurface,
-    paddingBottom: 4,
+    backgroundColor: colors.searchHeader,
+    paddingBottom: spacing.sm,
+    gap: spacing.lg,
   },
-  inputRow: {
+  searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingLeft: 16,
-    paddingRight: 8,
+    gap: 14,
+    paddingHorizontal: spacing.lg,
   },
-  searchField: {
+  inputContainer: {
     flex: 1,
     minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 8,
     borderRadius: 8,
     borderCurve: 'continuous',
-    backgroundColor: colors.searchField,
+    backgroundColor: colors.searchInput,
   },
   input: {
     flex: 1,
+    paddingHorizontal: 11,
     paddingVertical: 6,
     color: colors.textPrimary,
-    fontSize: 14,
-    fontWeight: '500',
+    fontSize: 16,
   },
   clearButton: {
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelButton: {
-    minWidth: 56,
-    minHeight: 44,
+    width: 36,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cancelLabel: {
     color: colors.textPrimary,
     fontSize: 14,
-    fontWeight: '500',
   },
-  chips: {
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
+  chipList: {
+    paddingHorizontal: spacing.lg,
+    gap: spacing.sm,
+  },
+  chip: {
+    minHeight: 32,
+    paddingHorizontal: spacing.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.pill,
+    borderCurve: 'continuous',
+    backgroundColor: colors.chip,
+  },
+  activeChip: {
+    backgroundColor: colors.chipSelected,
+  },
+  chipLabel: {
+    color: colors.textPrimary,
+    fontSize: 13,
+  },
+  activeChipLabel: {
+    color: colors.onAccent,
   },
 });

@@ -1,6 +1,6 @@
 # 视觉评审汇总：p5-music-discovery / opus-5.6 (v1)
 
-- **去重校准后视觉问题数**：`0/10/6`
+- **去重校准后视觉问题数**：`0/2/12`
 - **原始报告**：[visual-astra.md](visual-astra.md) · [visual-fable.md](visual-fable.md)
 - **对比图**：左为原图，右为实现（注：右上角蓝色齿轮为 Expo Go 运行时浮标，非候选代码，不计入缺陷）
 
@@ -16,22 +16,20 @@ None.
 
 ## Medium
 
-1. **Screen 1 layout & canvas** — 各分区上方留白由约 20 pt 增至 32 pt，误差逐段累积使 `Browse all` 卡片下沉约 22 pt；全局使用系统字体。 (astra, fable)
-2. **Start browsing grid** — 四张分类卡斜放封面放大约 1.6 倍且多了阴影，Podcasts 人脸与 Live Events 歌手主体被严重裁切；标签左内缩偏多（9.7→13.4 pt）。 (astra, fable)
-3. **Discover something new** — 首张卡 `Music for you` 从单行折为两行，三张卡底部蒙层过暗（底部亮度约减半）。 (astra, fable)
-4. **Browse all** — `2025 in Music` 折成两行，两张年度卡斜图放小裁切后只剩局部圆环，读不出 `2025`。 (astra, fable)
-5. **Bottom tab bar** — `Home`、`Search`（缺少白色实心圆心）、`Your Library` 三个图标造型与参考不符且高度偏小约 14%，标签整体上移约 4.7 pt。 (astra, fable)
-6. **Sticky search header & filter chips** — 搜索框多出放大镜图标使 `laufey` 右移 23 pt；筛选 chip 偏窄使原本截断的 `Profiles` 完整露出；顶板下沿下移 4 pt。 (astra, fable)
-7. **Upcoming event row** — 地点副标题提前截断（`New York` → `New Y…`）。 (astra, fable)
-8. **Full-bleed artist hero** — 底部渐变过重使脸部下半部分明显变暗（`#A5836C`→`#4B3E35`），返回箭头偏大且下移 11 pt，`Laufey` 标题下移 7 pt 贴近底边。 (astra, fable)
-9. **Listener count & action row** — `Follow` 左移 12 pt、`•••` 左移 14.5 pt 挤向预览图，描边偏暗，随机播放图标缩小且变为实心箭头。 (astra, fable)
-10. **Artist content tabs** — 标签行整体下移约 7–10 pt、间距偏大，绿色下划线偏粗（2→3 pt）且改为圆角，下方 `Popular` 同步下移约 10 pt。 (astra, fable)
+1. **Start browsing grid** — 四张分类卡斜放封面内部图案被放大约 1.6 倍并裁切发虚，Music 人脸、Podcasts `GOOD HANG` 字样及 Live Events 歌手被裁掉，卡片标题略宽（6–8%）。 (astra, fable)
+2. **Browse all** — 两张年度卡斜放 `2025` 图案同样放大约 1.6 倍，只剩局部数字与少量条纹，卡片标题略宽。 (astra, fable)
 
 ## Low
 
-1. **Top bar & avatar** — `Search` 标题右移 5 pt，头像内字母 `A` 偏粗。 (astra, fable)
-2. **Search entry bar** — 放大镜偏小（21→17.7 pt），提示文字略粗。 (astra, fable)
-3. **Top artist result row** — 艺人名偏粗，认证徽章偏大且内部勾线变深色，`Follow` 描边偏暗。 (astra, fable)
-4. **Featuring Laufey carousel** — 封面标题字重偏细、行距偏紧，第三张卡片第二行提前截断一个字母。 (astra, fable)
-5. **Mixed results list** — 封面圆角更明显，右侧 `•••` 与 `⊕` 整体左移 5–8 pt，标题略粗。 (astra, fable)
-6. **Popular tracks list** — 排名数字偏大、播放数字略宽、行尾 `•••` 偏亮（`#7F7F7F`→`#B3B3B3`）。 (astra, fable)
+1. **Top bar & avatar** — `Search` 标题占宽略增（71→73.3 pt）。 (astra)
+2. **Discover something new** — 卡片圆角偏大（约 6–7→10 pt），底部标签偏宽（`Music for you` 77.3→83 pt，`#sad girl` 52→54 pt）。 (astra, fable)
+3. **Bottom tab bar** — 底部渐隐起点偏高（y≈756→690 pt），导致底栏上方可见卡片和列表行过早压暗；图标尺寸与标签宽度略有出入（`Your Library` 59→62.3 pt）。 (astra, fable)
+4. **Sticky search header & filter chips** — 输入框略短 2 pt、清除图标左移约 2.4 pt，末尾筛选项右移约 3 pt。 (astra, fable)
+5. **Top artist result row** — `Follow` 胶囊偏宽偏矮（72.3×34→76×32 pt），蓝色认证徽章略大（10→12 pt）且内部勾由浅蓝变白。 (astra, fable)
+6. **Upcoming event row** — 日历数字 `12` 略宽（16.3→18.3–18.7 pt），副标题分隔点空隙偏宽致整行延宽约 9 pt（246→255.3 pt）。 (astra, fable)
+7. **Featuring Laufey carousel** — 歌单标题偏宽（`This Is Laufey` 79.3→88 pt，`Laufey Radio` 76.3→81.3 pt），第三张卡第二行提前省略两个字母（`presents Best Po…`→`presents Best…`）。 (astra, fable)
+8. **Mixed results list** — 歌曲缩略图由近直角变为约 3–4 pt 圆角，行尾 `•••` 按钮左移约 3.3 pt，副标题略宽。 (astra, fable)
+9. **Full-bleed artist hero** — `Laufey` 主标题偏粗偏宽（142.3→151 pt）且末字母 `y` 变为弯钩。 (astra, fable)
+10. **Listener count & action row** — 播放三角偏小（15×16.7→12.3×14.7 pt），随机播放图标偏高（20→24 pt）且轮廓不同，`Follow` 偏宽（72.3→76 pt）致 `•••` 右移约 3.7 pt，听众文字略宽。 (astra, fable)
+11. **Artist content tabs** — `Music` 略宽（41→44 pt）且绿色下划线偏长（44→47.3 pt），后续 `Clips`/`Events`/`Merch` 依次右移 3.3–5.4 pt。 (astra, fable)
+12. **Popular tracks list** — 播放量数字间距偏宽（前两行 72.3→78.7–79 pt、64.7→75.7–76.3 pt，第三行含 `Video •` 由 129.3→143.7 pt），行尾 `•••` 偏亮（`#878787`→`#B3B3B3`）且略缩窄。 (astra, fable)

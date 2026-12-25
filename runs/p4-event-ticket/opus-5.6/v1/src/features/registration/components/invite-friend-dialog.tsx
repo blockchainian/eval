@@ -1,62 +1,48 @@
 'use client';
 
-import { Share } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
-import { SubmissionForm, submissionFieldClassName } from '@/components/ui/submission-form';
-import { inviteFriend } from '@/features/registration/actions';
+import { ShareArrowIcon } from '@/components/icons/share-arrow-icon';
+import { buttonVariants } from '@/components/ui/button';
+import { TextFormDialog } from '@/components/ui/text-form-dialog';
+import { inviteFriend } from '@/features/registration/actions/invite-friend';
+import { cn } from '@/utils/cn';
 
-export function InviteFriendDialog({ invitedEmails }: { invitedEmails: string[] }) {
+interface InviteFriendDialogProps {
+  invitedEmails: string[];
+}
+
+export function InviteFriendDialog({ invitedEmails }: InviteFriendDialogProps) {
   return (
-    <Dialog>
-      <DialogTrigger render={<Button variant="secondary" className="max-md:w-full" />}>
-        <Share aria-hidden className="size-4" />
-        Invite a Friend
-      </DialogTrigger>
+    <TextFormDialog
+      title="Invite a Friend"
+      description="Send a friend an invitation to this event."
+      fieldLabel="Email address"
+      fieldType="email"
+      submitLabel="Send Invite"
+      submitText={inviteFriend}
+      triggerClassName={cn(
+        buttonVariants({ variant: 'secondary' }),
+        'h-[30px] cursor-pointer gap-1.5 rounded-lg bg-[var(--surface-control)] px-[11px] text-sm text-[var(--text-secondary)] focus-visible:ring-neutral-900 motion-reduce:transition-none max-md:h-11',
+      )}
+      triggerContent={
+        <>
+          <ShareArrowIcon className="size-4" />
+          Invite a Friend
+        </>
+      }
+    >
+      {invitedEmails.length > 0 && (
+        <section className="mt-4">
+          <h3 className="text-sm font-medium text-neutral-800">Invited friends</h3>
 
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Invite a Friend</DialogTitle>
-        </DialogHeader>
-        <DialogDescription>{"We'll email them a link to this event."}</DialogDescription>
-
-        <SubmissionForm
-          action={inviteFriend}
-          label="Friend's email"
-          submitLabel="Send Invite"
-          successMessage="Your invitation has been sent."
-          renderField={(fieldProps) => (
-            <input
-              {...fieldProps}
-              type="email"
-              name="email"
-              autoComplete="off"
-              placeholder="friend@example.com"
-              className={submissionFieldClassName}
-            />
-          )}
-        />
-
-        {invitedEmails.length > 0 && (
-          <div className="mt-4 border-t border-hairline pt-4">
-            <h3 className="text-sm font-medium text-ink">Already invited</h3>
-            <ul className="mt-1 max-h-32 space-y-1 overflow-y-auto text-sm text-ink-secondary">
-              {invitedEmails.map((invitedEmail) => (
-                <li key={invitedEmail} className="truncate">
-                  {invitedEmail}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+          <ul className="mt-1 max-h-32 overflow-y-auto text-sm text-neutral-600">
+            {invitedEmails.map((invitedEmail) => (
+              <li key={invitedEmail} className="py-1 break-words">
+                {invitedEmail}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </TextFormDialog>
   );
 }

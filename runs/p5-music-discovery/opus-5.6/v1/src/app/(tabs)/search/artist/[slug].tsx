@@ -4,5 +4,5 @@ import { ArtistProfileScreen } from '@/features/artist-profile/artist-profile-sc
 export default function ArtistProfileRoute() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
 
-  return <ArtistProfileScreen slug={slug} />;
+  return <ArtistProfileScreen artistSlug={slug} />;
 }

@@ -1,5 +1,12 @@
 export const colors = {
   background: '#141115',
+  artistBackground: '#111111',
+  searchHeader: '#211E21',
+  searchInput: '#373438',
+  chip: '#403E41',
+  chipSelected: '#1ED860',
+  searchBar: '#FFFFFF',
+  searchBarText: '#141115',
   surface: '#1F1B22',
   surfaceElevated: '#2A252E',
   surfacePressed: '#342E39',
@@ -11,13 +18,8 @@ export const colors = {
   border: '#343038',
   borderStrong: '#6A6570',
   verifiedBlue: '#1978F4',
-  tabBarBackground: '#121014',
-  headerSurface: '#211E21',
-  searchField: '#373438',
-  filterChip: '#403E41',
-  artistBackground: '#111111',
-  searchBarBackground: '#FFFFFF',
-  onLight: '#000000',
+  tabBarBackground: '#141115',
+  onAccent: '#000000',
 } as const;
 
 export const spacing = {

@@ -2,12 +2,12 @@ import { RegisterAgainButton } from '@/features/registration/components/register
 
 export function CancelledRegistration() {
   return (
-    <>
-      <h2 className="text-xl font-semibold tracking-tight">Registration Canceled</h2>
-      <p className="mt-1 mb-4 text-sm leading-relaxed text-ink-secondary">
-        {"You're no longer attending and your ticket is not valid. Changed your mind? You can register again."}
+    <div className="pb-[19px]">
+      <h2 className="mt-[11px] text-[22px] leading-7 font-semibold tracking-[-0.03em]">Registration Cancelled</h2>
+      <p className="mt-0.5 leading-6 text-[var(--text-secondary)]">
+        You are no longer attending this event.
       </p>
       <RegisterAgainButton />
-    </>
+    </div>
   );
 }

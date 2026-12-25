@@ -1,31 +1,30 @@
 import { StyleSheet } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { HapticPressable } from '@/components/ui/haptic-pressable';
+import { useSaveItem } from '@/hooks/use-save-item';
 import { colors } from '@/theme';
 
 export interface SaveButtonProps {
+  itemId: string;
   itemTitle: string;
   isSaved: boolean;
-  onPress: () => void;
 }
 
-export function SaveButton({ itemTitle, isSaved, onPress }: SaveButtonProps) {
+export function SaveButton({ itemId, itemTitle, isSaved }: SaveButtonProps) {
+  const saveItem = useSaveItem();
+
   return (
     <HapticPressable
-      haptic
-      accessibilityLabel={
-        isSaved
-          ? `Remove ${itemTitle} from Library`
-          : `Save ${itemTitle} to Library`
-      }
-      accessibilityState={{ selected: isSaved }}
-      onPress={onPress}
+      accessibilityLabel={`${isSaved ? 'Remove' : 'Save'} ${itemTitle}`}
+      accessibilityState={{ selected: isSaved, busy: saveItem.isPending }}
+      disabled={saveItem.isPending}
+      onPress={() => saveItem.mutate({ itemId, saved: !isSaved })}
       style={styles.button}
     >
       <SymbolView
         name={isSaved ? 'checkmark.circle.fill' : 'plus.circle'}
         tintColor={isSaved ? colors.accent : colors.textSecondary}
-        size={24}
+        size={23}
       />
     </HapticPressable>
   );

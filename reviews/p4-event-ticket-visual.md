@@ -1,4 +1,4 @@
-# Blind Visual Fidelity Review Prompt — `p4-event-ticket` / `p4-event-ticket-hl`
+# Blind Visual Fidelity Review Prompt — `p4-event-ticket`
 
 You are performing a strict, independent, **blind** visual fidelity review of a single anonymized candidate implementation of the Event Detail page and its Ticket QR Code modal. Judge only how closely the candidate's rendered desktop screens match the original reference screens.
 

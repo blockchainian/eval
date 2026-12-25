@@ -3,60 +3,64 @@
 - `npm run typecheck`：通过，退出码 0。
 - `npm run lint`：通过，退出码 0，无警告。
 - `npm run build`：通过，退出码 0，成功构建 `/` 和 `/api/calendar`。
-- `_review_artifacts/runtime.json`：`/` 渲染成功，票券弹窗成功打开。控制台错误、页面异常、请求失败和水合错误均为 0。
-- 预录的 `1512×945`、`768×1024`、`390×844` 均无横向溢出。规格指定的桌面和平板尺寸未直接采集，CLS 也没有实测数据。
-- `manifest.json` 确认只读 fixture、原始图片及依赖清单均未修改。按审查限制，未运行 `npm test`。
+- `runtime.json` 显示首页渲染成功，票券弹窗正常打开，无控制台错误、页面异常、请求失败或 hydration 错误。
+- 已对比两张参考图和全部四张渲染截图。1512×945、768×1024、390×844 均无横向溢出。1440×900、834×1194 和 CLS 没有实测数据。
+- 清单确认只读 fixture、原始图片和依赖文件均未修改。按要求未运行 `npm test`，仅静态审查测试代码。
 
 ## Findings
 
 ### High
 
-1. **提交期间仍可执行与实际结果冲突的操作** (`src/features/registration/cancel-registration-dialog.tsx:45`)
-   - **Evidence**: 取消报名时只有确认按钮受 `isCanceling` 控制，**Keep Registration** 仍可点击，且只关闭弹窗。邀请表单同样允许请求期间修改邮箱，成功返回后无条件清空输入框，见 `src/features/registration/invite-friend-dialog.tsx:51-52,62-63`。联系和举报表单也允许继续编辑，成功后直接替换整个表单。
-   - **Impact**: 用户确认取消后，在请求完成前点击保留报名，最终仍会被取消。其他表单中，请求期间新增的内容也可能被静默丢弃。
-
-2. **API 连接失败会产生未处理异常** (`src/features/registration/actions.ts:26-32`)
-   - **Evidence**: Server Actions 仅处理 `ApiRequestError`，其他异常直接重新抛出。`src/lib/api/client.ts:27` 的 `fetch` 在连接失败时会直接拒绝，绕过 HTTP 状态错误转换。相同模式见 `src/features/event/actions.ts:16-22`、`src/features/event-feedback/actions.ts:26-32,45-51`。客户端调用也没有捕获这些异常。
-   - **Impact**: API 在页面加载后失去连接时，订阅、报名、提醒和反馈操作都会跳过已有的错误提示逻辑，触发未处理的 Server Action 异常。
+1. **订阅失败会触发未捕获异常** (`src/features/community/community-actions.ts:13`)
+   - **Evidence**: `setCommunitySubscription` 直接等待 API 调用，`src/features/community/subscribe-toggle.tsx:19-22` 的异步 transition 也没有捕获异常。`src/lib/api/client.ts:48` 在 API 返回非成功状态时明确抛出异常。
+   - **Impact**: 订阅请求失败时，异常进入 React 错误边界，用户无法在原页面获得失败反馈并正常重试。预录数据没有覆盖这条失败路径。
 
 ### Medium
 
-1. **移动端键盘焦点顺序与视觉顺序不一致** (`src/app/page.tsx:23-54`)
-   - **Evidence**: DOM 先排列社区、主持人、参与者和反馈链接，再排列活动标题、报名卡和介绍。移动端只通过 `display: contents` 和 CSS `order` 改变显示顺序。`mobile-390x844.png` 中报名卡已经排在社区之前。
-   - **Impact**: 键盘用户从页头继续导航时，会先跳到页面下方的订阅和反馈控件，再返回上方的报名操作。读屏顺序也没有遵循规格要求的任务优先流程。
+1. **票券弹窗背景遮罩明显偏弱** (`src/features/registration/ticket-pass-dialog.tsx:31`)
+   - **Evidence**: 对比 `screen-2-ticket-modal.png` 和 `ticket-modal-1512x945.png`，参考图中的红色封面已淡化成灰粉色，背景标题和正文也明显褪色。实现使用 `bg-black/[0.13] backdrop-blur-none`，封面仍然鲜红，标题接近黑色。
+   - **Impact**: 背景内容与票券争夺视觉注意力，弹窗的前后景层次明显偏离参考图。
 
-2. **多个控件的边界和焦点对比度不足** (`src/features/event-feedback/contact-host-dialog.tsx:73`)
-   - **Evidence**: 联系和举报输入框使用白色背景、`border-neutral-200`、`outline-none` 和透明度 20% 的深色焦点环，见 `src/features/event-feedback/report-event-dialog.tsx:73`。邀请输入框使用 `border-neutral-300`，见 `src/features/registration/invite-friend-dialog.tsx:64`。这些边界与白色背景的对比度均低于 3:1。反馈入口也移除了默认轮廓，仅保留低对比度焦点环。
-   - **Impact**: 输入区域和键盘焦点难以辨认，未达到规格要求的交互控件对比度。
+2. **移动端正文链接点击区域不足** (`src/features/event/event-about.tsx:29`)
+   - **Evidence**: `The One Person Framework` 使用普通行内链接，没有扩展点击区域。父容器行高仅 24px，`mobile-390x844.png` 也显示该链接嵌在单行正文中。
+   - **Impact**: 未满足小于 768px 时交互控件至少 44×44px 的明确要求。
 
-3. **减少动态效果的偏好未完整生效** (`src/features/registration/ticket-dialog.tsx:34`)
-   - **Evidence**: 票券、取消、邀请和提醒弹窗直接使用带缩放及淡入淡出过渡的 `DialogContent`，没有添加 `motion-reduce:transition-none`。`src/app/globals.css:16-21` 也没有统一处理。联系和举报弹窗虽然单独处理了内容过渡，遮罩仍保留动画。
-   - **Impact**: 开启 `prefers-reduced-motion: reduce` 后，主要弹窗仍会播放过渡动画，违反动态效果要求。
+3. **弹窗在窄屏和横屏下可能裁切内容** (`src/features/registration/ticket-pass-dialog.tsx:32`)
+   - **Evidence**: 票券顶部为 `15vh`，最大高度却按 `100dvh - 2rem` 计算。以 844×390 横屏为例，顶部约 58.5px，最大高度 358px，底部超出视口约 26.5px。另见 `src/features/registration/cancel-registration-dialog.tsx:32-36`，两个禁止文字换行的按钮固定横排，窄屏没有换行或纵排处理。
+   - **Impact**: 横屏下票券底部信息可能无法完整查看，更窄的手机上取消确认按钮可能超出弹窗。
 
-4. **平板封面的图片尺寸声明与布局不符** (`src/features/event/event-cover.tsx:20`)
-   - **Evidence**: 平板声明的 `sizes` 为 `40vw`，但 `src/app/page.tsx:22` 在 1024px 以下使用最大宽度 640px 的单列布局，扣除左右内边距后封面约为 592px。`tablet-768x1024.png` 也显示封面占据整个内容列，此时声明宽度只有约 307px。
-   - **Impact**: 浏览器可能选择分辨率明显不足的封面资源，导致首屏主图放大后模糊，影响媒体加载质量。
+4. **部分文字和键盘焦点对比度不足** (`src/app/globals.css:7-10`)
+   - **Evidence**: `src/features/event/event-header.tsx:12` 的 `Featured in` 使用 `#6b7078` 配浅灰半透明背景，按声明颜色计算对比度约 4.4:1。`src/features/navigation/site-header.tsx:16` 和 `src/features/navigation/mobile-menu.tsx:12` 移除默认轮廓，仅使用透明度 30% 的深色焦点环。`src/features/registration/ticket-pass-dialog.tsx:64` 在桌面端还将可聚焦的关闭按钮设为 `sr-only`，聚焦时仍不可见。
+   - **Impact**: 部分普通文字低于 4.5:1，键盘用户也难以辨认当前焦点。
 
-5. **取消和恢复报名未经过 Zod 校验** (`src/features/registration/actions.ts:39-45`)
-   - **Evidence**: `cancelRegistration` 和 `restoreRegistration` 直接调用通用写入函数，整个调用路径没有 Zod 校验。其他写入操作均定义了校验规则。
-   - **Impact**: 规格明确要求所有写入都经过 Zod 校验。这两个操作当前没有业务输入，未发现实际数据错误，但仍未满足架构约束。
+5. **取消和恢复报名缺少规定的 Zod 校验** (`src/features/registration/actions.ts:28-34`)
+   - **Evidence**: 两个 Server Action 都直接调用 `runMutation`，没有经过 Zod。该文件只有提醒渠道和邀请邮箱定义了校验规则。
+   - **Impact**: 未满足所有写操作都经过 Zod 校验的架构要求。当前两个操作没有业务入参，因此未发现实际状态错误。
 
-6. **持久化测试存在竞态和验证缺口** (`tests/mutations.spec.ts:20-37`)
-   - **Evidence**: 订阅测试等待乐观更新后检查 `toBeEnabled()`，但 `src/features/event/subscribe-toggle.tsx:30-33` 从未禁用按钮。提醒测试等待弹窗关闭，而 `src/features/registration/reminder-dialog.tsx:46` 在发送请求前就关闭弹窗。两者随后立即刷新页面。邀请、联系和举报测试在 `tests/mutations.spec.ts:50,68` 仅断言成功提示，未独立核对持久化结果。
-   - **Impact**: 刷新可能早于写入完成，导致测试不稳定。部分写入即使没有真正保存，测试也可能通过，未充分满足确定性和持久化验证要求。
+6. **端到端测试未充分验证写入持久化** (`tests/registration.spec.ts:50-71`)
+   - **Evidence**: 邀请测试仅检查成功提示，取消和恢复仅检查页面标题。`tests/community.spec.ts:48-60` 的联系主办方和举报测试同样只检查提示文案。相比之下，订阅和提醒测试会刷新页面核对状态。
+   - **Impact**: 即使邀请未写入 `invitedEmails`，或取消报名未同步更新票券和人数，这些测试仍可能通过，未完整覆盖规格要求的 API 持久化验证。
 
 ### Low
 
-1. **联系和举报表单重复实现相同逻辑** (`src/features/event-feedback/contact-host-dialog.tsx:30-88`)
-   - **Evidence**: `src/features/event-feedback/report-event-dialog.tsx:30-88` 重复了相同的输入状态、提交过程、错误处理、成功状态和表单结构。对应 Server Actions 在 `src/features/event-feedback/actions.ts:20-56` 中也重复了校验、异常转换和刷新流程。
-   - **Impact**: 相同的提交行为需要在两处同步维护，增加修复遗漏的机会。
+1. **次要文字和倒计时颜色偏深** (`src/app/globals.css:9-13`)
+   - **Evidence**: 对比 `screen-1-event-detail.png` 和 `desktop-1512x945.png`，导航、提醒区域、联系主办方和举报入口的灰色明显更深，倒计时由亮橙色变为棕橙色。
+   - **Impact**: 次要信息的视觉权重偏高，倒计时强调色与参考图有差异。
 
-2. **多个测试文件重复初始化和清理逻辑** (`tests/event-page.spec.ts:4-12`)
-   - **Evidence**: `tests/mutations.spec.ts:4-12` 和 `tests/ticket.spec.ts:4-12` 原样重复了 `beforeEach`、`afterAll` 和请求上下文管理逻辑。
-   - **Impact**: 测试隔离策略发生变化时需要同步修改三个文件，增加维护成本。
+2. **局部间距和字号存在偏差** (`src/app/page.tsx:32`)
+   - **Evidence**: 桌面截图中，社区信息及后续侧栏内容比参考图低约 8–10 CSS px，About Event 正文低约 15 CSS px。相关样式包括 `src/features/community/community-sidebar.tsx:16` 的 `md:pt-2`，以及 `src/features/event/event-about.tsx:6` 的 `text-base font-semibold pb-3`。
+   - **Impact**: 双栏整体布局正确，但分区标题、分隔线和正文的垂直节奏与参考图不一致。
 
-3. **订阅按钮采用胶囊形状** (`src/features/event/subscribe-toggle.tsx:27-35`)
-   - **Evidence**: 按钮使用 `rounded-full` 和固定高度，宽度由文字撑开。`desktop-1512x945.png` 和 `mobile-390x844.png` 均显示为横向胶囊。
-   - **Impact**: 与规格明确要求的圆形订阅按钮存在轻微视觉差异，订阅功能本身不受影响。
+3. **部分图标造型与参考图不符** (`src/features/navigation/site-header.tsx:26`)
+   - **Evidence**: 左上角星形标志使用粗圆角实心图标，参考图为尖角星形。`src/features/registration/ticket-pass-dialog.tsx:26` 使用普通二维码图标，参考图为带扫描边框的图标。`src/features/registration/registration-card.tsx:72` 的邀请箭头也缺少参考图中的外轮廓。
+   - **Impact**: 控件位置和用途基本一致，但图标细节降低了还原度。
 
-COUNTS: H=2 M=6 L=3
+4. **日历测试绕过下载入口** (`tests/registration.spec.ts:28-36`)
+   - **Evidence**: 测试直接请求 `/api/calendar`，只检查响应头和 `VCALENDAR` 首尾标记，没有操作页面上的下载链接，也没有检查 `VEVENT`、开始时间或结束时间。
+   - **Impact**: 下载入口失效或日历缺少实际活动内容时，测试仍可能通过。
+
+5. **测试统一等待网络空闲，增加不必要的耗时** (`tests/support.ts:8`)
+   - **Evidence**: 每个测试都通过 `waitUntil: 'networkidle'` 打开首页，并将其当作 hydration 完成的依据。
+   - **Impact**: 每次导航都要等待网络静默期，同时网络空闲无法保证交互组件已经完成 hydration，削弱测试速度和确定性。
+
+COUNTS: H=1 M=6 L=5

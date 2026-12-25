@@ -1,32 +1,46 @@
 ## Verification
+
 - `npm run typecheck`：通过，退出码 0。
 - `npm run lint`：通过，退出码 0，无警告。
-- `npm run build`：通过，退出码 0，成功导出 iOS 包。仅出现 Node 终端颜色环境变量警告。
-- `runtime.json`：4 项通过，1 项模拟器检查跳过并单独验证。三个目标路由均为 `rendered_ok`，`runtime_errors` 为空。未提供独立的控制台日志或完整深链交互记录。
-- 三张 393×852 pt 截图未见明显安全区冲突或横向溢出。右上角蓝色齿轮遮挡了相机和部分 **Cancel**，源码中未发现对应控件，不计为候选实现缺陷。
-- 清单确认只读文件均未修改或删除。按要求未重新运行 Jest、模拟器或 API 服务。
+- `npm run build`：通过，退出码 0，成功导出 iOS bundle。仅有 Node 环境颜色设置警告。
+- `runtime.json`：隐藏检查 4 项通过、1 项跳过。独立模拟器采集确认首页启动、搜索结果页和艺人页路由均正常渲染，错误列表为空。未单独记录三个自定义 URL scheme 的冷启动、控制台日志或安全区溢出检测。
+- 三组参考图和实拍图均已逐一对照。393×852 pt 默认字号下，未见明显安全区冲突。实拍右上角的蓝色齿轮遮挡了相机和 Cancel，源码中未找到对应控件，不计为候选实现缺陷。
+- 清单确认只读文件及 22 张素材均未修改，无禁用依赖。按要求未重新运行 `npm test`，预录检查显示测试套件通过。
 
 ## Findings
 
 ### High
-1. **写入成功后，刷新失败会让界面一直显示旧状态** (`src/components/library-controls.tsx:12-20`)
-   - **Evidence**: 关注和收藏操作丢弃 POST 返回的最新状态，仅调用 `invalidateQueries`。播放和随机播放也采用相同方式，见 `src/screens/artist-profile.tsx:22-37`。刷新失败时，React Query 默认保留旧数据且不会将刷新错误抛给 mutation 的 `onError`。`src/screens/artist-profile.tsx:155-157` 优先渲染已有数据，`src/screens/search-results.tsx:104-110,181-183` 仅在列表为空时展示错误。
-   - **Impact**: POST 成功、后续 GET 失败时，服务器状态已经改变，界面仍显示旧的关注、收藏或播放状态，也没有错误提示。再次点击还可能重复提交相同状态，违反跨屏同步和错误处理要求。
 
-2. **收藏菜单可能执行与显示文字相反的操作** (`src/components/library-controls.tsx:49-58,69-84`)
-   - **Evidence**: 同一搜索结果的收藏按钮和菜单各自维护独立 mutation。菜单打开时根据 `entry.isSaved` 固定选项文字，用户选择时却调用 `saveEntry.mutate()`，由当前 mutation 配置重新取反。若直接收藏请求尚未完成时打开菜单，等待刷新完成再选择原来的 **Save to Library**，此时更新后的 `entry.isSaved` 已为 `true`。
-   - **Impact**: 用户选择收藏却可能取消收藏。两个入口没有共享请求状态，菜单也没有固定用户实际选择的目标状态。
+1. **连续点击播放或随机播放会丢失操作** (`src/screens/artist-profile.tsx:141-176`)
+   - **Evidence**: `play()` 和 Shuffle 回调在点击时根据当前渲染的 `isPlaying`、`shuffleEnabled` 计算目标值。`scope` 只串行执行请求，按钮在请求期间仍可点击。初始 Shuffle 关闭时，第一次响应返回前连续点击两次，两次请求都会发送 `shuffleEnabled: true`。播放按钮及同一首歌曲也存在相同问题。
+   - **Impact**: 两次切换后服务端和界面仍处于开启状态，违反播放、暂停及随机播放的切换要求。
+
+2. **关注和收藏成功后，刷新失败会留下错误状态** (`src/components/library.tsx:9-16`)
+   - **Evidence**: mutation 丢弃 POST 返回的 `isFollowing`、`isSaved`，完全依赖 `invalidateQueries` 重新获取数据。刷新失败时旧缓存仍然保留。`src/screens/search-results.tsx:136-145` 只在列表为空时展示错误，`src/screens/artist-profile.tsx:151-158` 只在没有缓存数据时展示错误。已有内容的页面因此会继续显示旧状态。
+   - **Impact**: 服务端已经完成关注或收藏，界面却仍显示未关注或未收藏。用户再次点击还会把服务端状态反向切换，破坏跨页面同步。
 
 ### Medium
-1. **不同活动的收藏按钮具有相同的 VoiceOver 名称** (`src/components/library-controls.tsx:55,103-116`)
-   - **Evidence**: 收藏按钮只使用操作名称和 `entry.title`。`mock-api/fixture.ts:326-342` 中纽约和伦敦两场活动的标题都是 `Laufey`。`tests/music-discovery.test.tsx:233-235` 也明确断言存在两个同名的 `Save to Library: Laufey` 按钮。
-   - **Impact**: VoiceOver 用户直接浏览按钮时无法区分要收藏哪场活动，违反完整无障碍语义要求。
 
-2. **大字号下搜索结果的艺人名称会与关注按钮重叠** (`src/screens/search-results.tsx:23-44,214-218`)
-   - **Evidence**: 艺人名称和认证徽章横向排列，名称没有收缩或换行约束。右侧关注按钮又会随文字放大，见 `src/components/library-controls.tsx:122-127`。在目标宽度下，两侧边距、头像和间距扣除后，名称、徽章及关注按钮共用 301 pt，大号辅助功能字体会超过可用宽度。
-   - **Impact**: 放大系统字体后，艺人信息与关注控件发生重叠，影响 Dynamic Type 下的可读性。这是静态布局判断，现有截图只覆盖默认字号。
+1. **部分控件的有效点击区域不足 44×44 pt** (`src/screens/search-results.tsx:95-113`)
+   - **Evidence**: `src/screens/search-results.tsx:159-167` 将输入框高度设为 32 pt，清除按钮为 35×32 pt。输入框没有 `hitSlop`，清除按钮也受父容器边界限制。第 143 行的 Retry 使用 21 pt 行高，即使加上 `src/components/button.tsx:8` 的上下各 8 pt，仍只有 37 pt。
+   - **Impact**: 搜索输入、清除和错误恢复操作未满足明确规定的最小点击区域。
+
+2. **首页分类封面放大过度，主体被裁掉** (`src/screens/search-home.tsx:17-28`)
+   - **Evidence**: 对照两张 `screen-1-search-home.png`，实拍中 Music 封面的人脸、Podcasts 封面的文字及 Live Events 的演唱者均被明显裁切。底部两张年度卡片也有同样问题。代码将已裁切的素材放入 56 或 64 pt 的正方形，再旋转并移出卡片边界。
+   - **Impact**: 六张分类卡片的封面构图与参考图明显不同，部分主体难以辨认。
+
+3. **大字号下艺人页的横向布局会溢出** (`src/screens/artist-profile.tsx:206-225`)
+   - **Evidence**: 控制栏固定排列五个控件和间距，Following 文本增长时没有换行或收缩策略。歌曲播放量区域同样使用不换行的横向布局，视频标记、播放量及收藏图标共用有限宽度，第 89–98 行没有为文本设置收缩或换行。
+   - **Impact**: 放大 Dynamic Type 后，控制栏可能超出屏幕，带视频标记的播放量会侵入右侧菜单区域。默认字号截图未覆盖这一状态。
+
+4. **VoiceOver 无法读出热门歌曲的完整信息** (`src/screens/artist-profile.tsx:84-100`)
+   - **Evidence**: 整行按钮显式设置 `accessibilityLabel={track.title}`，覆盖了子元素组合出的可访问名称。排名、播放量、视频标记和收藏状态均未提供其他可访问描述，`accessibilityState.selected` 只表示当前曲目。
+   - **Impact**: VoiceOver 用户可以选择歌曲，但无法从歌曲行获知视觉界面提供的播放量、视频及收藏信息。
 
 ### Low
-None.
 
-COUNTS: H=2 M=2 L=0
+1. **底部导航和部分操作图标与参考图有细微差异** (`src/app/(tabs)/_layout.tsx:27-54`)
+   - **Evidence**: 三组截图中，Search 缺少参考图放大镜内部的实心圆，Your Library 使用了书本图标，Home 的轮廓也不同，标签位置略高。`src/components/track-menu.tsx:43-44` 还将所有菜单圆点统一设为 `#aaa`，与艺人页参考图中白色的头部菜单和较暗的歌曲菜单有差异。
+   - **Impact**: 导航结构及操作仍然清晰，但图标轮廓和视觉层级未完全还原。
+
+COUNTS: H=2 M=4 L=1

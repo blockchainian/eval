@@ -1,57 +1,63 @@
-import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
+import { StyleSheet, Text, View } from 'react-native';
 import { HapticPressable } from '@/components/ui/haptic-pressable';
+import { OverflowButton } from '@/components/ui/overflow-button';
+import { useSaveItem } from '@/hooks/use-save-item';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
+import { showActionMenu } from '@/lib/native/show-action-menu';
 import { colors } from '@/theme';
-import type { ArtistProfileResponse } from '@/types/music';
+import type { ArtistPopularTrack } from '@/types/music';
 
-interface PopularTrackRowProps {
-  track: ArtistProfileResponse['popularTracks'][number];
+export interface PopularTrackRowProps {
+  track: ArtistPopularTrack;
+  isActive: boolean;
   isPlaying: boolean;
-  onPress: () => void;
-  onOpenMenu: () => void;
+  onSelectTrack: (trackId: string) => void;
 }
 
-export function PopularTrackRow({ track, isPlaying, onPress, onOpenMenu }: PopularTrackRowProps) {
-  const videoPrefix = track.hasVideo ? 'Video • ' : '';
+export function PopularTrackRow({ track, isActive, isPlaying, onSelectTrack }: PopularTrackRowProps) {
+  const saveItem = useSaveItem();
+  const playbackStatus = isPlaying ? 'Playing' : 'Paused';
+
+  function openTrackMenu() {
+    showActionMenu(track.title, [
+      {
+        label: track.isSaved ? 'Remove from Library' : 'Save to Library',
+        onSelect: () => saveItem.mutate({ itemId: track.id, saved: !track.isSaved }),
+      },
+    ]);
+  }
 
   return (
     <View style={styles.row}>
       <HapticPressable
-        haptic
-        accessibilityLabel={`${track.rank}, ${track.title}, ${videoPrefix}${track.playCountDisplay} plays`}
-        accessibilityState={{ selected: isPlaying }}
-        onPress={onPress}
+        accessibilityLabel={track.title}
+        accessibilityState={{ selected: isActive }}
+        accessibilityValue={isActive ? { text: playbackStatus } : undefined}
+        onPress={() => onSelectTrack(track.id)}
         style={styles.track}
       >
         <Text style={styles.rank}>{track.rank}</Text>
-        <Image source={IMAGE_ASSETS[track.imageKey]} contentFit="cover" style={styles.cover} />
+        <Image source={IMAGE_ASSETS[track.imageKey]} style={styles.cover} />
 
         <View style={styles.details}>
-          <Text numberOfLines={1} style={[styles.title, isPlaying && styles.playingTitle]}>
+          <Text numberOfLines={1} style={[styles.title, isActive && styles.activeTitle]}>
             {track.title}
           </Text>
-
-          <View style={styles.playCountLine}>
+          <View style={styles.meta}>
             {track.hasVideo && (
-              <SymbolView name="play.rectangle" tintColor={colors.textSecondary} size={14} />
+              <>
+                <SymbolView name="play.rectangle" tintColor={colors.textSecondary} size={13} />
+                <Text style={styles.metaText}>Video •</Text>
+              </>
             )}
-            <Text style={styles.playCount}>
-              {videoPrefix}
-              {track.playCountDisplay}
-            </Text>
+            <Text style={[styles.metaText, styles.playCount]}>{track.playCountDisplay}</Text>
           </View>
         </View>
       </HapticPressable>
 
-      <HapticPressable
-        accessibilityLabel={`More options for ${track.title}`}
-        onPress={onOpenMenu}
-        style={styles.menuButton}
-      >
-        <SymbolView name="ellipsis" tintColor={colors.textSecondary} size={20} />
-      </HapticPressable>
+      <OverflowButton accessibilityLabel={`More options for ${track.title}`} onPress={openTrackMenu} />
     </View>
   );
 }
@@ -62,21 +68,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 64,
     paddingLeft: 16,
-    paddingRight: 8,
+    paddingRight: 10,
   },
   track: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    minHeight: 64,
   },
   rank: {
-    minWidth: 18,
-    color: colors.textPrimary,
-    fontSize: 14,
-    fontVariant: ['tabular-nums'],
+    minWidth: 14,
     textAlign: 'center',
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
   },
   cover: {
     width: 48,
@@ -85,30 +90,26 @@ const styles = StyleSheet.create({
   },
   details: {
     flex: 1,
-    gap: 3,
+    gap: 4,
   },
   title: {
     color: colors.textPrimary,
     fontSize: 16,
     fontWeight: '500',
   },
-  playingTitle: {
+  activeTitle: {
     color: colors.accent,
   },
-  playCountLine: {
+  meta: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  playCount: {
+  metaText: {
     color: colors.textSecondary,
     fontSize: 13,
-    fontVariant: ['tabular-nums'],
   },
-  menuButton: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
+  playCount: {
+    fontVariant: ['tabular-nums'],
   },
 });

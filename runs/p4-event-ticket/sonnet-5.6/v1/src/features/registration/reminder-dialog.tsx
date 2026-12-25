@@ -1,109 +1,73 @@
 'use client';
 
 import { ChevronRight } from 'lucide-react';
-import { type FormEvent, useOptimistic, useState, useTransition } from 'react';
+import { useOptimistic, useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
-import { changeReminderChannel } from '@/features/registration/actions';
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { updateReminder } from '@/features/registration/actions';
 import type { ReminderChannel } from '@/types/event';
 
-const REMINDER_CHANNELS: ReminderChannel[] = ['Email', 'SMS', 'None'];
-
-export function ReminderDialog({
-  title,
-  summary,
-  reminderChannel,
-}: {
+interface ReminderDialogProps {
   title: string;
   summary: string;
   reminderChannel: ReminderChannel;
-}) {
+}
+
+const reminderChannels: ReminderChannel[] = ['Email', 'SMS', 'None'];
+
+export function ReminderDialog({ title, summary, reminderChannel }: ReminderDialogProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [selectedChannel, setSelectedChannel] = useState(reminderChannel);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isSaving, startSaving] = useTransition();
-  const [optimisticReminder, setOptimisticReminder] = useOptimistic({
-    summary,
-    reminderChannel,
-  });
+  const [errorMessage, setErrorMessage] = useState('');
+  const [isPending, startTransition] = useTransition();
+  const [optimisticChannel, setOptimisticChannel] = useOptimistic(reminderChannel);
 
-  function changeOpen(nextIsOpen: boolean) {
-    if (nextIsOpen) {
-      setSelectedChannel(optimisticReminder.reminderChannel);
-      setErrorMessage(null);
-    }
-    setIsOpen(nextIsOpen);
-  }
-
-  function saveReminder(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function chooseChannel(chosenChannel: ReminderChannel) {
     setIsOpen(false);
-    startSaving(async () => {
-      setOptimisticReminder({
-        summary: summary.replace(reminderChannel, selectedChannel),
-        reminderChannel: selectedChannel,
-      });
+    setErrorMessage('');
 
-      const result = await changeReminderChannel(selectedChannel);
-      if (!result.ok) {
-        setErrorMessage(result.error);
-        setIsOpen(true);
+    startTransition(async () => {
+      setOptimisticChannel(chosenChannel);
+      const actionState = await updateReminder(chosenChannel);
+      if (actionState.status === 'error') {
+        setErrorMessage(actionState.message);
       }
     });
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={changeOpen}>
-      <DialogTrigger className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-4 py-3 text-left transition-colors hover:bg-[var(--surface-control)] focus-visible:ring-2 focus-visible:ring-neutral-900/20 focus-visible:ring-inset motion-reduce:transition-none">
+    <Dialog open={isOpen} onOpenChange={setIsOpen}>
+      <DialogTrigger
+        aria-busy={isPending}
+        className="flex w-full items-center justify-between gap-3 rounded-lg pt-4 pr-1 pb-[17px] text-left outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20"
+      >
         <span className="min-w-0">
-          <span className="block text-sm font-medium">{title}</span>
-          <span className="block text-xs text-[var(--text-secondary)]">
-            {optimisticReminder.summary}
+          <span className="block text-base leading-6 font-semibold text-muted">{title}</span>
+          <span className="mt-0.5 block text-sm leading-5 text-muted">
+            {summary.replace(reminderChannel, optimisticChannel)}
           </span>
         </span>
-        <ChevronRight aria-hidden className="size-4 shrink-0 text-[var(--text-secondary)]" />
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted" />
       </DialogTrigger>
+      <p role="alert" className="text-sm text-red-700">
+        {errorMessage}
+      </p>
 
       <DialogContent>
-        <DialogTitle>Event Reminder</DialogTitle>
-        <form noValidate onSubmit={saveReminder} className="mt-3 flex flex-col gap-3">
-          <div role="radiogroup" aria-label="Reminder channel" className="flex flex-col gap-2">
-            {REMINDER_CHANNELS.map((channel) => (
-              <label key={channel} className="flex min-h-11 items-center gap-3 text-sm">
-                <input
-                  type="radio"
-                  name="reminderChannel"
-                  value={channel}
-                  checked={selectedChannel === channel}
-                  onChange={() => setSelectedChannel(channel)}
-                  className="size-4 accent-neutral-900"
-                />
-                {channel}
-              </label>
-            ))}
-          </div>
-
-          {errorMessage && (
-            <p role="alert" className="text-sm text-red-700">
-              {errorMessage}
-            </p>
-          )}
-
-          <div className="flex justify-end gap-2">
-            <DialogClose render={<Button variant="ghost" className="max-md:h-11" />}>
-              Close
-            </DialogClose>
-            <Button type="submit" disabled={isSaving} className="max-md:h-11">
-              Save
+        <DialogTitle>Event reminder</DialogTitle>
+        <DialogDescription className="mt-1">How should we remind you before the event?</DialogDescription>
+        <div className="mt-4 flex flex-col gap-2">
+          {reminderChannels.map((channel) => (
+            <Button
+              key={channel}
+              variant={channel === optimisticChannel ? 'default' : 'secondary'}
+              aria-pressed={channel === optimisticChannel}
+              onClick={() => chooseChannel(channel)}
+              className="h-11"
+            >
+              {channel}
             </Button>
-          </div>
-        </form>
+          ))}
+        </div>
       </DialogContent>
     </Dialog>
   );

@@ -1,19 +1,34 @@
-import { Tabs } from 'expo-router/js-tabs';
-import { SymbolView } from 'expo-symbols';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { TabBarBackground } from '@/components/navigation/tab-bar-background';
-import { TAB_BAR_CONTENT_HEIGHT } from '@/components/navigation/tab-bar-metrics';
+import { StyleSheet } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Tabs, useSegments } from 'expo-router';
+import { Icon } from '@/components/ui/icon';
 import { colors } from '@/theme';
-
-const TAB_ICON_SIZE = 24;
 
 export const unstable_settings = {
   anchor: 'search',
 };
 
-export default function TabsLayout() {
-  const { bottom } = useSafeAreaInsets();
+/** The bar is see-through: content fades out behind it, starting above its top edge. */
+function TabBarFade() {
+  const segments: string[] = useSegments();
+  const screenColor = segments.includes('artist') ? colors.profileBackground : colors.background;
 
+  return (
+    <LinearGradient
+      colors={[
+        `${screenColor}00`,
+        `${screenColor}4D`,
+        `${screenColor}CF`,
+        `${screenColor}F2`,
+        screenColor,
+      ]}
+      locations={[0, 0.3, 0.5, 0.62, 0.72]}
+      style={styles.fade}
+    />
+  );
+}
+
+export default function TabsLayout() {
   return (
     <Tabs
       backBehavior="initialRoute"
@@ -22,28 +37,17 @@ export default function TabsLayout() {
         sceneStyle: { backgroundColor: colors.background },
         tabBarActiveTintColor: colors.textPrimary,
         tabBarInactiveTintColor: colors.textSecondary,
-        tabBarBackground: () => <TabBarBackground />,
-        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '500' },
-        tabBarStyle: {
-          position: 'absolute',
-          height: TAB_BAR_CONTENT_HEIGHT + bottom,
-          backgroundColor: 'transparent',
-          borderTopWidth: 0,
-          elevation: 0,
-        },
+        tabBarStyle: styles.tabBar,
+        tabBarIconStyle: styles.tabIcon,
+        tabBarLabelStyle: styles.tabLabel,
+        tabBarBackground: () => <TabBarFade />,
       }}
     >
       <Tabs.Screen
         name="home"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color, focused }) => (
-            <SymbolView
-              name={focused ? 'house.fill' : 'house'}
-              tintColor={color}
-              size={TAB_ICON_SIZE}
-            />
-          ),
+          tabBarIcon: ({ color }) => <Icon name="home" color={color} size={24} />,
         }}
       />
       <Tabs.Screen
@@ -51,12 +55,7 @@ export default function TabsLayout() {
         options={{
           title: 'Search',
           tabBarIcon: ({ color, focused }) => (
-            <SymbolView
-              name="magnifyingglass"
-              weight={focused ? 'bold' : 'regular'}
-              tintColor={color}
-              size={TAB_ICON_SIZE}
-            />
+            <Icon name={focused ? 'search-active' : 'search'} color={color} size={24} />
           ),
         }}
       />
@@ -64,24 +63,40 @@ export default function TabsLayout() {
         name="library"
         options={{
           title: 'Your Library',
-          tabBarIcon: ({ color, focused }) => (
-            <SymbolView
-              name={focused ? 'books.vertical.fill' : 'books.vertical'}
-              tintColor={color}
-              size={TAB_ICON_SIZE}
-            />
-          ),
+          tabBarIcon: ({ color }) => <Icon name="library" color={color} size={24} />,
         }}
       />
       <Tabs.Screen
         name="create"
         options={{
           title: 'Create',
-          tabBarIcon: ({ color }) => (
-            <SymbolView name="plus" tintColor={color} size={TAB_ICON_SIZE} />
-          ),
+          tabBarIcon: ({ color }) => <Icon name="create" color={color} size={24} />,
         }}
       />
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  tabBar: {
+    position: 'absolute',
+    backgroundColor: 'transparent',
+    borderTopWidth: 0,
+    elevation: 0,
+  },
+  fade: {
+    position: 'absolute',
+    top: -84,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  tabIcon: {
+    marginTop: -2,
+  },
+  tabLabel: {
+    marginTop: 3,
+    fontSize: 11,
+    fontWeight: '400',
+  },
+});

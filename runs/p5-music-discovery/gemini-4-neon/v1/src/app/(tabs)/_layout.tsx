@@ -2,8 +2,7 @@ import { StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Tabs } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, typography } from '@/theme';
+import { colors } from '@/theme';
 
 export const unstable_settings = {
   anchor: 'search',
@@ -12,18 +11,14 @@ export const unstable_settings = {
 function TabBarGradientBackground() {
   return (
     <LinearGradient
-      colors={['rgba(18, 16, 20, 0)', 'rgba(18, 16, 20, 0.92)', '#121014']}
-      locations={[0, 0.35, 1]}
+      colors={['rgba(17, 15, 18, 0.0)', 'rgba(17, 15, 18, 0.92)', '#110F12']}
+      locations={[0, 0.45, 1]}
       style={StyleSheet.absoluteFill}
-      pointerEvents="none"
     />
   );
 }
 
 export default function TabsLayout() {
-  const insets = useSafeAreaInsets();
-  const bottomPadding = Math.max(insets.bottom, 10);
-
   return (
     <Tabs
       backBehavior="initialRoute"
@@ -33,7 +28,8 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: colors.textSecondary,
         tabBarBackground: TabBarGradientBackground,
         tabBarLabelStyle: {
-          ...typography.tabLabel,
+          fontSize: 11,
+          fontWeight: '500',
           marginTop: 2,
         },
         tabBarStyle: {
@@ -41,9 +37,6 @@ export default function TabsLayout() {
           backgroundColor: 'transparent',
           borderTopWidth: 0,
           elevation: 0,
-          height: 54 + bottomPadding,
-          paddingTop: 8,
-          paddingBottom: bottomPadding,
         },
       }}
     >
@@ -51,8 +44,12 @@ export default function TabsLayout() {
         name="home"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color }) => (
-            <SymbolView name="house" tintColor={color} size={24} />
+          tabBarIcon: ({ color, focused }) => (
+            <SymbolView
+              name={focused ? 'house.fill' : 'house'}
+              tintColor={color}
+              size={24}
+            />
           ),
         }}
       />
@@ -60,8 +57,13 @@ export default function TabsLayout() {
         name="search"
         options={{
           title: 'Search',
-          tabBarIcon: ({ color }) => (
-            <SymbolView name="magnifyingglass" tintColor={color} size={24} />
+          tabBarIcon: ({ color, focused }) => (
+            <SymbolView
+              name="magnifyingglass"
+              tintColor={color}
+              size={24}
+              weight={focused ? 'bold' : 'regular'}
+            />
           ),
         }}
       />
@@ -69,8 +71,12 @@ export default function TabsLayout() {
         name="library"
         options={{
           title: 'Your Library',
-          tabBarIcon: ({ color }) => (
-            <SymbolView name="books.vertical" tintColor={color} size={24} />
+          tabBarIcon: ({ color, focused }) => (
+            <SymbolView
+              name={focused ? 'books.vertical.fill' : 'books.vertical'}
+              tintColor={color}
+              size={24}
+            />
           ),
         }}
       />
@@ -79,7 +85,7 @@ export default function TabsLayout() {
         options={{
           title: 'Create',
           tabBarIcon: ({ color }) => (
-            <SymbolView name="plus" tintColor={color} size={24} />
+            <SymbolView name="plus" tintColor={color} size={26} />
           ),
         }}
       />

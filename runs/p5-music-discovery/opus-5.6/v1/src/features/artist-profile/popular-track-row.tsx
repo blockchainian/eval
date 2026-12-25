@@ -1,83 +1,67 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import { IconButton } from '@/components/ui/icon-button';
-import { PressableScale } from '@/components/ui/pressable-scale';
-import { showActionMenu } from '@/lib/action-menu';
+import { OverflowButton } from '@/components/catalog/overflow-button';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
+import { TrackPlayCount } from '@/features/artist-profile/track-play-count';
+import { useSaveItem, useUpdatePlayback } from '@/hooks/use-catalog-mutations';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import { colors, spacing } from '@/theme';
-import type { ArtistPopularTrack } from '@/types/music';
+import { showActionMenu } from '@/lib/native/action-menu';
+import { colors, radius, spacing, typography } from '@/theme';
+import type { ArtistPopularTrack, PlaybackState } from '@/types/music';
 
 export interface PopularTrackRowProps {
   track: ArtistPopularTrack;
-  isNowPlaying: boolean;
-  onTogglePlayback: () => void;
-  onToggleSave: () => void;
+  playback: PlaybackState;
 }
 
-export function PopularTrackRow({
-  track,
-  isNowPlaying,
-  onTogglePlayback,
-  onToggleSave,
-}: PopularTrackRowProps) {
+export function PopularTrackRow({ track, playback }: PopularTrackRowProps) {
+  const updatePlayback = useUpdatePlayback();
+  const saveItem = useSaveItem();
+  const isActive = playback.activeTrackId === track.id;
+
+  function playOrPauseTrack() {
+    if (isActive) {
+      updatePlayback.mutate({ isPlaying: !playback.isPlaying });
+    } else {
+      updatePlayback.mutate({ trackId: track.id, isPlaying: true });
+    }
+  }
+
   function openTrackMenu() {
     showActionMenu(track.title, [
       {
         label: track.isSaved ? 'Remove from Library' : 'Save to Library',
-        onSelect: onToggleSave,
+        onSelect: () => saveItem.mutate({ itemId: track.id, isSaved: !track.isSaved }),
       },
     ]);
   }
 
   return (
     <View style={styles.row}>
-      <PressableScale
-        accessibilityRole="button"
-        accessibilityLabel={`${track.title}, ${track.hasVideo ? 'video, ' : ''}${track.playCountDisplay} plays`}
-        accessibilityHint={isNowPlaying ? 'Pauses this track' : 'Plays this track'}
-        accessibilityState={{ selected: isNowPlaying }}
-        onPress={onTogglePlayback}
-        style={styles.playArea}
+      <HapticPressable
+        testID={`track-${track.id}`}
+        accessibilityLabel={`${track.title}, ${track.playCountDisplay} plays`}
+        accessibilityState={{ selected: isActive }}
+        onPress={playOrPauseTrack}
+        style={styles.track}
       >
         <Text style={styles.rank}>{track.rank}</Text>
-        <Image
-          source={IMAGE_ASSETS[track.imageKey]}
-          contentFit="cover"
-          accessible={false}
-          style={styles.cover}
-        />
+        <Image source={IMAGE_ASSETS[track.imageKey]} style={styles.cover} contentFit="cover" />
 
         <View style={styles.details}>
-          <Text
-            numberOfLines={1}
-            style={[styles.title, isNowPlaying && styles.nowPlayingTitle]}
-          >
+          <Text numberOfLines={1} style={[styles.title, isActive && styles.activeTitle]}>
             {track.title}
           </Text>
-          <View style={styles.playCountLine}>
-            {track.hasVideo ? (
-              <SymbolView
-                name="play.rectangle"
-                size={14}
-                tintColor={colors.textSecondary}
-                resizeMode="scaleAspectFit"
-              />
-            ) : null}
-            <Text numberOfLines={1} style={styles.playCount}>
-              {track.hasVideo
-                ? `Video • ${track.playCountDisplay}`
-                : track.playCountDisplay}
-            </Text>
-          </View>
+          <TrackPlayCount
+            playCountDisplay={track.playCountDisplay}
+            hasVideo={track.hasVideo}
+          />
         </View>
-      </PressableScale>
+      </HapticPressable>
 
-      <IconButton
-        symbolName="ellipsis"
-        iconSize={20}
-        tintColor={colors.textSecondary}
-        accessibilityLabel={`More options for ${track.title}`}
+      <OverflowButton
+        testID={`track-overflow-${track.id}`}
+        subject={track.title}
         onPress={openTrackMenu}
       />
     </View>
@@ -86,53 +70,41 @@ export function PopularTrackRow({
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: 64,
+    paddingLeft: spacing.xs,
+    paddingRight: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingRight: spacing.sm,
   },
-  playArea: {
+  track: {
     flex: 1,
     minHeight: 64,
+    paddingVertical: spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
-    paddingLeft: spacing.lg,
   },
   rank: {
-    minWidth: 16,
-    fontSize: 15,
-    fontVariant: ['tabular-nums'],
+    ...typography.body,
+    minWidth: 38,
     textAlign: 'center',
     color: colors.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   cover: {
     width: 48,
     height: 48,
-    borderRadius: 4,
+    borderRadius: radius.xs,
     borderCurve: 'continuous',
   },
   details: {
     flex: 1,
-    gap: 2,
-  },
-  title: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: colors.textPrimary,
-  },
-  nowPlayingTitle: {
-    color: colors.accent,
-  },
-  playCountLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    marginLeft: spacing.md,
     gap: spacing.xs,
   },
-  playCount: {
-    flexShrink: 1,
-    fontSize: 13,
-    fontVariant: ['tabular-nums'],
-    color: colors.textSecondary,
+  title: {
+    ...typography.rowTitle,
+    color: colors.textPrimary,
+  },
+  activeTitle: {
+    color: colors.accent,
   },
 });

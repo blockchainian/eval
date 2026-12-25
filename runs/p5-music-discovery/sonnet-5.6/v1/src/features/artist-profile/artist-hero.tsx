@@ -1,36 +1,49 @@
-import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ArtistBackButton } from '@/features/artist-profile/artist-back-button';
+import { router } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
+import { StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
 import { colors } from '@/theme';
 import type { AssetKey } from '@/types/music';
 
-export const HERO_HEIGHT = 318;
+export function ArtistBackButton() {
+  const insets = useSafeAreaInsets();
 
-interface ArtistHeroProps {
-  artistName: string;
-  heroImageKey: AssetKey;
+  function leaveArtist() {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/search');
+    }
+  }
+
+  return (
+    <HapticPressable
+      accessibilityLabel="Back"
+      onPress={leaveArtist}
+      style={[styles.backButton, { top: Math.max(insets.top - 13, 8) }]}
+    >
+      <SymbolView name="chevron.left" tintColor={colors.textPrimary} size={24} />
+    </HapticPressable>
+  );
 }
 
-export function ArtistHero({ artistName, heroImageKey }: ArtistHeroProps) {
+export function ArtistHero({ artistName, heroImageKey }: { artistName: string; heroImageKey: AssetKey }) {
   return (
     <View style={styles.hero}>
-      <Image
-        source={IMAGE_ASSETS[heroImageKey]}
-        contentFit="cover"
+      <Image source={IMAGE_ASSETS[heroImageKey]} style={StyleSheet.absoluteFill} contentFit="cover" />
+      <LinearGradient
+        colors={['transparent', 'rgba(0, 0, 0, 0.5)']}
+        locations={[0.55, 1]}
         style={StyleSheet.absoluteFill}
       />
-      <LinearGradient
-        colors={['rgba(17, 17, 17, 0)', 'rgba(17, 17, 17, 0.45)', colors.artistBackground]}
-        locations={[0, 0.6, 1]}
-        style={styles.scrim}
-      />
 
-      <Text accessibilityRole="header" style={styles.name}>
+      <Text accessibilityRole="header" adjustsFontSizeToFit numberOfLines={1} style={styles.name}>
         {artistName}
       </Text>
-
       <ArtistBackButton />
     </View>
   );
@@ -38,21 +51,25 @@ export function ArtistHero({ artistName, heroImageKey }: ArtistHeroProps) {
 
 const styles = StyleSheet.create({
   hero: {
-    minHeight: HERO_HEIGHT,
-    justifyContent: 'flex-end',
-  },
-  scrim: {
-    position: 'absolute',
-    right: 0,
-    bottom: 0,
-    left: 0,
-    height: '55%',
+    width: '100%',
+    aspectRatio: 1179 / 954,
   },
   name: {
-    paddingHorizontal: 16,
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 8,
     color: colors.textPrimary,
-    fontSize: 52,
-    fontWeight: '900',
-    letterSpacing: -1.2,
+    fontSize: 48,
+    fontWeight: '800',
+    letterSpacing: -0.8,
+  },
+  backButton: {
+    position: 'absolute',
+    left: 9,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -2,27 +2,27 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { FollowPillButton } from '@/components/ui/follow-pill-button';
+import { useReducedMotionPreference } from '@/hooks/use-reduced-motion';
 import { IMAGE_ASSETS } from '@/lib/assets/media';
-import {
-  triggerImpactHaptic,
-  triggerSelectionHaptic,
-} from '@/lib/feedback/haptics';
-import { colors, radius, spacing, typography } from '@/theme';
+import { triggerLightHaptic, triggerSelectionHaptic } from '@/lib/haptics';
+import { colors, radius, spacing } from '@/theme';
 import type { AssetKey, PlaybackState } from '@/types/music';
 
-export interface ArtistActionBarProps {
+interface ArtistActionBarProps {
   artistName: string;
   monthlyListenersLabel: string;
   clipPreviewImageKey: AssetKey;
   isFollowing: boolean;
   isFollowPending: boolean;
   playback: PlaybackState;
-  isPlaybackPending: boolean;
+  tabs: string[];
+  activeTab: string;
   onPressClipPreview: () => void;
-  onPressToggleFollow: () => void;
-  onPressMoreMenu: () => void;
-  onPressToggleShuffle: () => void;
-  onPressTogglePlay: () => void;
+  onPressFollow: () => void;
+  onPressOverflow: () => void;
+  onPressShuffle: () => void;
+  onPressPlayToggle: () => void;
+  onSelectTab: (tab: string) => void;
 }
 
 export function ArtistActionBar({
@@ -32,137 +32,163 @@ export function ArtistActionBar({
   isFollowing,
   isFollowPending,
   playback,
-  isPlaybackPending,
+  tabs,
+  activeTab,
   onPressClipPreview,
-  onPressToggleFollow,
-  onPressMoreMenu,
-  onPressToggleShuffle,
-  onPressTogglePlay,
+  onPressFollow,
+  onPressOverflow,
+  onPressShuffle,
+  onPressPlayToggle,
+  onSelectTab,
 }: ArtistActionBarProps) {
-  const handlePressClipPreview = () => {
-    triggerSelectionHaptic();
+  const reducedMotion = useReducedMotionPreference();
+
+  function handleClipPress() {
+    triggerLightHaptic();
     onPressClipPreview();
-  };
+  }
 
-  const handlePressMoreMenu = () => {
+  function handleShufflePress() {
     triggerSelectionHaptic();
-    onPressMoreMenu();
-  };
+    onPressShuffle();
+  }
 
-  const handlePressToggleShuffle = () => {
+  function handlePlayPress() {
+    triggerLightHaptic();
+    onPressPlayToggle();
+  }
+
+  function handleTabPress(tab: string) {
+    if (tab === activeTab) {
+      return;
+    }
+
     triggerSelectionHaptic();
-    onPressToggleShuffle();
-  };
-
-  const handlePressTogglePlay = () => {
-    triggerImpactHaptic();
-    onPressTogglePlay();
-  };
+    onSelectTab(tab);
+  }
 
   return (
     <View style={styles.container}>
-      <Text style={styles.listenersText} numberOfLines={1}>
-        {monthlyListenersLabel}
-      </Text>
+      <View style={styles.statsSection}>
+        <Text style={styles.listenersLabel}>{monthlyListenersLabel}</Text>
 
-      <View style={styles.actionRow}>
-        <View style={styles.leftCluster}>
-          <Pressable
-            testID="artist-clip-preview-button"
-            accessibilityRole="button"
-            accessibilityLabel={`Preview ${artistName} clip`}
-            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            onPress={handlePressClipPreview}
-            style={({ pressed }) => [
-              styles.clipFrame,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Image
-              source={IMAGE_ASSETS[clipPreviewImageKey]}
-              style={styles.clipThumbnail}
-              contentFit="cover"
-              accessible={false}
+        <View style={styles.controlsRow}>
+          <View style={styles.leftControls}>
+            <Pressable
+              testID="artist-clip-preview-button"
+              accessibilityRole="button"
+              accessibilityLabel="Preview artist clip"
+              hitSlop={{ top: 4, bottom: 4, left: 6, right: 6 }}
+              onPress={handleClipPress}
+              style={({ pressed }) => [
+                styles.clipPreviewButton,
+                pressed && styles.pressedOpacity,
+              ]}
+            >
+              <Image
+                source={IMAGE_ASSETS[clipPreviewImageKey]}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                accessible={false}
+              />
+            </Pressable>
+
+            <FollowPillButton
+              testID="artist-follow-button"
+              isFollowing={isFollowing}
+              artistName={artistName}
+              disabled={isFollowPending}
+              onPress={onPressFollow}
             />
-          </Pressable>
 
-          <FollowPillButton
-            testID="artist-follow-button"
-            compact
-            isFollowing={isFollowing}
-            artistName={artistName}
-            disabled={isFollowPending}
-            onPress={onPressToggleFollow}
-          />
+            <Pressable
+              testID="artist-header-overflow-button"
+              accessibilityRole="button"
+              accessibilityLabel={`More options for ${artistName}`}
+              onPress={onPressOverflow}
+              style={({ pressed }) => [
+                styles.iconButton,
+                pressed && styles.pressedOpacity,
+              ]}
+            >
+              <SymbolView
+                name="ellipsis"
+                tintColor={colors.textSecondary}
+                size={20}
+              />
+            </Pressable>
+          </View>
 
-          <Pressable
-            testID="artist-header-menu-button"
-            accessibilityRole="button"
-            accessibilityLabel={`More options for ${artistName}`}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            onPress={handlePressMoreMenu}
-            style={({ pressed }) => [
-              styles.iconButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <SymbolView
-              name="ellipsis"
-              size={20}
-              tintColor={colors.textSecondary}
-            />
-          </Pressable>
+          <View style={styles.rightControls}>
+            <Pressable
+              testID="artist-shuffle-button"
+              accessibilityRole="button"
+              accessibilityLabel="Toggle shuffle"
+              accessibilityState={{ selected: playback.shuffleEnabled }}
+              onPress={handleShufflePress}
+              style={({ pressed }) => [
+                styles.iconButton,
+                pressed && styles.pressedOpacity,
+              ]}
+            >
+              <SymbolView
+                name="shuffle"
+                tintColor={
+                  playback.shuffleEnabled
+                    ? colors.accent
+                    : colors.textSecondary
+                }
+                size={22}
+              />
+              {playback.shuffleEnabled ? (
+                <View style={styles.shuffleActiveDot} />
+              ) : null}
+            </Pressable>
+
+            <Pressable
+              testID="artist-play-button"
+              accessibilityRole="button"
+              accessibilityLabel={playback.isPlaying ? 'Pause' : 'Play'}
+              accessibilityState={{ selected: playback.isPlaying }}
+              onPress={handlePlayPress}
+              style={({ pressed }) => [
+                styles.playButton,
+                pressed && !reducedMotion && styles.playButtonPressed,
+              ]}
+            >
+              <SymbolView
+                name={playback.isPlaying ? 'pause.fill' : 'play.fill'}
+                tintColor={colors.artistBackground}
+                size={22}
+                style={!playback.isPlaying ? styles.playIconOffset : undefined}
+              />
+            </Pressable>
+          </View>
         </View>
+      </View>
 
-        <View style={styles.rightCluster}>
-          <Pressable
-            testID="artist-shuffle-button"
-            disabled={isPlaybackPending}
-            accessibilityRole="button"
-            accessibilityLabel="Shuffle"
-            accessibilityState={{
-              selected: playback.shuffleEnabled,
-              disabled: isPlaybackPending,
-            }}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            onPress={handlePressToggleShuffle}
-            style={({ pressed }) => [
-              styles.shuffleButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <SymbolView
-              name="shuffle"
-              size={22}
-              tintColor={
-                playback.shuffleEnabled ? colors.accent : colors.textSecondary
-              }
-            />
-            {playback.shuffleEnabled ? <View style={styles.shuffleDot} /> : null}
-          </Pressable>
+      <View style={styles.tabsRow} accessibilityRole="tablist">
+        {tabs.map((tab) => {
+          const isActive = tab === activeTab;
 
-          <Pressable
-            testID="artist-play-button"
-            disabled={isPlaybackPending}
-            accessibilityRole="button"
-            accessibilityLabel={playback.isPlaying ? 'Pause' : 'Play'}
-            accessibilityState={{
-              selected: playback.isPlaying,
-              disabled: isPlaybackPending,
-            }}
-            onPress={handlePressTogglePlay}
-            style={({ pressed }) => [
-              styles.playButton,
-              pressed && styles.playButtonPressed,
-            ]}
-          >
-            <SymbolView
-              name={playback.isPlaying ? 'pause.fill' : 'play.fill'}
-              size={20}
-              tintColor={colors.black}
-            />
-          </Pressable>
-        </View>
+          return (
+            <Pressable
+              key={tab}
+              testID={`artist-tab-${tab.toLowerCase()}`}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isActive }}
+              onPress={() => handleTabPress(tab)}
+              style={styles.tabButton}
+            >
+              <Text
+                style={[styles.tabLabel, isActive && styles.tabLabelActive]}
+              >
+                {tab}
+              </Text>
+              {isActive ? <View style={styles.tabIndicator} /> : null}
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -170,81 +196,104 @@ export function ArtistActionBar({
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xs,
-    paddingBottom: spacing.sm,
-    gap: spacing.md,
+    backgroundColor: colors.artistBackground,
   },
-  listenersText: {
-    ...typography.caption,
+  statsSection: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: 2,
+  },
+  listenersLabel: {
     fontSize: 13,
+    fontWeight: '400',
     color: colors.textSecondary,
     fontVariant: ['tabular-nums'],
   },
-  actionRow: {
+  controlsRow: {
+    marginTop: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  leftCluster: {
+  leftControls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    gap: 14,
   },
-  rightCluster: {
+  rightControls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.lg,
+    gap: 14,
   },
-  clipFrame: {
-    width: 32,
-    height: 40,
+  clipPreviewButton: {
+    width: 34,
+    height: 42,
     borderRadius: radius.sm,
     borderCurve: 'continuous',
-    borderWidth: 2,
-    borderColor: colors.borderStrong,
-    padding: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  clipThumbnail: {
-    width: 24,
-    height: 32,
-    borderRadius: 3,
+    borderWidth: 1.5,
+    borderColor: colors.textSecondary,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
   },
   iconButton: {
-    width: 28,
-    height: 28,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  shuffleButton: {
-    width: 28,
-    height: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shuffleDot: {
+  shuffleActiveDot: {
     position: 'absolute',
-    bottom: 0,
+    bottom: 4,
     width: 4,
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.accent,
   },
   playButton: {
-    width: 49,
-    height: 49,
-    borderRadius: 24.5,
-    borderCurve: 'continuous',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playButtonPressed: {
-    backgroundColor: colors.accentPressed,
+    opacity: 0.85,
+    transform: [{ scale: 0.94 }],
   },
-  pressed: {
-    opacity: 0.72,
+  playIconOffset: {
+    marginLeft: 2,
+  },
+  pressedOpacity: {
+    opacity: 0.7,
+  },
+  tabsRow: {
+    marginTop: 18,
+    paddingHorizontal: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xxl,
+  },
+  tabButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  tabLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  tabLabelActive: {
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  tabIndicator: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 4,
+    height: 2.5,
+    borderRadius: 2,
+    backgroundColor: colors.accent,
   },
 });

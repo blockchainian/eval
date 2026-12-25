@@ -10,48 +10,42 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { BrowseCategoryGrid } from '@/features/search-home/browse-category-grid';
+import { DiscoverCardRow } from '@/features/search-home/discover-card-row';
 import { fetchDiscover } from '@/lib/api/client';
-import { triggerSelectionHaptic } from '@/lib/feedback/haptics';
-import { musicQueryKeys } from '@/lib/queries/music-queries';
+import { musicQueryKeys } from '@/lib/api/query-keys';
+import { triggerLightHaptic } from '@/lib/haptics';
 import { colors, radius, spacing, typography } from '@/theme';
-import { TAB_BAR_CONTENT_OFFSET } from '@/theme/tokens';
 import type { BrowseCategoryTile, DiscoverCard } from '@/types/music';
-import { BrowseCategoryCard } from './browse-category-card';
-import { DiscoverVerticalCard } from './discover-vertical-card';
-
-function chunkIntoPairs<T>(items: T[]): [T, T | null][] {
-  const pairs: [T, T | null][] = [];
-
-  for (let index = 0; index < items.length; index += 2) {
-    pairs.push([items[index], items[index + 1] ?? null]);
-  }
-
-  return pairs;
-}
 
 export function SearchHomeScreen() {
-  const insets = useSafeAreaInsets();
-  const { data, isLoading, isError, refetch } = useQuery({
+  const {
+    data: discoverFeed,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: musicQueryKeys.discover,
     queryFn: fetchDiscover,
   });
 
-  const handleOpenSearchResults = () => {
-    triggerSelectionHaptic();
-    router.push('/search/results');
-  };
-
   const handleOpenCameraSearch = () => {
-    triggerSelectionHaptic();
+    triggerLightHaptic();
     Alert.alert(
       'Camera Search',
-      'Scan a code or take a photo to find music.',
+      'Point your camera at a music code to scan and listen.',
       [{ text: 'OK' }],
     );
   };
 
+  const handleOpenSearchResults = () => {
+    triggerLightHaptic();
+    router.push('/search/results');
+  };
+
   const handleSelectBrowseTile = (tile: BrowseCategoryTile) => {
+    triggerLightHaptic();
     router.push({
       pathname: '/search/results',
       params: { q: tile.query },
@@ -59,240 +53,161 @@ export function SearchHomeScreen() {
   };
 
   const handleSelectDiscoverCard = (card: DiscoverCard) => {
+    triggerLightHaptic();
     router.push({
       pathname: '/search/results',
       params: { q: card.query },
     });
   };
 
-  const handleRetryDiscover = () => {
-    triggerSelectionHaptic();
-    void refetch();
-  };
-
-  if (isLoading) {
-    return (
-      <View
-        style={[
-          styles.screen,
-          styles.centeredState,
-          {
-            paddingTop: insets.top,
-            paddingBottom: insets.bottom + TAB_BAR_CONTENT_OFFSET,
-          },
-        ]}
-      >
-        <ActivityIndicator
-          testID="search-home-loading"
-          size="large"
-          color={colors.accent}
-          accessibilityLabel="Loading discover feed"
-        />
-      </View>
-    );
-  }
-
-  if (isError || !data) {
-    return (
-      <View
-        style={[
-          styles.screen,
-          styles.centeredState,
-          {
-            paddingTop: insets.top,
-            paddingBottom: insets.bottom + TAB_BAR_CONTENT_OFFSET,
-          },
-        ]}
-      >
-        <Text style={styles.errorTitle}>Couldn&apos;t load Search</Text>
-        <Text style={styles.errorMessage}>
-          Check your connection and try again.
-        </Text>
-        <Pressable
-          testID="search-home-retry-button"
-          accessibilityRole="button"
-          accessibilityLabel="Retry loading search"
-          onPress={handleRetryDiscover}
-          style={({ pressed }) => [
-            styles.retryButton,
-            pressed && styles.retryButtonPressed,
-          ]}
-        >
-          <Text style={styles.retryButtonLabel}>Try again</Text>
-        </Pressable>
-      </View>
-    );
-  }
-
-  const startBrowsingRows = chunkIntoPairs(data.startBrowsing);
-  const browseAllRows = chunkIntoPairs(data.browseAll);
-
   return (
-    <View style={styles.screen}>
-      <ScrollView
-        testID="search-home-scroll-view"
-        contentInsetAdjustmentBehavior="never"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.scrollContent,
-          {
-            paddingTop: insets.top + spacing.md,
-            paddingBottom: insets.bottom + TAB_BAR_CONTENT_OFFSET,
-          },
-        ]}
-      >
-        {/* Top bar */}
-        <View style={styles.topBar}>
-          <View style={styles.topBarLeading}>
-            <View
-              testID="viewer-avatar"
-              accessible
-              accessibilityLabel={`${data.viewer.displayName} profile`}
-              style={[
-                styles.avatarCircle,
-                { backgroundColor: data.viewer.avatarBgColor },
-              ]}
-            >
-              <Text style={styles.avatarInitial}>{data.viewer.initial}</Text>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      {isLoading ? (
+        <View style={styles.centeredState}>
+          <ActivityIndicator
+            size="large"
+            color={colors.accent}
+            accessibilityLabel="Loading discover feed"
+          />
+        </View>
+      ) : isError || !discoverFeed ? (
+        <View style={styles.centeredState}>
+          <Text style={styles.errorHeading}>Unable to load Search</Text>
+          <Text style={styles.errorMessage}>
+            Check your connection and try again.
+          </Text>
+          <Pressable
+            testID="search-home-retry-button"
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading search"
+            onPress={() => {
+              triggerLightHaptic();
+              void refetch();
+            }}
+            style={({ pressed }) => [
+              styles.retryButton,
+              pressed && styles.retryButtonPressed,
+            ]}
+          >
+            <Text style={styles.retryButtonLabel}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+        >
+          {/* Header Row */}
+          <View style={styles.headerRow}>
+            <View style={styles.headerIdentity}>
+              <View
+                style={[
+                  styles.viewerAvatar,
+                  { backgroundColor: discoverFeed.viewer.avatarBgColor },
+                ]}
+              >
+                <Text style={styles.viewerAvatarInitial}>
+                  {discoverFeed.viewer.initial}
+                </Text>
+              </View>
+              <Text style={styles.headerTitle}>Search</Text>
             </View>
 
-            <Text accessibilityRole="header" style={styles.screenTitle}>
-              Search
-            </Text>
+            <Pressable
+              testID="search-home-camera-button"
+              accessibilityRole="button"
+              accessibilityLabel="Search with camera"
+              onPress={handleOpenCameraSearch}
+              style={({ pressed }) => [
+                styles.cameraButton,
+                pressed && styles.buttonPressed,
+              ]}
+            >
+              <SymbolView
+                name="camera"
+                tintColor={colors.white}
+                size={24}
+              />
+            </Pressable>
           </View>
 
+          {/* Search Bar */}
           <Pressable
-            testID="camera-search-button"
+            testID="search-home-search-bar"
             accessibilityRole="button"
-            accessibilityLabel="Camera search"
-            hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-            onPress={handleOpenCameraSearch}
+            accessibilityLabel={discoverFeed.searchPlaceholder}
+            onPress={handleOpenSearchResults}
             style={({ pressed }) => [
-              styles.cameraButton,
-              pressed && styles.pressedControl,
+              styles.searchBar,
+              pressed && styles.searchBarPressed,
             ]}
           >
             <SymbolView
-              name="camera"
-              tintColor={colors.textPrimary}
-              style={styles.cameraIcon}
+              name="magnifyingglass"
+              tintColor={colors.textDark}
+              size={20}
+              weight="medium"
             />
+            <Text style={styles.searchBarPlaceholder} numberOfLines={1}>
+              {discoverFeed.searchPlaceholder}
+            </Text>
           </Pressable>
-        </View>
 
-        {/* Search entry bar */}
-        <Pressable
-          testID="search-entry-bar"
-          accessibilityRole="search"
-          accessibilityLabel={data.searchPlaceholder}
-          accessibilityHint="Opens search input"
-          onPress={handleOpenSearchResults}
-          style={({ pressed }) => [
-            styles.searchEntryBar,
-            pressed && styles.searchEntryBarPressed,
-          ]}
-        >
-          <SymbolView
-            name="magnifyingglass"
-            tintColor={colors.background}
-            size={20}
-          />
-          <Text style={styles.searchPlaceholder} numberOfLines={1}>
-            {data.searchPlaceholder}
-          </Text>
-        </Pressable>
-
-        {/* Start browsing */}
-        <View style={styles.section}>
-          <Text accessibilityRole="header" style={styles.sectionHeading}>
-            Start browsing
-          </Text>
-
-          <View style={styles.startBrowsingGrid}>
-            {startBrowsingRows.map(([leftTile, rightTile]) => (
-              <View key={leftTile.id} style={styles.gridRow}>
-                <BrowseCategoryCard
-                  tile={leftTile}
-                  variant="compact"
-                  onPress={handleSelectBrowseTile}
-                />
-                {rightTile ? (
-                  <BrowseCategoryCard
-                    tile={rightTile}
-                    variant="compact"
-                    onPress={handleSelectBrowseTile}
-                  />
-                ) : (
-                  <View style={styles.gridSpacer} />
-                )}
-              </View>
-            ))}
+          {/* Start browsing */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Start browsing</Text>
+            <BrowseCategoryGrid
+              tiles={discoverFeed.startBrowsing}
+              tileHeight={64}
+              artworkSize={66}
+              titleFontSize={15}
+              onSelectTile={handleSelectBrowseTile}
+            />
           </View>
-        </View>
 
-        {/* Discover something new */}
-        <View style={styles.section}>
-          <Text accessibilityRole="header" style={styles.sectionHeading}>
-            Discover something new
-          </Text>
-
-          <View style={styles.discoverRow}>
-            {data.discoverSomethingNew.map((card) => (
-              <DiscoverVerticalCard
-                key={card.id}
-                card={card}
-                onPress={handleSelectDiscoverCard}
-              />
-            ))}
+          {/* Discover something new */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Discover something new</Text>
+            <DiscoverCardRow
+              cards={discoverFeed.discoverSomethingNew}
+              onSelectCard={handleSelectDiscoverCard}
+            />
           </View>
-        </View>
 
-        {/* Browse all */}
-        <View style={styles.section}>
-          <Text accessibilityRole="header" style={styles.sectionHeading}>
-            Browse all
-          </Text>
-
-          <View style={styles.browseAllGrid}>
-            {browseAllRows.map(([leftTile, rightTile]) => (
-              <View key={leftTile.id} style={styles.gridRow}>
-                <BrowseCategoryCard
-                  tile={leftTile}
-                  variant="tall"
-                  onPress={handleSelectBrowseTile}
-                />
-                {rightTile ? (
-                  <BrowseCategoryCard
-                    tile={rightTile}
-                    variant="tall"
-                    onPress={handleSelectBrowseTile}
-                  />
-                ) : (
-                  <View style={styles.gridSpacer} />
-                )}
-              </View>
-            ))}
+          {/* Browse all */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Browse all</Text>
+            <BrowseCategoryGrid
+              tiles={discoverFeed.browseAll}
+              tileHeight={104}
+              artworkSize={78}
+              titleFontSize={16}
+              onSelectTile={handleSelectBrowseTile}
+            />
           </View>
-        </View>
-      </ScrollView>
-    </View>
+        </ScrollView>
+      )}
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
+  safeArea: {
     flex: 1,
     backgroundColor: colors.background,
   },
   centeredState: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xxl,
     gap: spacing.md,
   },
-  errorTitle: {
-    ...typography.sectionTitle,
+  errorHeading: {
     color: colors.textPrimary,
+    fontSize: 18,
+    fontWeight: '700',
     textAlign: 'center',
   },
   errorMessage: {
@@ -303,7 +218,8 @@ const styles = StyleSheet.create({
   retryButton: {
     marginTop: spacing.sm,
     minHeight: 44,
-    paddingHorizontal: spacing.xxl,
+    minWidth: 112,
+    paddingHorizontal: spacing.xl,
     borderRadius: radius.pill,
     borderCurve: 'continuous',
     backgroundColor: colors.white,
@@ -314,98 +230,79 @@ const styles = StyleSheet.create({
     opacity: 0.82,
   },
   retryButtonLabel: {
-    ...typography.body,
+    color: colors.textDark,
+    fontSize: 15,
     fontWeight: '700',
-    color: colors.black,
   },
   scrollContent: {
     paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: 110,
   },
-  topBar: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: spacing.lg,
   },
-  topBarLeading: {
+  headerIdentity: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
   },
-  avatarCircle: {
-    width: 33,
-    height: 33,
-    borderRadius: radius.pill,
+  viewerAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarInitial: {
+  viewerAvatarInitial: {
+    color: colors.textDark,
     fontSize: 16,
-    lineHeight: 20,
     fontWeight: '700',
-    color: colors.black,
   },
-  screenTitle: {
+  headerTitle: {
     ...typography.screenTitle,
     color: colors.textPrimary,
   },
   cameraButton: {
-    width: 24,
-    height: 20,
+    width: 44,
+    height: 44,
+    marginRight: -10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cameraIcon: {
-    width: 24,
-    height: 20,
-  },
-  pressedControl: {
+  buttonPressed: {
     opacity: 0.72,
   },
-  searchEntryBar: {
-    height: 48,
+  searchBar: {
+    backgroundColor: colors.white,
+    minHeight: 46,
     borderRadius: radius.sm,
     borderCurve: 'continuous',
-    backgroundColor: colors.white,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: 14,
     gap: 10,
-    marginBottom: spacing.xxl,
   },
-  searchEntryBarPressed: {
+  searchBarPressed: {
     opacity: 0.9,
   },
-  searchPlaceholder: {
+  searchBarPlaceholder: {
     flex: 1,
+    color: colors.textDark,
     fontSize: 16,
-    lineHeight: 20,
     fontWeight: '500',
-    color: colors.background,
   },
   section: {
-    marginBottom: spacing.xxl,
+    marginTop: 22,
   },
-  sectionHeading: {
-    ...typography.sectionTitle,
+  sectionTitle: {
     color: colors.textPrimary,
-    marginBottom: spacing.md,
-  },
-  startBrowsingGrid: {
-    gap: 14,
-  },
-  browseAllGrid: {
-    gap: 15,
-  },
-  gridRow: {
-    flexDirection: 'row',
-    gap: 15,
-  },
-  gridSpacer: {
-    flex: 1,
-  },
-  discoverRow: {
-    flexDirection: 'row',
-    gap: 16,
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+    marginBottom: 14,
   },
 });
