@@ -1,286 +1,211 @@
-"""Evaluation behavior: field lookup, comparisons, and boolean logic."""
-
 import unittest
 from types import MappingProxyType
 
-from filter_dsl import (
-    FilterError,
-    FilterEvaluationError,
-    FilterSyntaxError,
-    evaluate_filter,
-)
-
-
-class EvaluationTestCase(unittest.TestCase):
-    """Shared table assertions for expressions applied to a field named x."""
-
-    def assert_field_results(self, cases: tuple[tuple[object, str, bool], ...]) -> None:
-        for field_value, expression, expected_result in cases:
-            with self.subTest(field_value=field_value, expression=expression):
-                self.assertIs(evaluate_filter(expression, {"x": field_value}), expected_result)
-
-    def assert_field_errors(self, cases: tuple[tuple[object, str], ...]) -> None:
-        for field_value, expression in cases:
-            with self.subTest(field_value=field_value, expression=expression):
-                with self.assertRaises(FilterEvaluationError):
-                    evaluate_filter(expression, {"x": field_value})
+from filter_dsl import FilterError, FilterEvaluationError, evaluate
 
 
 class FieldResolutionTests(unittest.TestCase):
-    def test_lookup_crosses_any_mapping_type(self) -> None:
-        record = MappingProxyType({"user": MappingProxyType({"profile": {"age": 30}})})
+    def test_dotted_path_resolves_through_nested_mappings(self) -> None:
+        record = MappingProxyType({"user": MappingProxyType({"profile": {"age": 42}})})
 
-        self.assertTrue(evaluate_filter("user.profile.age == 30", record))
+        self.assertTrue(evaluate("user.profile.age == 42", record))
 
-    def test_unresolvable_path_is_missing(self) -> None:
-        cases: tuple[tuple[str, dict[str, object]], ...] = (
-            ("absent key", {}),
-            ("absent nested key", {"a": {}}),
-            ("null intermediate", {"a": None}),
-            ("string intermediate", {"a": "b"}),
-            ("list intermediate", {"a": [{"b": None}]}),
-            ("key containing a dot", {"a.b": None}),
+    def test_path_through_non_mapping_is_missing(self) -> None:
+        for intermediate in (None, 7, "age", ["age"]):
+            with self.subTest(intermediate=intermediate):
+                self.assertTrue(evaluate("user.age != null", {"user": intermediate}))
+
+    def test_dotted_path_does_not_match_a_flat_dotted_key(self) -> None:
+        self.assertFalse(evaluate("user.age == 42", {"user.age": 42}))
+
+
+class NullAndMissingTests(unittest.TestCase):
+    def test_missing_field_is_distinct_from_present_null(self) -> None:
+        missing: dict[str, object] = {}
+        present_null: dict[str, object] = {"x": None}
+        cases = (
+            ("x == null", missing, False),
+            ("x != null", missing, True),
+            ("x == null", present_null, True),
+            ("x != null", present_null, False),
         )
 
-        for description, record in cases:
-            with self.subTest(description):
-                self.assertFalse(evaluate_filter("a.b == null", record))
-                self.assertTrue(evaluate_filter("a.b != null", record))
+        for expression, record, expected_result in cases:
+            with self.subTest(expression=expression, record=record):
+                self.assertIs(evaluate(expression, record), expected_result)
 
-    def test_attributes_are_not_fields(self) -> None:
-        self.assertFalse(evaluate_filter("x.real == 1", {"x": 1}))
+    def test_missing_field_is_unequal_to_a_non_null_literal(self) -> None:
+        self.assertFalse(evaluate("x == 1", {}))
+        self.assertTrue(evaluate("x != 1", {}))
 
 
-class MissingFieldTests(unittest.TestCase):
-    def test_result_for_each_operator(self) -> None:
-        cases: tuple[tuple[str, bool], ...] = (
-            ("x == 1", False),
-            ("x == null", False),
-            ("x != 1", True),
-            ("x != null", True),
-            ("x < 1", False),
-            ("x <= 1", False),
-            ("x > 1", False),
-            ("x >= 1", False),
-            ("x < null", False),
-            ("x in [1, null]", False),
-            ("x contains 'a'", False),
-            ("x contains null", False),
+class StrictEqualityTests(unittest.TestCase):
+    def test_equality_and_inequality_follow_strict_types(self) -> None:
+        cases: tuple[tuple[object, str, bool], ...] = (
+            (True, "true", True),
+            (True, "1", False),
+            (True, "1.0", False),
+            (False, "0", False),
+            (1, "true", False),
+            (0, "false", False),
+            (1.0, "true", False),
+            (1, "1.0", True),
+            (1.0, "1", True),
+            ("1", "1", False),
+            (None, "false", False),
+            ("a", "'a'", True),
+            ("a", "'A'", False),
         )
 
-        for expression, expected_result in cases:
-            with self.subTest(expression=expression):
-                self.assertIs(evaluate_filter(expression, {}), expected_result)
+        for field_value, literal, expected_equal in cases:
+            with self.subTest(field_value=field_value, literal=literal):
+                record = {"x": field_value}
+
+                self.assertIs(evaluate(f"x == {literal}", record), expected_equal)
+                self.assertIs(evaluate(f"x != {literal}", record), not expected_equal)
 
 
-class EqualityTests(EvaluationTestCase):
-    def test_present_null(self) -> None:
-        self.assert_field_results(
-            (
-                (None, "x == null", True),
-                (None, "x != null", False),
-                (None, "x == false", False),
-                (None, "x == 0", False),
-                (0, "x == null", False),
-            )
+class OrderingTests(unittest.TestCase):
+    def test_numeric_ordering_below_at_and_above_the_literal(self) -> None:
+        cases = (
+            ("<", (True, False, False)),
+            ("<=", (True, True, False)),
+            (">", (False, False, True)),
+            (">=", (False, True, True)),
         )
 
-    def test_booleans_never_equal_numbers(self) -> None:
-        self.assert_field_results(
-            (
-                (True, "x == 1", False),
-                (True, "x != 1", True),
-                (True, "x == 1.0", False),
-                (False, "x == 0", False),
-                (False, "x != 0", True),
-                (1, "x == true", False),
-                (0.0, "x == false", False),
-                (True, "x == true", True),
-                (False, "x == true", False),
-            )
+        for operator, expected_results in cases:
+            with self.subTest(operator=operator):
+                results = tuple(evaluate(f"x {operator} 10", {"x": number}) for number in (9.5, 10, 11))
+
+                self.assertEqual(results, expected_results)
+
+    def test_strings_are_ordered_lexicographically(self) -> None:
+        self.assertTrue(evaluate("x < '9'", {"x": "10"}))
+        self.assertFalse(evaluate("x > 'b'", {"x": "a"}))
+
+    def test_missing_field_is_never_ordered(self) -> None:
+        for operator in ("<", "<=", ">", ">="):
+            with self.subTest(operator=operator):
+                self.assertFalse(evaluate(f"x {operator} 1", {}))
+
+    def test_missing_field_takes_priority_over_invalid_literal_type(self) -> None:
+        self.assertFalse(evaluate("x < null", {}))
+
+    def test_incompatible_operand_types_raise_evaluation_error(self) -> None:
+        cases: tuple[tuple[object, str], ...] = (
+            (None, "1"),
+            (None, "null"),
+            (True, "1"),
+            (True, "false"),
+            (1, "true"),
+            (1, "null"),
+            ("1", "1"),
+            (1, "'1'"),
+            ([1], "1"),
+            ({"y": 1}, "1"),
         )
 
-    def test_int_and_float_compare_by_value(self) -> None:
-        self.assert_field_results(
-            (
-                (1, "x == 1.0", True),
-                (1.0, "x == 1", True),
-                (1, "x != 1.0", False),
-                (1, "x == 1.5", False),
-            )
+        for field_value, literal in cases:
+            with self.subTest(field_value=field_value, literal=literal):
+                with self.assertRaises(FilterEvaluationError):
+                    evaluate(f"x < {literal}", {"x": field_value})
+
+    def test_every_ordering_operator_rejects_invalid_types(self) -> None:
+        for operator in ("<", "<=", ">", ">="):
+            with self.subTest(operator=operator):
+                with self.assertRaises(FilterEvaluationError):
+                    evaluate(f"x {operator} 1", {"x": None})
+
+    def test_evaluation_error_is_a_filter_error_with_a_message(self) -> None:
+        with self.assertRaises(FilterError) as caught:
+            evaluate("x < 1", {"x": None})
+
+        self.assertIsInstance(caught.exception, FilterEvaluationError)
+        self.assertTrue(caught.exception.message)
+
+
+class MembershipTests(unittest.TestCase):
+    def test_in_compares_elements_with_strict_equality(self) -> None:
+        cases: tuple[tuple[object, str, bool], ...] = (
+            (2, "[1, 2]", True),
+            (3, "[1, 2]", False),
+            (1, "[1.0]", True),
+            (True, "[1, 1.0]", False),
+            (0, "[false]", False),
+            (None, "[null]", True),
+            ([1], "[1]", False),
         )
 
-    def test_unrelated_types_are_unequal(self) -> None:
-        self.assert_field_results(
-            (
-                ("1", "x == 1", False),
-                ("1", "x != 1", True),
-                ("a", "x == 'A'", False),
-                ([1], "x == 1", False),
-                ({"y": 1}, "x != 1", True),
-            )
+        for field_value, list_literal, expected_result in cases:
+            with self.subTest(field_value=field_value, list_literal=list_literal):
+                self.assertIs(evaluate(f"x in {list_literal}", {"x": field_value}), expected_result)
+
+    def test_missing_field_is_not_in_a_list_containing_null(self) -> None:
+        self.assertFalse(evaluate("x in [null]", {}))
+
+
+class ContainmentTests(unittest.TestCase):
+    def test_string_field_contains_substring(self) -> None:
+        self.assertTrue(evaluate("x contains 'ell'", {"x": "hello"}))
+        self.assertFalse(evaluate("x contains 'elo'", {"x": "hello"}))
+
+    def test_sequence_field_contains_strictly_equal_element(self) -> None:
+        cases: tuple[tuple[object, str, bool], ...] = (
+            (["a", "b"], "'b'", True),
+            (("a", "b"), "'b'", True),
+            (["abc"], "'b'", False),
+            ([1], "1.0", True),
+            ([True], "1", False),
+            ((0,), "false", False),
+            ([None], "null", True),
+            ([], "null", False),
         )
 
+        for field_value, literal, expected_result in cases:
+            with self.subTest(field_value=field_value, literal=literal):
+                self.assertIs(evaluate(f"x contains {literal}", {"x": field_value}), expected_result)
 
-class OrderingTests(EvaluationTestCase):
-    def test_numbers(self) -> None:
-        self.assert_field_results(
-            (
-                (1, "x < 2", True),
-                (2, "x < 2", False),
-                (2, "x <= 2", True),
-                (3, "x <= 2", False),
-                (3, "x > 2.5", True),
-                (2, "x > 2", False),
-                (2.0, "x >= 2", True),
-                (-3, "x >= -2", False),
-            )
-        )
+    def test_missing_field_contains_nothing(self) -> None:
+        self.assertFalse(evaluate("x contains null", {}))
 
-    def test_strings(self) -> None:
-        self.assert_field_results(
-            (
-                ("apple", "x < 'banana'", True),
-                ("Zebra", "x < 'apple'", True),
-                ("10", "x < '9'", True),
-                ("a", "x <= 'a'", True),
-                ("b", "x > 'a'", True),
-                ("a", "x >= 'b'", False),
-            )
-        )
+    def test_string_field_rejects_non_string_literal(self) -> None:
+        for literal in ("1", "1.5", "true", "null"):
+            with self.subTest(literal=literal):
+                with self.assertRaises(FilterEvaluationError):
+                    evaluate(f"x contains {literal}", {"x": "1 true null"})
 
-    def test_invalid_operand_types_raise(self) -> None:
-        self.assert_field_errors(
-            (
-                (None, "x < 1"),
-                (None, "x >= null"),
-                (True, "x <= 1"),
-                (True, "x > false"),
-                (1, "x < true"),
-                (1, "x > null"),
-                (1, "x < '2'"),
-                ("1", "x >= 2"),
-                ([1], "x < 2"),
-                ({"y": 1}, "x > 0"),
-            )
-        )
-
-
-class MembershipTests(EvaluationTestCase):
-    def test_uses_strict_equality(self) -> None:
-        self.assert_field_results(
-            (
-                (2, "x in [1, 2, 3]", True),
-                (4, "x in [1, 2, 3]", False),
-                (1.0, "x in [1]", True),
-                (True, "x in [1, 1.0]", False),
-                (0, "x in [false]", False),
-                (True, "x in [1, true]", True),
-                (None, "x in [null]", True),
-                (None, "x in [0, false, '']", False),
-                ("a", "x in ['abc']", False),
-                ([1], "x in [1]", False),
-            )
-        )
-
-
-class ContainmentTests(EvaluationTestCase):
-    def test_string_field_matches_substrings(self) -> None:
-        self.assert_field_results(
-            (
-                ("hello world", "x contains 'lo wo'", True),
-                ("hello", "x contains ''", True),
-                ("hello", "x contains 'HELLO'", False),
-            )
-        )
-
-    def test_sequence_field_uses_strict_equality(self) -> None:
-        self.assert_field_results(
-            (
-                (["a", "b"], "x contains 'b'", True),
-                (("a", "b"), "x contains 'b'", True),
-                (["abc"], "x contains 'b'", False),
-                ([1], "x contains 1.0", True),
-                ([1, 0], "x contains true", False),
-                ((True,), "x contains 1", False),
-                ([None], "x contains null", True),
-                ([], "x contains null", False),
-            )
-        )
-
-    def test_string_field_rejects_other_literals(self) -> None:
-        self.assert_field_errors(
-            (
-                ("a1", "x contains 1"),
-                ("a", "x contains 1.5"),
-                ("true", "x contains true"),
-                ("null", "x contains null"),
-            )
-        )
-
-    def test_unsupported_field_types_raise(self) -> None:
-        self.assert_field_errors(
-            (
-                (1, "x contains 1"),
-                (1.5, "x contains 1"),
-                (True, "x contains true"),
-                (None, "x contains null"),
-                ({"a": 1}, "x contains 'a'"),
-                ({"a"}, "x contains 'a'"),
-            )
-        )
+    def test_non_container_field_raises_evaluation_error(self) -> None:
+        for field_value in (1, 1.5, True, None, {"a": 1}):
+            with self.subTest(field_value=field_value):
+                with self.assertRaises(FilterEvaluationError):
+                    evaluate("x contains 'a'", {"x": field_value})
 
 
 class ShortCircuitTests(unittest.TestCase):
-    # "bad < 1" raises whenever it is evaluated.
-    RECORD: dict[str, object] = {"n": 1, "bad": None}
+    def test_and_evaluates_right_operand_only_when_left_is_true(self) -> None:
+        expression = "enabled == true AND invalid < 1"
 
-    def test_decided_left_side_skips_right_side(self) -> None:
-        cases: tuple[tuple[str, bool], ...] = (
-            ("n == 2 AND bad < 1", False),
-            ("n == 1 OR bad < 1", True),
-            ("n == 2 AND bad < 1 AND bad < 1", False),
-            ("n == 1 OR bad < 1 OR bad < 1", True),
-            ("n == 2 AND (n == 1 OR bad < 1)", False),
-            ("n == 1 OR bad < 1 AND bad < 1", True),
-            ("NOT (n == 2 AND bad < 1)", True),
-            ("n == 2 AND bad < 1 OR n == 1", True),
-            ("(n == 1 OR bad < 1) AND n == 2", False),
-        )
+        self.assertFalse(evaluate(expression, {"enabled": False, "invalid": None}))
+        with self.assertRaises(FilterEvaluationError):
+            evaluate(expression, {"enabled": True, "invalid": None})
 
-        for expression, expected_result in cases:
-            with self.subTest(expression=expression):
-                self.assertIs(evaluate_filter(expression, self.RECORD), expected_result)
+    def test_or_evaluates_right_operand_only_when_left_is_false(self) -> None:
+        expression = "enabled == true OR invalid < 1"
 
-    def test_undecided_left_side_evaluates_right_side(self) -> None:
-        expressions = (
-            "n == 1 AND bad < 1",
-            "n == 2 OR bad < 1",
-            "n == 2 AND bad < 1 OR bad < 1",
-        )
+        self.assertTrue(evaluate(expression, {"enabled": True, "invalid": None}))
+        with self.assertRaises(FilterEvaluationError):
+            evaluate(expression, {"enabled": False, "invalid": None})
 
-        for expression in expressions:
-            with self.subTest(expression=expression):
-                with self.assertRaises(FilterEvaluationError):
-                    evaluate_filter(expression, self.RECORD)
+    def test_short_circuit_skips_a_whole_parenthesized_operand(self) -> None:
+        expression = "enabled == true AND (invalid < 1 OR NOT invalid contains 'a')"
 
-    def test_left_side_is_evaluated_first(self) -> None:
-        for expression in ("bad < 1 AND n == 2", "bad < 1 OR n == 1"):
-            with self.subTest(expression=expression):
-                with self.assertRaises(FilterEvaluationError):
-                    evaluate_filter(expression, self.RECORD)
+        self.assertFalse(evaluate(expression, {"enabled": False, "invalid": None}))
 
+    def test_or_continues_after_a_short_circuited_and(self) -> None:
+        expression = "enabled == true AND invalid < 1 OR fallback == true"
 
-class EvaluationErrorStructureTests(unittest.TestCase):
-    def test_error_is_a_filter_error_with_a_message(self) -> None:
-        with self.assertRaises(FilterEvaluationError) as caught:
-            evaluate_filter("x < 1", {"x": None})
-
-        error = caught.exception
-        self.assertIsInstance(error, FilterError)
-        self.assertNotIsInstance(error, FilterSyntaxError)
-        self.assertIsInstance(error.message, str)
-        self.assertNotEqual(error.message, "")
+        self.assertTrue(evaluate(expression, {"enabled": False, "invalid": None, "fallback": True}))
 
 
 if __name__ == "__main__":

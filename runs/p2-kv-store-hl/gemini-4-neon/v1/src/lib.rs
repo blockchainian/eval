@@ -1,10 +1,10 @@
 mod clock;
 mod entry;
 mod error;
-mod overlay;
 mod store;
+mod transaction;
 
-pub use clock::{Clock, ManualClock, SystemClock};
-pub use entry::{Entry, WriteMetadata, WriteOptions};
-pub use error::KvError;
-pub use store::KvStore;
+pub use crate::clock::{Clock, ManualClock, SystemClock};
+pub use crate::entry::{Entry, WriteMetadata, WriteOptions};
+pub use crate::error::{KvError, KvResult};
+pub use crate::store::KvStore;

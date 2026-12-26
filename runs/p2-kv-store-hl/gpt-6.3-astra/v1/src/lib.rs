@@ -1,7 +1,7 @@
 mod clock;
+mod conditions;
 mod store;
-mod write;
 
 pub use clock::{Clock, ManualClock, SystemClock};
-pub use store::{Entry, Store};
-pub use write::{Error, Metadata, WriteOptions};
+pub use conditions::{StoreError, WriteOptions};
+pub use store::{Entry, Metadata, Store};

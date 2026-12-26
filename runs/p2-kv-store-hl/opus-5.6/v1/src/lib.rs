@@ -1,11 +1,11 @@
-//! Transactional in-memory key-value store with TTLs, per-key versions and ordered prefix scans.
+//! A transactional in-memory key-value store with per-key TTLs and versions.
 
 mod clock;
 mod entry;
+mod entry_table;
 mod error;
-mod record_table;
 mod store;
-mod undo_log;
+mod transaction;
 mod write_options;
 
 pub use clock::{Clock, ManualClock, SystemClock};

@@ -1,22 +1,26 @@
+//! Errors returned by store operations.
+
 use std::error::Error;
 use std::fmt;
 
+/// Reason a store operation was rejected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
+    /// The key was the empty string.
     EmptyKey,
+    /// `commit` or `rollback` was called without an open transaction.
     NoActiveTransaction,
+    /// The live version of `key` differs from the expected one.
     VersionMismatch {
         key: String,
         expected: u64,
-        /// Version of the live key, or `None` when no live key exists.
+        /// Live version, or `None` if the key does not exist.
         actual: Option<u64>,
     },
-    KeyAlreadyExists {
-        key: String,
-    },
-    KeyNotFound {
-        key: String,
-    },
+    /// The key was required to be absent but is live.
+    KeyAlreadyExists { key: String },
+    /// The key was required to be live but is absent.
+    KeyNotFound { key: String },
 }
 
 impl fmt::Display for StoreError {
@@ -30,7 +34,7 @@ impl fmt::Display for StoreError {
                 actual: Some(actual),
             } => write!(
                 f,
-                "version mismatch for key {key:?}: expected {expected}, found {actual}"
+                "version mismatch for key {key:?}: expected {expected}, but found {actual}"
             ),
             Self::VersionMismatch {
                 key,

@@ -1,31 +1,31 @@
-use p2_kv_store::{KvError, KvStore, ManualClock, WriteMetadata, WriteOptions};
+use p2_kv_store::{KvError, KvStore, ManualClock, WriteOptions};
 
-use crate::support::{entry, put_with_ttl, store_at};
+use crate::{new_manual_store, read_value, START_MILLIS};
 
-/// Creates a store where "key" was live and has just expired.
-fn store_with_expired_key() -> KvStore<ManualClock> {
-    let mut store = store_at(0);
-    put_with_ttl(&mut store, "key", "expired", 100);
-    store.clock().advance_ms(100);
-
+fn new_store_with_expired_key(key: &str) -> KvStore<ManualClock> {
+    let mut store = new_manual_store();
+    store
+        .set_with(key, "expired", WriteOptions::new().ttl_millis(100))
+        .unwrap();
+    store.clock().advance(100);
     store
 }
 
-fn already_exists() -> KvError {
+fn key_already_exists(key: &str) -> KvError {
     KvError::KeyAlreadyExists {
-        key: "key".to_owned(),
+        key: key.to_string(),
     }
 }
 
-fn not_found() -> KvError {
+fn key_not_found(key: &str) -> KvError {
     KvError::KeyNotFound {
-        key: "key".to_owned(),
+        key: key.to_string(),
     }
 }
 
-fn version_mismatch(expected: u64, actual: Option<u64>) -> KvError {
+fn version_mismatch(key: &str, expected: u64, actual: Option<u64>) -> KvError {
     KvError::VersionMismatch {
-        key: "key".to_owned(),
+        key: key.to_string(),
         expected,
         actual,
     }
@@ -36,36 +36,35 @@ mod only_if_absent {
 
     #[test]
     fn creates_an_absent_key() {
-        let mut store = store_at(0);
+        let mut store = new_manual_store();
 
         let metadata = store
-            .put_with_options("key", "value", WriteOptions::new().only_if_absent())
+            .set_with("a", "1", WriteOptions::new().only_if_absent())
             .unwrap();
 
         assert_eq!(metadata.version, 1);
-        assert_eq!(store.get("key"), Ok(Some(entry("key", "value", 1, None))));
+        assert_eq!(read_value(&store, "a"), Some(b"1".as_slice()));
     }
 
     #[test]
-    fn fails_on_a_live_key() {
-        let mut store = store_at(0);
-        store.put("key", "original").unwrap();
+    fn rejects_a_live_key() {
+        let mut store = new_manual_store();
+        store.set("a", "1").unwrap();
 
-        let result = store.put_with_options("key", "new", WriteOptions::new().only_if_absent());
+        let result = store.set_with("a", "2", WriteOptions::new().only_if_absent());
 
-        assert_eq!(result, Err(already_exists()));
+        assert_eq!(result, Err(key_already_exists("a")));
     }
 
     #[test]
-    fn recreates_an_expired_key_at_version_one() {
-        let mut store = store_with_expired_key();
+    fn recreates_an_expired_key() {
+        let mut store = new_store_with_expired_key("a");
 
         let metadata = store
-            .put_with_options("key", "new", WriteOptions::new().only_if_absent())
+            .set_with("a", "2", WriteOptions::new().only_if_absent())
             .unwrap();
 
         assert_eq!(metadata.version, 1);
-        assert_eq!(store.get("key"), Ok(Some(entry("key", "new", 1, None))));
     }
 }
 
@@ -74,35 +73,35 @@ mod only_if_present {
 
     #[test]
     fn overwrites_a_live_key() {
-        let mut store = store_at(0);
-        store.put("key", "original").unwrap();
+        let mut store = new_manual_store();
+        store.set("a", "1").unwrap();
 
         let metadata = store
-            .put_with_options("key", "new", WriteOptions::new().only_if_present())
+            .set_with("a", "2", WriteOptions::new().only_if_present())
             .unwrap();
 
         assert_eq!(metadata.version, 2);
-        assert_eq!(store.get("key"), Ok(Some(entry("key", "new", 2, None))));
+        assert_eq!(read_value(&store, "a"), Some(b"2".as_slice()));
     }
 
     #[test]
-    fn fails_on_an_absent_key_without_creating_it() {
-        let mut store = store_at(0);
+    fn rejects_an_absent_key_without_creating_it() {
+        let mut store = new_manual_store();
 
-        let result = store.put_with_options("key", "new", WriteOptions::new().only_if_present());
+        let result = store.set_with("a", "1", WriteOptions::new().only_if_present());
 
-        assert_eq!(result, Err(not_found()));
+        assert_eq!(result, Err(key_not_found("a")));
         assert!(store.is_empty());
     }
 
     #[test]
-    fn fails_on_an_expired_key() {
-        let mut store = store_with_expired_key();
+    fn rejects_an_expired_key() {
+        let mut store = new_store_with_expired_key("a");
 
-        let result = store.put_with_options("key", "new", WriteOptions::new().only_if_present());
+        let result = store.set_with("a", "2", WriteOptions::new().only_if_present());
 
-        assert_eq!(result, Err(not_found()));
-        assert_eq!(store.get("key"), Ok(None));
+        assert_eq!(result, Err(key_not_found("a")));
+        assert_eq!(read_value(&store, "a"), None);
     }
 }
 
@@ -110,154 +109,158 @@ mod expected_version {
     use super::*;
 
     #[test]
-    fn overwrites_when_the_version_matches() {
-        let mut store = store_at(0);
-        store.put("key", "original").unwrap();
+    fn overwrites_when_the_live_version_matches() {
+        let mut store = new_manual_store();
+        store.set("a", "1").unwrap();
 
         let metadata = store
-            .put_with_options("key", "new", WriteOptions::new().expected_version(1))
+            .set_with("a", "2", WriteOptions::new().expected_version(1))
             .unwrap();
 
         assert_eq!(metadata.version, 2);
     }
 
     #[test]
-    fn fails_on_a_different_version_and_reports_the_live_one() {
-        let mut store = store_at(0);
-        store.put("key", "first").unwrap();
-        store.put("key", "second").unwrap();
+    fn reports_the_live_version_on_mismatch() {
+        let mut store = new_manual_store();
+        store.set("a", "1").unwrap();
+        store.set("a", "2").unwrap();
 
-        let result = store.put_with_options("key", "new", WriteOptions::new().expected_version(1));
+        let result = store.set_with("a", "3", WriteOptions::new().expected_version(1));
 
-        assert_eq!(result, Err(version_mismatch(1, Some(2))));
+        assert_eq!(result, Err(version_mismatch("a", 1, Some(2))));
     }
 
     #[test]
-    fn fails_on_an_absent_key_even_when_expecting_version_zero() {
-        let mut store = store_at(0);
+    fn rejects_an_absent_key_with_no_actual_version() {
+        let mut store = new_manual_store();
 
-        let result = store.put_with_options("key", "new", WriteOptions::new().expected_version(0));
+        let result = store.set_with("a", "1", WriteOptions::new().expected_version(1));
 
-        assert_eq!(result, Err(version_mismatch(0, None)));
+        assert_eq!(result, Err(version_mismatch("a", 1, None)));
         assert!(store.is_empty());
     }
 
     #[test]
-    fn fails_on_an_expired_key_without_reporting_its_old_version() {
-        let mut store = store_with_expired_key();
+    fn rejects_an_expired_key_with_no_actual_version() {
+        let mut store = new_store_with_expired_key("a");
 
-        let result = store.put_with_options("key", "new", WriteOptions::new().expected_version(1));
+        let result = store.set_with("a", "2", WriteOptions::new().expected_version(1));
 
-        assert_eq!(result, Err(version_mismatch(1, None)));
+        assert_eq!(result, Err(version_mismatch("a", 1, None)));
     }
 }
 
-mod combined_preconditions {
+mod combined_options {
     use super::*;
 
     #[test]
-    fn already_exists_takes_precedence_over_version_mismatch() {
-        let mut store = store_at(0);
-        store.put("key", "original").unwrap();
+    fn satisfied_preconditions_apply_the_write_with_its_ttl() {
+        let mut store = new_manual_store();
+        store.set("a", "1").unwrap();
+        let options = WriteOptions::new()
+            .only_if_present()
+            .expected_version(1)
+            .ttl_millis(100);
+
+        let metadata = store.set_with("a", "2", options).unwrap();
+
+        assert_eq!(metadata.version, 2);
+        assert_eq!(metadata.expires_at_millis, Some(START_MILLIS + 100));
+    }
+
+    #[test]
+    fn empty_key_is_reported_before_any_precondition() {
+        let mut store = new_manual_store();
+        let options = WriteOptions::new().only_if_present().expected_version(1);
+
+        let result = store.set_with("", "1", options);
+
+        assert_eq!(result, Err(KvError::EmptyKey));
+    }
+
+    #[test]
+    fn existing_key_is_reported_before_a_version_mismatch() {
+        let mut store = new_manual_store();
+        store.set("a", "1").unwrap();
         let options = WriteOptions::new().expected_version(9).only_if_absent();
 
-        let result = store.put_with_options("key", "new", options);
+        let result = store.set_with("a", "2", options);
 
-        assert_eq!(result, Err(already_exists()));
+        assert_eq!(result, Err(key_already_exists("a")));
     }
 
     #[test]
-    fn not_found_takes_precedence_over_version_mismatch() {
-        let mut store = store_at(0);
+    fn missing_key_is_reported_before_a_version_mismatch() {
+        let mut store = new_manual_store();
         let options = WriteOptions::new().expected_version(9).only_if_present();
 
-        let result = store.put_with_options("key", "new", options);
+        let result = store.set_with("a", "1", options);
 
-        assert_eq!(result, Err(not_found()));
+        assert_eq!(result, Err(key_not_found("a")));
     }
 
     #[test]
-    fn only_if_absent_with_expected_version_fails_on_an_absent_key() {
-        let mut store = store_at(0);
+    fn only_if_absent_with_an_expected_version_fails_on_an_absent_key() {
+        let mut store = new_manual_store();
         let options = WriteOptions::new().only_if_absent().expected_version(1);
 
-        let result = store.put_with_options("key", "new", options);
+        let result = store.set_with("a", "1", options);
 
-        assert_eq!(result, Err(version_mismatch(1, None)));
+        assert_eq!(result, Err(version_mismatch("a", 1, None)));
     }
 
     #[test]
-    fn only_if_present_with_wrong_version_fails_on_a_live_key() {
-        let mut store = store_at(0);
-        store.put("key", "original").unwrap();
-        let options = WriteOptions::new().only_if_present().expected_version(9);
+    fn contradictory_presence_preconditions_fail_for_live_and_absent_keys() {
+        let mut store = new_manual_store();
+        store.set("live", "1").unwrap();
+        let options = WriteOptions::new().only_if_present().only_if_absent();
 
-        let result = store.put_with_options("key", "new", options);
+        let live_result = store.set_with("live", "2", options.clone());
+        let absent_result = store.set_with("absent", "1", options);
 
-        assert_eq!(result, Err(version_mismatch(9, Some(1))));
-    }
-
-    #[test]
-    fn only_if_absent_with_only_if_present_fails_on_a_live_key() {
-        let mut store = store_at(0);
-        store.put("key", "original").unwrap();
-        let options = WriteOptions::new().only_if_absent().only_if_present();
-
-        let result = store.put_with_options("key", "new", options);
-
-        assert_eq!(result, Err(already_exists()));
-    }
-
-    #[test]
-    fn only_if_absent_with_only_if_present_fails_on_an_absent_key() {
-        let mut store = store_at(0);
-        let options = WriteOptions::new().only_if_absent().only_if_present();
-
-        let result = store.put_with_options("key", "new", options);
-
-        assert_eq!(result, Err(not_found()));
-    }
-
-    #[test]
-    fn satisfied_preconditions_apply_the_ttl() {
-        let mut store = store_at(1_000);
-        store.put("key", "original").unwrap();
-        let options = WriteOptions::new()
-            .ttl_ms(500)
-            .only_if_present()
-            .expected_version(1);
-
-        let metadata = store.put_with_options("key", "new", options);
-
-        assert_eq!(
-            metadata,
-            Ok(WriteMetadata {
-                version: 2,
-                expires_at_ms: Some(1_500),
-            })
-        );
+        assert_eq!(live_result, Err(key_already_exists("live")));
+        assert_eq!(absent_result, Err(key_not_found("absent")));
     }
 }
 
 #[test]
-fn failed_writes_leave_value_version_and_ttl_unchanged() {
-    let failing_options = [
-        WriteOptions::new().ttl_ms(9_000).only_if_absent(),
-        WriteOptions::new().ttl_ms(9_000).expected_version(9),
-    ];
+fn failed_writes_leave_the_live_entry_unchanged() {
+    let mut store = new_manual_store();
+    store
+        .set_with("a", "1", WriteOptions::new().ttl_millis(100))
+        .unwrap();
+    let original_entry = store.get("a").unwrap().unwrap().clone();
 
-    for options in failing_options {
-        let mut store = store_at(0);
-        store.put("key", "first").unwrap();
-        put_with_ttl(&mut store, "key", "original", 100);
+    store
+        .set_with(
+            "a",
+            "2",
+            WriteOptions::new().only_if_absent().ttl_millis(500),
+        )
+        .unwrap_err();
+    store
+        .set_with(
+            "a",
+            "3",
+            WriteOptions::new().expected_version(9).ttl_millis(500),
+        )
+        .unwrap_err();
 
-        let result = store.put_with_options("key", "new", options);
+    assert_eq!(store.get("a").unwrap(), Some(&original_entry));
+    assert_eq!(store.len(), 1);
+}
 
-        assert!(result.is_err(), "{options:?} should fail");
-        assert_eq!(
-            store.get("key"),
-            Ok(Some(entry("key", "original", 2, Some(100)))),
-            "{options:?} should change nothing"
-        );
-    }
+#[test]
+fn preconditions_use_the_state_visible_in_the_active_transaction() {
+    let mut store = new_manual_store();
+    store.set("a", "1").unwrap();
+    store.begin_transaction();
+    store.delete("a").unwrap();
+
+    let present_result = store.set_with("a", "2", WriteOptions::new().only_if_present());
+    let absent_result = store.set_with("a", "2", WriteOptions::new().only_if_absent());
+
+    assert_eq!(present_result, Err(key_not_found("a")));
+    assert_eq!(absent_result.unwrap().version, 1);
 }

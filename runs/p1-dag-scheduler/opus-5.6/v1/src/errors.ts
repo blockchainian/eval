@@ -28,6 +28,7 @@ export class UnknownDependencyError extends SchedulerError {
 }
 
 export class CycleDetectedError extends SchedulerError {
+  /** Task IDs along the cycle, starting and ending with the same ID. */
   readonly cycle: readonly string[];
 
   constructor(cycle: readonly string[]) {

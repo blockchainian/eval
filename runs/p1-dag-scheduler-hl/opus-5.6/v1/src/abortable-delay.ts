@@ -1,15 +1,14 @@
-/** Longest delay setTimeout supports; anything larger would fire immediately. */
+/** Longest delay `setTimeout` supports; anything larger would fire immediately. */
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
-/** Resolves after the delay, or as soon as the signal aborts. */
-export function waitUnlessAborted(delayMs: number, signal: AbortSignal): Promise<void> {
+/** Resolves after `delayMs`, or as soon as `signal` is aborted. */
+export function waitForDelayOrAbort(delayMs: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) {
       resolve();
       return;
     }
 
-    let remainingMs = delayMs;
     let timer: ReturnType<typeof setTimeout>;
 
     const finish = (): void => {
@@ -18,13 +17,15 @@ export function waitUnlessAborted(delayMs: number, signal: AbortSignal): Promise
       resolve();
     };
 
-    const scheduleNextTimer = (): void => {
-      const timerDelayMs = Math.min(remainingMs, MAX_TIMER_DELAY_MS);
-      remainingMs -= timerDelayMs;
-      timer = setTimeout(remainingMs > 0 ? scheduleNextTimer : finish, timerDelayMs);
+    const startTimer = (remainingMs: number): void => {
+      if (remainingMs <= MAX_TIMER_DELAY_MS) {
+        timer = setTimeout(finish, remainingMs);
+      } else {
+        timer = setTimeout(() => startTimer(remainingMs - MAX_TIMER_DELAY_MS), MAX_TIMER_DELAY_MS);
+      }
     };
 
     signal.addEventListener('abort', finish);
-    scheduleNextTimer();
+    startTimer(delayMs);
   });
 }

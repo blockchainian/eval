@@ -1,29 +1,53 @@
-import { CycleDetectedError, DuplicateTaskError, UnknownDependencyError } from './errors.ts';
-import { ReadyQueue } from './ready-queue.ts';
-import { validateRetryPolicy, validateTaskId } from './task-config.ts';
-import type { TaskDefinition } from './types.ts';
+import {
+  CycleDetectedError,
+  DuplicateTaskError,
+  InvalidConfigError,
+  UnknownDependencyError,
+} from './errors.ts';
+import { IdHeap } from './id-heap.ts';
+import type { RetryPolicy, TaskDefinition } from './types.ts';
+
+export function validateTaskId(id: string): void {
+  if (typeof id !== 'string' || id.trim() === '') {
+    throw new InvalidConfigError('id', 'Task id must be a non-empty string');
+  }
+}
+
+export function validateRetryPolicy(retry: RetryPolicy | undefined): void {
+  if (retry === undefined) {
+    return;
+  }
+
+  const { maxRetries, delayMs } = retry;
+  if (!Number.isInteger(maxRetries) || maxRetries < 0) {
+    throw new InvalidConfigError('retry', 'retry.maxRetries must be an integer >= 0');
+  }
+  if (delayMs !== undefined && (!Number.isFinite(delayMs) || delayMs < 0)) {
+    throw new InvalidConfigError('retry', 'retry.delayMs must be a finite number >= 0');
+  }
+}
 
 export function validateGraph(tasks: readonly TaskDefinition[]): void {
-  const depsByTaskId = new Map<string, readonly string[]>();
+  const dependenciesByTaskId = new Map<string, readonly string[]>();
 
   for (const task of tasks) {
     validateTaskId(task.id);
-    if (depsByTaskId.has(task.id)) {
+    if (dependenciesByTaskId.has(task.id)) {
       throw new DuplicateTaskError(task.id);
     }
-    validateRetryPolicy(task);
-    depsByTaskId.set(task.id, task.deps ?? []);
+    validateRetryPolicy(task.retry);
+    dependenciesByTaskId.set(task.id, task.deps ?? []);
   }
 
-  for (const [taskId, deps] of depsByTaskId) {
-    for (const depId of deps) {
-      if (!depsByTaskId.has(depId)) {
-        throw new UnknownDependencyError(taskId, depId);
+  for (const [taskId, dependencyIds] of dependenciesByTaskId) {
+    for (const dependencyId of dependencyIds) {
+      if (!dependenciesByTaskId.has(dependencyId)) {
+        throw new UnknownDependencyError(taskId, dependencyId);
       }
     }
   }
 
-  const cycle = findCycle(depsByTaskId);
+  const cycle = findCycle(dependenciesByTaskId);
   if (cycle !== undefined) {
     throw new CycleDetectedError(cycle);
   }
@@ -32,73 +56,84 @@ export function validateGraph(tasks: readonly TaskDefinition[]): void {
 export function topologicalSort(tasks: readonly TaskDefinition[]): string[] {
   validateGraph(tasks);
 
-  const unmetDepCounts = new Map<string, number>();
-  const dependentsByTaskId = new Map<string, string[]>(tasks.map((task) => [task.id, []]));
-  const readyQueue = new ReadyQueue();
-
+  const unmetDependencyCounts = new Map<string, number>();
+  const dependentIdsByTaskId = new Map<string, string[]>();
   for (const task of tasks) {
-    const uniqueDeps = new Set(task.deps);
-    unmetDepCounts.set(task.id, uniqueDeps.size);
-    for (const depId of uniqueDeps) {
-      dependentsByTaskId.get(depId)!.push(task.id);
+    dependentIdsByTaskId.set(task.id, []);
+  }
+
+  const readyTaskIds = new IdHeap();
+  for (const task of tasks) {
+    const dependencyIds = new Set(task.deps);
+    unmetDependencyCounts.set(task.id, dependencyIds.size);
+    for (const dependencyId of dependencyIds) {
+      dependentIdsByTaskId.get(dependencyId)!.push(task.id);
     }
-    if (uniqueDeps.size === 0) {
-      readyQueue.push(task.id);
+    if (dependencyIds.size === 0) {
+      readyTaskIds.push(task.id);
     }
   }
 
-  const sortedIds: string[] = [];
-  while (readyQueue.size > 0) {
-    const taskId = readyQueue.pop()!;
-    sortedIds.push(taskId);
+  const sortedTaskIds: string[] = [];
+  while (readyTaskIds.size > 0) {
+    const taskId = readyTaskIds.pop()!;
+    sortedTaskIds.push(taskId);
 
-    for (const dependentId of dependentsByTaskId.get(taskId)!) {
-      const unmetDepCount = unmetDepCounts.get(dependentId)! - 1;
-      unmetDepCounts.set(dependentId, unmetDepCount);
-      if (unmetDepCount === 0) {
-        readyQueue.push(dependentId);
+    for (const dependentId of dependentIdsByTaskId.get(taskId)!) {
+      const unmetDependencyCount = unmetDependencyCounts.get(dependentId)! - 1;
+      unmetDependencyCounts.set(dependentId, unmetDependencyCount);
+      if (unmetDependencyCount === 0) {
+        readyTaskIds.push(dependentId);
       }
     }
   }
 
-  return sortedIds;
+  return sortedTaskIds;
 }
 
 /**
- * Depth-first search along dependency edges. It keeps its own stack so that
- * long dependency chains cannot overflow the call stack.
+ * Depth-first search along dependencies, using an explicit stack so that long
+ * chains cannot overflow the call stack.
  */
-function findCycle(depsByTaskId: ReadonlyMap<string, readonly string[]>): string[] | undefined {
-  const exploredIds = new Set<string>();
+function findCycle(
+  dependenciesByTaskId: ReadonlyMap<string, readonly string[]>,
+): string[] | undefined {
+  const visitedTaskIds = new Set<string>();
 
-  for (const rootId of depsByTaskId.keys()) {
-    if (exploredIds.has(rootId)) {
+  for (const rootTaskId of dependenciesByTaskId.keys()) {
+    if (visitedTaskIds.has(rootTaskId)) {
       continue;
     }
 
-    const path = [{ taskId: rootId, nextDepIndex: 0 }];
-    const idsOnPath = new Set([rootId]);
+    // `path` is a Set for constant-time membership; it keeps insertion order.
+    const path = new Set<string>();
+    const stack: { taskId: string; nextDependencyIndex: number }[] = [];
+    const enterTask = (taskId: string): void => {
+      visitedTaskIds.add(taskId);
+      path.add(taskId);
+      stack.push({ taskId, nextDependencyIndex: 0 });
+    };
 
-    while (path.length > 0) {
-      const current = path[path.length - 1]!;
-      const depId = depsByTaskId.get(current.taskId)![current.nextDepIndex];
-      current.nextDepIndex += 1;
+    enterTask(rootTaskId);
+    while (stack.length > 0) {
+      const currentVisit = stack[stack.length - 1]!;
+      const dependencyIds = dependenciesByTaskId.get(currentVisit.taskId)!;
 
-      if (depId === undefined) {
-        path.pop();
-        idsOnPath.delete(current.taskId);
-        exploredIds.add(current.taskId);
+      if (currentVisit.nextDependencyIndex === dependencyIds.length) {
+        path.delete(currentVisit.taskId);
+        stack.pop();
         continue;
       }
 
-      if (idsOnPath.has(depId)) {
-        const pathIds = path.map((entry) => entry.taskId);
-        return [...pathIds.slice(pathIds.indexOf(depId)), depId];
-      }
+      const dependencyId = dependencyIds[currentVisit.nextDependencyIndex]!;
+      currentVisit.nextDependencyIndex += 1;
 
-      if (!exploredIds.has(depId)) {
-        path.push({ taskId: depId, nextDepIndex: 0 });
-        idsOnPath.add(depId);
+      if (path.has(dependencyId)) {
+        const pathTaskIds = [...path];
+        return [...pathTaskIds.slice(pathTaskIds.indexOf(dependencyId)), dependencyId];
+      }
+      if (!visitedTaskIds.has(dependencyId)) {
+        enterTask(dependencyId);
       }
     }
   }

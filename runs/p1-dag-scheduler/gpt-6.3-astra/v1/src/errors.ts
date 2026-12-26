@@ -9,7 +9,7 @@ export class DuplicateTaskError extends SchedulerError {
   readonly taskId: string;
 
   constructor(taskId: string) {
-    super(`Duplicate task: ${taskId}`);
+    super(`Duplicate task ID: ${taskId}`);
     this.taskId = taskId;
   }
 }

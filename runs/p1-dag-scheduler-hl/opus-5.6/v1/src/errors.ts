@@ -1,59 +1,53 @@
+/** Base class of every error raised for an invalid task graph or configuration. */
+export abstract class GraphValidationError extends Error {}
+
 export type ConfigurationSetting =
-  | 'id'
-  | 'dependencies'
-  | 'run'
-  | 'retry'
-  | 'retry.maxRetries'
-  | 'retry.delayMs'
   | 'concurrency'
-  | 'failureMode';
+  | 'failureMode'
+  | 'task.id'
+  | 'task.run'
+  | 'task.retry.maxRetries'
+  | 'task.retry.delayMs';
 
-/** Base class of every error raised for an invalid scheduler configuration or task graph. */
-export abstract class SchedulerValidationError extends Error {}
-
-export class InvalidConfigurationError extends SchedulerValidationError {
+export class InvalidConfigurationError extends GraphValidationError {
   override readonly name = 'InvalidConfigurationError';
   readonly setting: ConfigurationSetting;
-  /** The task the setting belongs to; undefined for scheduler-level settings. */
-  readonly taskId: string | undefined;
 
-  constructor(setting: ConfigurationSetting, requirement: string, taskId?: string) {
-    const owner = taskId === undefined ? '' : ` of task ${JSON.stringify(taskId)}`;
-    super(`Invalid "${setting}"${owner}: ${requirement}`);
+  constructor(setting: ConfigurationSetting, requirement: string) {
+    super(`Invalid ${setting}: ${requirement}`);
     this.setting = setting;
-    this.taskId = taskId;
   }
 }
 
-export class DuplicateTaskError extends SchedulerValidationError {
+export class DuplicateTaskError extends GraphValidationError {
   override readonly name = 'DuplicateTaskError';
   readonly taskId: string;
 
   constructor(taskId: string) {
-    super(`Duplicate task ID ${JSON.stringify(taskId)}`);
+    super(`Duplicate task ID "${taskId}"`);
     this.taskId = taskId;
   }
 }
 
-export class UnknownDependencyError extends SchedulerValidationError {
+export class UnknownDependencyError extends GraphValidationError {
   override readonly name = 'UnknownDependencyError';
   readonly taskId: string;
   readonly dependencyId: string;
 
   constructor(taskId: string, dependencyId: string) {
-    super(`Task ${JSON.stringify(taskId)} depends on unknown task ${JSON.stringify(dependencyId)}`);
+    super(`Task "${taskId}" depends on unknown task "${dependencyId}"`);
     this.taskId = taskId;
     this.dependencyId = dependencyId;
   }
 }
 
-export class DependencyCycleError extends SchedulerValidationError {
+export class DependencyCycleError extends GraphValidationError {
   override readonly name = 'DependencyCycleError';
   /** Each task depends on the next one; the first and last IDs are the same. */
   readonly cycle: readonly string[];
 
   constructor(cycle: readonly string[]) {
-    super(`Dependency cycle: ${cycle.map((taskId) => JSON.stringify(taskId)).join(' -> ')}`);
+    super(`Dependency cycle: ${cycle.join(' -> ')}`);
     this.cycle = cycle;
   }
 }

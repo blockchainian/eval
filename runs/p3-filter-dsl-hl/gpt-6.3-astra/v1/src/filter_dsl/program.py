@@ -1,46 +1,39 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from enum import Enum, auto
-from typing import TypeAlias, TypeVar
+from typing import Literal, TypeVar
 
 from .comparison import Comparison
 
 
-class Unary(Enum):
-    NOT = auto()
-
-
 @dataclass(frozen=True, slots=True)
 class JumpIf:
-    condition: bool
+    result: bool
     target: int
 
 
-Instruction: TypeAlias = Comparison | JumpIf | Unary
-_Record = TypeVar("_Record", bound=Mapping[str, object])
+Instruction = Comparison | JumpIf | Literal["NOT"]
+Record = TypeVar("Record", bound=Mapping[str, object])
 
 
 @dataclass(frozen=True, slots=True)
 class CompiledFilter:
-    """An immutable sequence of comparisons and short-circuit jumps."""
-
     _instructions: tuple[Instruction, ...]
 
     def matches(self, record: Mapping[str, object]) -> bool:
+        position = 0
         result = False
-        index = 0
-        while index < len(self._instructions):
-            instruction = self._instructions[index]
+        while position < len(self._instructions):
+            instruction = self._instructions[position]
             if isinstance(instruction, Comparison):
                 result = instruction.matches(record)
-            elif instruction is Unary.NOT:
+            elif isinstance(instruction, JumpIf):
+                if result == instruction.result:
+                    position = instruction.target
+                    continue
+            else:
                 result = not result
-            elif isinstance(instruction, JumpIf) and result == instruction.condition:
-                index = instruction.target
-                continue
-            index += 1
-
+            position += 1
         return result
 
-    def filter(self, records: Iterable[_Record]) -> list[_Record]:
+    def filter(self, records: Iterable[Record]) -> list[Record]:
         return [record for record in records if self.matches(record)]

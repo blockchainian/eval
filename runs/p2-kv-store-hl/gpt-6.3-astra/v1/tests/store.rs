@@ -1,8 +1,4 @@
-use p2_kv_store::{Clock, Entry, Error, ManualClock, Metadata, Store, WriteOptions};
-
-fn store_at_start() -> Store<ManualClock> {
-    Store::with_clock(ManualClock::new(100))
-}
+use p2_kv_store::*;
 
 fn ttl(ms: u64) -> WriteOptions {
     WriteOptions {
@@ -11,208 +7,103 @@ fn ttl(ms: u64) -> WriteOptions {
     }
 }
 
-fn mismatch(actual: Option<u64>) -> Error {
-    Error::VersionMismatch {
-        key: "k".into(),
-        expected: 2,
-        actual,
-    }
-}
-
-mod entries {
-    use super::*;
-
-    #[test]
-    fn binary_values_and_independent_version_histories() {
-        let mut store = store_at_start();
-        assert!(store.is_empty());
-        assert_eq!(store.get("a"), Ok(None));
-
-        let first = store.put("a", [0, 255], Default::default()).unwrap();
-        assert_eq!(first.version, 1);
-        assert_eq!(first.expires_at_ms, None);
-        let entry = Entry {
-            key: "a".into(),
-            value: vec![0, 255],
-            version: 1,
-            expires_at_ms: None,
-        };
-        assert_eq!(store.get("a"), Ok(Some(entry)));
-
-        let second = store.put("a", [], Default::default()).unwrap();
-        assert_eq!(second.version, 2);
-        assert!(store.get("a").unwrap().unwrap().value.is_empty());
-        let other = store.put("b", [1], Default::default()).unwrap();
-        assert_eq!(other.version, 1);
-        assert_eq!(store.len(), 2);
-        assert!(!store.is_empty());
-
-        assert_eq!(store.delete("a"), Ok(true));
-        assert_eq!(store.delete("a"), Ok(false));
-        assert_eq!(store.get("a"), Ok(None));
-        assert_eq!(store.len(), 1);
-        assert_eq!(store.put("a", [3], Default::default()), Ok(first));
-    }
-
-    #[test]
-    fn empty_key_takes_priority_over_preconditions() {
-        let mut store = store_at_start();
-        let conditions = WriteOptions {
-            only_if_present: true,
-            expected_version: Some(2),
-            ..Default::default()
-        };
-        assert_eq!(store.get(""), Err(Error::EmptyKey));
-        assert_eq!(store.put("", [], conditions), Err(Error::EmptyKey));
-        assert_eq!(store.delete(""), Err(Error::EmptyKey));
-        assert_eq!(store.delete_if_version("", 2), Err(Error::EmptyKey));
-        assert!(store.is_empty());
-    }
-
-    #[test]
-    fn errors_describe_the_failure() {
-        fn message(error: &dyn std::error::Error) -> String {
-            error.to_string().to_lowercase()
-        }
-
-        assert!(message(&Error::EmptyKey).contains("key"));
-        assert!(message(&Error::NoActiveTransaction).contains("transaction"));
-        let key = String::from("example");
-        assert!(message(&Error::KeyAlreadyExists { key: key.clone() }).contains(&key));
-        assert!(message(&Error::KeyNotFound { key: key.clone() }).contains(&key));
-        let details = message(&mismatch(Some(1)));
-        assert!(details.contains('1') && details.contains('2'));
-        assert_ne!(details, message(&mismatch(None)));
-    }
-}
-
-mod expiration {
-    use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn default_clock_reports_epoch_milliseconds() {
-        let epoch_ms = || {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as u64
-        };
-        let before = epoch_ms();
-        let now = Store::new().clock().now_ms();
-        assert!((before..=epoch_ms()).contains(&now));
-    }
-
-    #[test]
-    fn expiry_boundary_hides_entries_until_explicit_cleanup() {
-        let mut store = store_at_start();
-        store.put("k", [], Default::default()).unwrap();
-        let updated = store.put("k", [1], ttl(4)).unwrap();
-        assert_eq!(updated.expires_at_ms, Some(104));
-        store.clock().advance(3);
-        assert_eq!(store.get("k").unwrap().unwrap().version, 2);
-        assert_eq!(store.purge_expired(), 0);
-
-        store.clock().advance(1);
-        assert_eq!(store.get("k"), Ok(None));
-        assert_eq!(store.len(), 0);
-        assert!(store.is_empty());
-        assert_eq!(store.delete("k"), Ok(false));
-        assert_eq!(store.purge_expired(), 1);
-        assert_eq!(store.purge_expired(), 0);
-        store.clock().set(100);
-        assert_eq!(store.get("k"), Ok(None));
-    }
-
-    #[test]
-    fn zero_ttl_and_saturation_are_immediate_at_the_boundary() {
-        let mut store = store_at_start();
-        store.put("a", [], ttl(0)).unwrap();
-        assert_eq!(store.get("a"), Ok(None));
-        let long = store.put("b", [], ttl(u64::MAX)).unwrap();
-        assert_eq!(long.expires_at_ms, Some(u64::MAX));
-        assert_eq!(store.len(), 1);
-        store.clock().advance(u64::MAX);
-        assert_eq!(store.clock().now_ms(), u64::MAX);
-        assert!(store.is_empty());
-    }
-
-    #[test]
-    fn overwrite_without_ttl_clears_the_deadline() {
-        let mut store = store_at_start();
-        store.put("k", [], ttl(1)).unwrap();
-        store.put("k", [9], Default::default()).unwrap();
-        store.clock().advance(1);
-        assert_eq!(store.get("k").unwrap().unwrap().expires_at_ms, None);
-    }
-}
-
 mod conditions {
     use super::*;
 
+    fn mismatch(actual: Option<u64>) -> StoreError {
+        StoreError::VersionMismatch {
+            key: "k".into(),
+            expected: 2,
+            actual,
+        }
+    }
+
     #[test]
-    fn absent_and_expired_keys_have_the_same_preconditions() {
-        let mut store = store_at_start();
-        for _ in 0..2 {
-            let present = WriteOptions {
+    fn missing_and_expired_keys_obey_the_same_write_rules() {
+        for expired in [false, true] {
+            let mut store = Store::with_clock(ManualClock::new(0));
+            if expired {
+                store.put_with_options("k", [], ttl(0)).unwrap();
+            }
+
+            let require_present = WriteOptions {
                 only_if_present: true,
+                only_if_absent: true,
                 expected_version: Some(2),
                 ..Default::default()
             };
-            let expected = WriteOptions {
+            assert_eq!(
+                store.put_with_options("k", [], require_present),
+                Err(StoreError::KeyNotFound { key: "k".into() })
+            );
+            let require_version = WriteOptions {
                 expected_version: Some(2),
                 ..Default::default()
             };
-            let missing = Error::KeyNotFound { key: "k".into() };
-            assert_eq!(store.put("k", [], present), Err(missing));
-            assert_eq!(store.put("k", [], expected), Err(mismatch(None)));
-            assert_eq!(store.delete_if_version("k", 2), Err(mismatch(None)));
+            assert_eq!(
+                store.put_with_options("k", [], require_version),
+                Err(mismatch(None))
+            );
             assert!(store.is_empty());
 
             let create = WriteOptions {
                 only_if_absent: true,
-                ..ttl(1)
+                ..ttl(5)
             };
-            let created = store.put("k", [1], create).unwrap();
+            let created = store.put_with_options("k", b"created", create).unwrap();
             assert_eq!(created.version, 1);
-            store.clock().advance(1);
+            assert_eq!(created.expires_at, Some(5));
         }
     }
 
     #[test]
-    fn failed_conditions_preserve_live_entry_and_success_updates_ttl() {
-        let mut store = store_at_start();
-        store.put("k", [1], ttl(8)).unwrap();
-        let original = store.get("k");
-        let conflicting = WriteOptions {
+    fn failed_conditions_preserve_the_live_entry() {
+        let mut store = Store::with_clock(ManualClock::new(10));
+        store.put_with_options("k", b"old", ttl(5)).unwrap();
+        let original = store.get("k").unwrap();
+        let conflict = WriteOptions {
             only_if_absent: true,
             only_if_present: true,
             expected_version: Some(2),
             ..Default::default()
         };
-        let exists = Error::KeyAlreadyExists { key: "k".into() };
-        assert_eq!(store.put("k", [], conflicting), Err(exists));
-        let update = WriteOptions {
-            only_if_present: true,
+        assert_eq!(
+            store.put_with_options("k", [], conflict),
+            Err(StoreError::KeyAlreadyExists { key: "k".into() })
+        );
+        let stale = WriteOptions {
             expected_version: Some(2),
-            ..ttl(5)
+            ..Default::default()
         };
-        assert_eq!(store.put("k", [], update), Err(mismatch(Some(1))));
-        assert_eq!(store.delete_if_version("k", 2), Err(mismatch(Some(1))));
-        assert_eq!(store.get("k"), original);
+        assert_eq!(
+            store.put_with_options("k", [], stale),
+            Err(mismatch(Some(1)))
+        );
+        assert_eq!(store.get("k").unwrap(), original);
 
-        let matching = WriteOptions {
+        let replace = WriteOptions {
             only_if_present: true,
             expected_version: Some(1),
-            ..ttl(5)
+            ..ttl(3)
         };
-        let metadata = Metadata {
-            version: 2,
-            expires_at_ms: Some(105),
-        };
-        assert_eq!(store.put("k", [2], matching), Ok(metadata));
-        assert_eq!(store.delete_if_version("k", 2), Ok(true));
-        assert_eq!(store.get("k"), Ok(None));
+        let updated = store.put_with_options("k", b"new", replace).unwrap();
+        assert_eq!(updated.version, 2);
+        assert_eq!(updated.expires_at, Some(13));
+        assert_eq!(store.get("k").unwrap().unwrap().value, b"new");
+    }
+
+    #[test]
+    fn delete_requires_a_matching_live_version() {
+        let mut store = Store::with_clock(ManualClock::new(0));
+        assert_eq!(store.delete_if_version("k", 2), Err(mismatch(None)));
+        store.put("k", []).unwrap();
+        assert_eq!(store.delete_if_version("k", 2), Err(mismatch(Some(1))));
+        store.put_with_options("k", [], ttl(1)).unwrap();
+        store.clock().advance(1);
+        assert_eq!(store.delete_if_version("k", 2), Err(mismatch(None)));
+        store.clock().set(0);
+        assert!(store.delete_if_version("k", 2).unwrap());
+        assert!(store.is_empty());
     }
 }
 
@@ -220,119 +111,246 @@ mod transactions {
     use super::*;
 
     #[test]
-    fn no_transaction_to_finish() {
-        let mut store = store_at_start();
-        assert_eq!(store.depth(), 0);
-        assert_eq!(store.commit(), Err(Error::NoActiveTransaction));
-        assert_eq!(store.rollback(), Err(Error::NoActiveTransaction));
+    fn no_active_transaction_is_an_error() {
+        let mut store = Store::new();
+        assert_eq!(store.commit(), Err(StoreError::NoActiveTransaction));
+        assert_eq!(store.rollback(), Err(StoreError::NoActiveTransaction));
+        assert_eq!(store.transaction_depth(), 0);
     }
 
     #[test]
-    fn prefix_limits_apply_after_transactional_visibility() {
-        let mut store = store_at_start();
-        for key in ["p/z", "other", "p/d", "p/a", "p"] {
-            store.put(key, [1], Default::default()).unwrap();
+    fn prefix_limits_apply_after_deletes_expiration_and_overwrites() {
+        let mut store = Store::with_clock(ManualClock::new(0));
+        for key in ["a3", "a2", "a1", "b", "0"] {
+            store.put(key, b"base").unwrap();
         }
         store.begin();
-        store.delete("p/a").unwrap();
-        store.put("p/b", [], ttl(0)).unwrap();
-        store.put("p/d", [2], Default::default()).unwrap();
-        store.put("p/c", [3], Default::default()).unwrap();
-        store.put("p/é", [4], Default::default()).unwrap();
+        store.delete("a1").unwrap();
+        store.put_with_options("a2", [], ttl(0)).unwrap();
+        store.put("a3", b"latest").unwrap();
+        store.put("a", b"first").unwrap();
+        store.put("a\u{e9}", []).unwrap();
 
+        let view = &store;
         let keys = |prefix, limit| {
-            store
-                .scan_prefix(prefix, limit)
+            view.scan_prefix(prefix, limit)
                 .into_iter()
                 .map(|entry| entry.key)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(keys("", None), ["other", "p", "p/c", "p/d", "p/z", "p/é"]);
-        assert_eq!(keys("p/", Some(2)), ["p/c", "p/d"]);
-        assert!(keys("", Some(0)).is_empty());
-        assert_eq!(store.scan_prefix("p/d", None)[0].value, [2]);
-        assert_eq!(store.len(), 6);
+        assert!(keys("a", Some(0)).is_empty());
+        assert_eq!(keys("a", Some(2)), ["a", "a3"]);
+        assert_eq!(keys("a", None), ["a", "a3", "a\u{e9}"]);
+        assert_eq!(keys("", None), ["0", "a", "a3", "a\u{e9}", "b"]);
+        assert_eq!(view.scan_prefix("a3", None)[0].value, b"latest");
+        assert_eq!(view.len(), 5);
+        assert_eq!(view.transaction_depth(), 1);
         store.rollback().unwrap();
-        assert_eq!(store.len(), 5);
+        assert_eq!(store.get("a3").unwrap().unwrap().value, b"base");
     }
 
     #[test]
-    fn inner_commit_preserves_the_outer_rollback_point() {
-        let mut store = store_at_start();
-        store.put("k", [1], Default::default()).unwrap();
-        let original = store.get("k");
+    fn outer_rollback_discards_committed_child_changes() {
+        let mut store = Store::new();
+        store.put("k", b"base").unwrap();
         store.begin();
-        assert_eq!(store.depth(), 1);
-        store.put("k", [2], Default::default()).unwrap();
+        store.put("k", b"outer").unwrap();
         store.begin();
-        assert_eq!(store.depth(), 2);
-        assert_eq!(store.get("k").unwrap().unwrap().value, [2]);
-        assert_eq!(store.delete_if_version("k", 2), Ok(true));
-        store.begin();
-        assert_eq!(store.depth(), 3);
-        assert_eq!(store.get("k"), Ok(None));
-        store.put("new", [], Default::default()).unwrap();
-
+        assert_eq!(store.transaction_depth(), 2);
+        assert!(store.delete_if_version("k", 2).unwrap());
+        assert!(store.is_empty());
+        store.put("child", []).unwrap();
         store.commit().unwrap();
-        store.commit().unwrap();
-        assert_eq!(store.depth(), 1);
-        assert_eq!(store.get("k"), Ok(None));
-        assert!(store.get("new").unwrap().is_some());
+        assert_eq!(store.get("k").unwrap(), None);
+        assert!(store.get("child").unwrap().is_some());
         store.rollback().unwrap();
-        assert_eq!(store.get("k"), original);
-        assert_eq!(store.get("new"), Ok(None));
+        assert_eq!(store.get("k").unwrap().unwrap().value, b"base");
+        assert_eq!(store.get("child").unwrap(), None);
     }
 
     #[test]
-    fn inner_rollback_restores_outer_delete_before_commit() {
-        let mut store = store_at_start();
-        store.put("k", [], Default::default()).unwrap();
+    fn child_rollback_restores_parent_deletion() {
+        let mut store = Store::new();
+        store.put("k", []).unwrap();
         store.begin();
-        store.delete("k").unwrap();
+        assert!(store.delete("k").unwrap());
         store.begin();
-        let recreated = store.put("k", [5], Default::default()).unwrap();
-        assert_eq!(recreated.version, 1);
+        assert_eq!(store.get("k").unwrap(), None);
+        assert_eq!(store.put("k", []).unwrap().version, 1);
         store.rollback().unwrap();
         assert!(store.is_empty());
         store.commit().unwrap();
-        assert_eq!(store.get("k"), Ok(None));
+        assert!(store.is_empty());
     }
 
     #[test]
-    fn all_levels_commit() {
-        let mut store = store_at_start();
-        for version in 1..=3 {
+    fn three_level_commit_keeps_the_latest_write() {
+        let mut store = Store::new();
+        for depth in 1..=3 {
             store.begin();
-            let written = store.put("k", [9], Default::default()).unwrap();
-            assert_eq!(written.version, version);
+            assert_eq!(store.transaction_depth(), depth);
+            let written = store.put("k", [depth as u8]).unwrap();
+            assert_eq!(written.version, depth as u64);
         }
-        for _ in 0..3 {
+        for remaining in (0..3).rev() {
             store.commit().unwrap();
+            assert_eq!(store.transaction_depth(), remaining);
+            let entry = store.get("k").unwrap().unwrap();
+            assert_eq!(entry.version, 3);
+            assert_eq!(entry.value, [3]);
         }
-        assert_eq!(store.depth(), 0);
-        assert_eq!(store.get("k").unwrap().unwrap().version, 3);
+    }
+}
+
+mod entries {
+    use super::*;
+
+    #[test]
+    fn versions_follow_each_live_key() {
+        let mut store = Store::new();
+        assert!(store.is_empty());
+        assert_eq!(store.get("a").unwrap(), None);
+
+        let bytes = [0, 255, 1];
+        let first = store.put("a", bytes).unwrap();
+        assert_eq!(first.version, 1);
+        assert_eq!(first.expires_at, None);
+        let entry = store.get("a").unwrap().unwrap();
+        assert_eq!(entry.key, "a");
+        assert_eq!(entry.value, bytes);
+        assert_eq!(entry.version, first.version);
+        assert_eq!(entry.expires_at, None);
+
+        assert_eq!(store.put("a", []).unwrap().version, 2);
+        assert_eq!(store.put("b", b"other").unwrap().version, 1);
+        assert_eq!(store.len(), 2);
+        assert!(!store.is_empty());
+        assert!(store.delete("a").unwrap());
+        assert!(!store.delete("a").unwrap());
+        assert_eq!(store.len(), 1);
+        assert_eq!(store.put("a", b"new").unwrap().version, 1);
     }
 
     #[test]
-    fn cleanup_only_removes_local_expirations_and_preserves_shadowing() {
-        let mut store = store_at_start();
-        store.put("k", [1], Default::default()).unwrap();
-        store.put("outer", [], ttl(0)).unwrap();
-        store.begin();
-        store.put("k", [2], ttl(0)).unwrap();
+    fn empty_keys_fail_before_preconditions() {
+        let mut store = Store::new();
+        let options = WriteOptions {
+            only_if_present: true,
+            expected_version: Some(1),
+            ..Default::default()
+        };
+        assert_eq!(store.get(""), Err(StoreError::EmptyKey));
+        assert_eq!(store.put("", []), Err(StoreError::EmptyKey));
+        assert_eq!(
+            store.put_with_options("", [], options),
+            Err(StoreError::EmptyKey)
+        );
+        assert_eq!(store.delete(""), Err(StoreError::EmptyKey));
+        assert_eq!(store.delete_if_version("", 1), Err(StoreError::EmptyKey));
         assert!(store.is_empty());
-        assert_eq!(store.purge_expired(), 1);
-        assert_eq!(store.purge_expired(), 0);
-        assert_eq!(store.get("k"), Ok(None));
-        store.rollback().unwrap();
-        assert_eq!(store.get("k").unwrap().unwrap().value, [1]);
-        assert_eq!(store.purge_expired(), 1);
+    }
 
-        store.begin();
-        store.put("k", [3], ttl(0)).unwrap();
-        assert_eq!(store.purge_expired(), 1);
-        store.commit().unwrap();
+    #[test]
+    fn errors_are_descriptive() {
+        let errors: Vec<(StoreError, &[&str])> = vec![
+            (StoreError::EmptyKey, &["empty", "key"]),
+            (StoreError::NoActiveTransaction, &["transaction"]),
+            (
+                StoreError::KeyAlreadyExists { key: "foo".into() },
+                &["foo", "exist"],
+            ),
+            (
+                StoreError::KeyNotFound { key: "bar".into() },
+                &["bar", "found"],
+            ),
+            (
+                StoreError::VersionMismatch {
+                    key: "baz".into(),
+                    expected: 7,
+                    actual: Some(3),
+                },
+                &["baz", "version", "7", "3"],
+            ),
+        ];
+        for (error, words) in errors {
+            let error: &dyn std::error::Error = &error;
+            let message = error.to_string().to_lowercase();
+            for &word in words {
+                assert!(message.contains(word), "{message} lacks {word}");
+            }
+        }
+    }
+}
+
+mod expiration {
+    use super::*;
+
+    #[test]
+    fn system_clock_tracks_epoch_milliseconds() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now = || {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis()
+        };
+        let before = now();
+        let timestamp = Store::new().clock().now_ms();
+        assert!((before..=now()).contains(&u128::from(timestamp)));
+    }
+
+    #[test]
+    fn expiry_is_inclusive_and_recreation_clears_ttl() {
+        let mut store = Store::with_clock(ManualClock::new(100));
+        store.put("k", b"old").unwrap();
+        let updated = store.put_with_options("k", b"temp", ttl(5)).unwrap();
+        assert_eq!(updated.version, 2);
+        assert_eq!(updated.expires_at, Some(105));
+
+        let view = &store;
+        view.clock().advance(4);
+        assert_eq!(view.get("k").unwrap().unwrap().expires_at, Some(105));
+        view.clock().set(105);
+        assert_eq!(view.get("k").unwrap(), None);
+        assert_eq!(view.len(), 0);
+        assert!(view.is_empty());
+        assert!(view.scan_prefix("", None).is_empty());
+        assert!(!store.delete("k").unwrap());
+        let recreated = store.put("k", b"permanent").unwrap();
+        assert_eq!(recreated.version, 1);
+        assert_eq!(recreated.expires_at, None);
+    }
+
+    #[test]
+    fn zero_and_overflowing_ttls_are_purged_once() {
+        let mut store = Store::with_clock(ManualClock::new(u64::MAX - 1));
+        store.put_with_options("instant", [], ttl(0)).unwrap();
         assert!(store.is_empty());
+        let last = store.put_with_options("last", [], ttl(10)).unwrap();
+        assert_eq!(last.expires_at, Some(u64::MAX));
+        assert_eq!(store.len(), 1);
+        store.clock().advance(2);
+        assert_eq!(store.clock().now_ms(), u64::MAX);
+        assert_eq!(store.purge_expired(), 2);
         assert_eq!(store.purge_expired(), 0);
+        store.clock().set(0);
+        assert!(store.is_empty());
+    }
+
+    #[test]
+    fn purge_only_removes_local_writes_and_preserves_shadowing() {
+        let mut store = Store::with_clock(ManualClock::new(0));
+        store.put("k", b"base").unwrap();
+        store.put_with_options("other", [], ttl(1)).unwrap();
+        store.begin();
+        store.put_with_options("k", b"local", ttl(1)).unwrap();
+        store.clock().advance(1);
+        assert!(store.is_empty());
+        assert_eq!(store.purge_expired(), 1);
+        store.clock().set(0);
+        assert_eq!(store.get("k").unwrap(), None);
+        assert!(store.get("other").unwrap().is_some());
+        store.commit().unwrap();
+        assert_eq!(store.get("k").unwrap(), None);
     }
 }

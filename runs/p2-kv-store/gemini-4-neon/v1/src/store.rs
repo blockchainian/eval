@@ -1,5 +1,4 @@
-use std::cmp::Ordering;
-use std::collections::btree_map::Range;
+use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, BinaryHeap};
 use std::ops::Bound;
 
@@ -16,23 +15,79 @@ struct StoredRecord {
 impl StoredRecord {
     fn is_expired(&self, now_ms: u64) -> bool {
         match self.meta.expires_at_ms {
-            Some(expires_at_ms) => now_ms >= expires_at_ms,
+            Some(expires_at) => now_ms >= expires_at,
             None => false,
         }
     }
 }
 
 #[derive(Debug, Clone)]
-enum TxMutation {
-    Put(StoredRecord),
+enum TxEntry {
+    Upsert(StoredRecord),
     Delete,
 }
 
-#[derive(Debug)]
+type TxLayer = BTreeMap<String, TxEntry>;
+
+enum LayerCursor<'a> {
+    Transaction(std::collections::btree_map::Range<'a, String, TxEntry>),
+    Base(std::collections::btree_map::Range<'a, String, StoredRecord>),
+}
+
+impl<'a> LayerCursor<'a> {
+    fn next_with_prefix(&mut self, prefix: &str) -> Option<(&'a str, Option<&'a StoredRecord>)> {
+        let next_item = match self {
+            LayerCursor::Transaction(iter) => iter.next().map(|(key, entry)| {
+                let record = match entry {
+                    TxEntry::Upsert(stored) => Some(stored),
+                    TxEntry::Delete => None,
+                };
+                (key.as_str(), record)
+            }),
+            LayerCursor::Base(iter) => {
+                iter.next().map(|(key, stored)| (key.as_str(), Some(stored)))
+            }
+        };
+
+        match next_item {
+            Some((key, record)) if key.starts_with(prefix) => Some((key, record)),
+            _ => None,
+        }
+    }
+}
+
+struct HeapItem<'a> {
+    key: &'a str,
+    layer_rank: usize,
+    record: Option<&'a StoredRecord>,
+}
+
+impl Eq for HeapItem<'_> {}
+
+impl PartialEq for HeapItem<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && self.layer_rank == other.layer_rank
+    }
+}
+
+impl Ord for HeapItem<'_> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.key
+            .cmp(other.key)
+            .then_with(|| self.layer_rank.cmp(&other.layer_rank))
+    }
+}
+
+impl PartialOrd for HeapItem<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 pub struct KvStore<C: Clock> {
     clock: C,
     base: BTreeMap<String, StoredRecord>,
-    transactions: Vec<BTreeMap<String, TxMutation>>,
+    transactions: Vec<TxLayer>,
 }
 
 impl<C: Clock> KvStore<C> {
@@ -49,10 +104,10 @@ impl<C: Clock> KvStore<C> {
     }
 
     pub fn get(&self, key: &str) -> Result<Option<Entry>, StoreError> {
-        validate_key(key)?;
-
+        validate_non_empty_key(key)?;
         let now_ms = self.clock.now_ms();
-        let entry = self.find_live_record(key, now_ms).map(|record| Entry {
+
+        let entry = self.resolve_live_record(key, now_ms).map(|record| Entry {
             key: key.to_string(),
             value: record.value.clone(),
             meta: record.meta.clone(),
@@ -68,22 +123,37 @@ impl<C: Clock> KvStore<C> {
         options: SetOptions,
     ) -> Result<EntryMeta, StoreError> {
         let key = key.into();
-        validate_key(&key)?;
+        validate_non_empty_key(&key)?;
 
         let now_ms = self.clock.now_ms();
-        let live_version = self
-            .find_live_record(&key, now_ms)
+        let current_version = self
+            .resolve_live_record(&key, now_ms)
             .map(|record| record.meta.version);
 
-        validate_set_options(&key, &options, live_version)?;
+        // Validate conditional write preconditions before mutating state.
+        if options.only_if_absent && current_version.is_some() {
+            return Err(StoreError::KeyAlreadyExists { key });
+        }
 
-        let next_version = match live_version {
-            Some(previous_version) => previous_version + 1,
+        if options.only_if_present && current_version.is_none() {
+            return Err(StoreError::KeyNotFound { key });
+        }
+
+        if let Some(expected) = options.expected_version {
+            if current_version != Some(expected) {
+                return Err(StoreError::VersionMismatch {
+                    key,
+                    expected,
+                    actual: current_version,
+                });
+            }
+        }
+
+        let next_version = match current_version {
+            Some(version) => version + 1,
             None => 1,
         };
-        let expires_at_ms = options
-            .ttl_ms
-            .map(|ttl_ms| now_ms.saturating_add(ttl_ms));
+        let expires_at_ms = options.ttl_ms.map(|ttl| now_ms.saturating_add(ttl));
         let meta = EntryMeta {
             version: next_version,
             expires_at_ms,
@@ -93,8 +163,8 @@ impl<C: Clock> KvStore<C> {
             meta: meta.clone(),
         };
 
-        if let Some(active_tx) = self.transactions.last_mut() {
-            active_tx.insert(key, TxMutation::Put(record));
+        if let Some(inner_layer) = self.transactions.last_mut() {
+            inner_layer.insert(key, TxEntry::Upsert(record));
         } else {
             self.base.insert(key, record);
         }
@@ -103,14 +173,14 @@ impl<C: Clock> KvStore<C> {
     }
 
     pub fn delete(&mut self, key: &str) -> Result<bool, StoreError> {
-        validate_key(key)?;
-
+        validate_non_empty_key(key)?;
         let now_ms = self.clock.now_ms();
-        if self.find_live_record(key, now_ms).is_none() {
+
+        if self.resolve_live_record(key, now_ms).is_none() {
             return Ok(false);
         }
 
-        self.remove_key(key);
+        self.apply_delete(key);
         Ok(true)
     }
 
@@ -119,22 +189,22 @@ impl<C: Clock> KvStore<C> {
         key: &str,
         expected_version: u64,
     ) -> Result<bool, StoreError> {
-        validate_key(key)?;
-
+        validate_non_empty_key(key)?;
         let now_ms = self.clock.now_ms();
-        let live_version = self
-            .find_live_record(key, now_ms)
+
+        let current_version = self
+            .resolve_live_record(key, now_ms)
             .map(|record| record.meta.version);
 
-        if live_version != Some(expected_version) {
+        if current_version != Some(expected_version) {
             return Err(StoreError::VersionMismatch {
                 key: key.to_string(),
                 expected: expected_version,
-                actual: live_version,
+                actual: current_version,
             });
         }
 
-        self.remove_key(key);
+        self.apply_delete(key);
         Ok(true)
     }
 
@@ -146,77 +216,79 @@ impl<C: Clock> KvStore<C> {
         let now_ms = self.clock.now_ms();
         let mut results = Vec::new();
 
-        for (key, record) in self.iter_live_prefix(prefix, now_ms) {
+        self.visit_live_entries_with_prefix(prefix, now_ms, |key, record| {
             results.push(Entry {
                 key: key.to_string(),
                 value: record.value.clone(),
                 meta: record.meta.clone(),
             });
 
-            if limit == Some(results.len()) {
-                break;
+            match limit {
+                Some(max_entries) => results.len() < max_entries,
+                None => true,
             }
-        }
+        });
 
         results
     }
 
     pub fn len(&self) -> usize {
         let now_ms = self.clock.now_ms();
+        let mut count = 0;
 
-        if self.transactions.is_empty() {
-            return self
-                .base
-                .values()
-                .filter(|record| !record.is_expired(now_ms))
-                .count();
-        }
+        self.visit_live_entries_with_prefix("", now_ms, |_key, _record| {
+            count += 1;
+            true
+        });
 
-        self.iter_live_prefix("", now_ms).count()
+        count
     }
 
     pub fn is_empty(&self) -> bool {
         let now_ms = self.clock.now_ms();
+        let mut found_live = false;
 
-        if self.transactions.is_empty() {
-            return !self
-                .base
-                .values()
-                .any(|record| !record.is_expired(now_ms));
-        }
+        self.visit_live_entries_with_prefix("", now_ms, |_key, _record| {
+            found_live = true;
+            false
+        });
 
-        self.iter_live_prefix("", now_ms).next().is_none()
+        !found_live
     }
 
     pub fn purge_expired(&mut self) -> usize {
         let now_ms = self.clock.now_ms();
 
         if self.transactions.is_empty() {
-            let before_count = self.base.len();
-            self.base.retain(|_, record| !record.is_expired(now_ms));
-            return before_count - self.base.len();
+            let before = self.base.len();
+            self.base.retain(|_key, record| !record.is_expired(now_ms));
+            return before - self.base.len();
         }
 
-        let innermost_index = self.transactions.len() - 1;
-        let expired_keys: Vec<String> = self.transactions[innermost_index]
+        // In a transaction, remove expired upserts from the innermost layer while
+        // keeping a tombstone if an outer layer still holds that key.
+        let inner_idx = self.transactions.len() - 1;
+        let expired_keys: Vec<String> = self.transactions[inner_idx]
             .iter()
-            .filter_map(|(key, mutation)| match mutation {
-                TxMutation::Put(record) if record.is_expired(now_ms) => Some(key.clone()),
+            .filter_map(|(key, entry)| match entry {
+                TxEntry::Upsert(record) if record.is_expired(now_ms) => Some(key.clone()),
                 _ => None,
             })
             .collect();
 
-        let purged_count = expired_keys.len();
+        let removed_count = expired_keys.len();
 
         for key in expired_keys {
-            if self.has_outer_put(&key, innermost_index) {
-                self.transactions[innermost_index].insert(key, TxMutation::Delete);
+            let shadowed_outer = self.has_outer_entry(&key, inner_idx);
+            let inner_layer = &mut self.transactions[inner_idx];
+            if shadowed_outer {
+                inner_layer.insert(key, TxEntry::Delete);
             } else {
-                self.transactions[innermost_index].remove(&key);
+                inner_layer.remove(&key);
             }
         }
 
-        purged_count
+        removed_count
     }
 
     pub fn begin(&mut self) {
@@ -224,22 +296,22 @@ impl<C: Clock> KvStore<C> {
     }
 
     pub fn commit(&mut self) -> Result<(), StoreError> {
-        let committed_layer = self
-            .transactions
-            .pop()
-            .ok_or(StoreError::NoActiveTransaction)?;
+        let inner_layer = match self.transactions.pop() {
+            Some(layer) => layer,
+            None => return Err(StoreError::NoActiveTransaction),
+        };
 
         if let Some(parent_layer) = self.transactions.last_mut() {
-            for (key, mutation) in committed_layer {
-                parent_layer.insert(key, mutation);
+            for (key, entry) in inner_layer {
+                parent_layer.insert(key, entry);
             }
         } else {
-            for (key, mutation) in committed_layer {
-                match mutation {
-                    TxMutation::Put(record) => {
+            for (key, entry) in inner_layer {
+                match entry {
+                    TxEntry::Upsert(record) => {
                         self.base.insert(key, record);
                     }
-                    TxMutation::Delete => {
+                    TxEntry::Delete => {
                         self.base.remove(&key);
                     }
                 }
@@ -250,9 +322,9 @@ impl<C: Clock> KvStore<C> {
     }
 
     pub fn rollback(&mut self) -> Result<(), StoreError> {
-        self.transactions
-            .pop()
-            .ok_or(StoreError::NoActiveTransaction)?;
+        if self.transactions.pop().is_none() {
+            return Err(StoreError::NoActiveTransaction);
+        }
 
         Ok(())
     }
@@ -261,216 +333,119 @@ impl<C: Clock> KvStore<C> {
         self.transactions.len()
     }
 
-    fn find_live_record(&self, key: &str, now_ms: u64) -> Option<&StoredRecord> {
-        for tx_layer in self.transactions.iter().rev() {
-            if let Some(mutation) = tx_layer.get(key) {
-                return match mutation {
-                    TxMutation::Put(record) if !record.is_expired(now_ms) => Some(record),
-                    TxMutation::Put(_) | TxMutation::Delete => None,
+    fn resolve_live_record(&self, key: &str, now_ms: u64) -> Option<&StoredRecord> {
+        for layer in self.transactions.iter().rev() {
+            if let Some(entry) = layer.get(key) {
+                return match entry {
+                    TxEntry::Upsert(record) if !record.is_expired(now_ms) => Some(record),
+                    _ => None,
                 };
             }
         }
 
-        self.base
-            .get(key)
-            .filter(|record| !record.is_expired(now_ms))
+        match self.base.get(key) {
+            Some(record) if !record.is_expired(now_ms) => Some(record),
+            _ => None,
+        }
     }
 
-    fn remove_key(&mut self, key: &str) {
-        if let Some(active_tx) = self.transactions.last_mut() {
-            active_tx.insert(key.to_string(), TxMutation::Delete);
+    fn apply_delete(&mut self, key: &str) {
+        if let Some(inner_layer) = self.transactions.last_mut() {
+            inner_layer.insert(key.to_string(), TxEntry::Delete);
         } else {
             self.base.remove(key);
         }
     }
 
-    fn has_outer_put(&self, key: &str, innermost_index: usize) -> bool {
-        for tx_layer in self.transactions[..innermost_index].iter().rev() {
-            if let Some(mutation) = tx_layer.get(key) {
-                return matches!(mutation, TxMutation::Put(_));
+    fn has_outer_entry(&self, key: &str, inner_idx: usize) -> bool {
+        for layer in self.transactions[..inner_idx].iter().rev() {
+            if let Some(entry) = layer.get(key) {
+                return matches!(entry, TxEntry::Upsert(_));
             }
         }
 
         self.base.contains_key(key)
     }
 
-    fn iter_live_prefix<'a>(&'a self, prefix: &'a str, now_ms: u64) -> LivePrefixIter<'a> {
-        let mut layer_iters = Vec::with_capacity(self.transactions.len() + 1);
-
-        for tx_layer in self.transactions.iter().rev() {
-            let range = tx_layer.range::<str, _>((Bound::Included(prefix), Bound::Unbounded));
-            layer_iters.push(LayerIter::Tx(range));
+    fn visit_live_entries_with_prefix<F>(&self, prefix: &str, now_ms: u64, mut visit: F)
+    where
+        F: FnMut(&str, &StoredRecord) -> bool,
+    {
+        if self.transactions.is_empty() {
+            for (key, record) in self.base.range::<str, _>((Bound::Included(prefix), Bound::Unbounded)) {
+                if !key.starts_with(prefix) {
+                    break;
+                }
+                if !record.is_expired(now_ms) && !visit(key.as_str(), record) {
+                    break;
+                }
+            }
+            return;
         }
 
+        // K-way merge across transaction layers (rank 0 = innermost) and base store.
+        let mut cursors = Vec::with_capacity(self.transactions.len() + 1);
+        for layer in self.transactions.iter().rev() {
+            let range = layer.range::<str, _>((Bound::Included(prefix), Bound::Unbounded));
+            cursors.push(LayerCursor::Transaction(range));
+        }
         let base_range = self
             .base
             .range::<str, _>((Bound::Included(prefix), Bound::Unbounded));
-        layer_iters.push(LayerIter::Base(base_range));
+        cursors.push(LayerCursor::Base(base_range));
 
-        LivePrefixIter::new(prefix, now_ms, layer_iters)
+        let mut heap = BinaryHeap::with_capacity(cursors.len());
+        for (layer_rank, cursor) in cursors.iter_mut().enumerate() {
+            if let Some((key, record)) = cursor.next_with_prefix(prefix) {
+                heap.push(Reverse(HeapItem {
+                    key,
+                    layer_rank,
+                    record,
+                }));
+            }
+        }
+
+        while let Some(Reverse(winner)) = heap.pop() {
+            if let Some((next_key, next_record)) = cursors[winner.layer_rank].next_with_prefix(prefix)
+            {
+                heap.push(Reverse(HeapItem {
+                    key: next_key,
+                    layer_rank: winner.layer_rank,
+                    record: next_record,
+                }));
+            }
+
+            // Discard shadowed entries for the same key from outer layers.
+            while let Some(Reverse(peeked)) = heap.peek() {
+                if peeked.key != winner.key {
+                    break;
+                }
+                let shadowed_rank = peeked.layer_rank;
+                heap.pop();
+                if let Some((next_key, next_record)) =
+                    cursors[shadowed_rank].next_with_prefix(prefix)
+                {
+                    heap.push(Reverse(HeapItem {
+                        key: next_key,
+                        layer_rank: shadowed_rank,
+                        record: next_record,
+                    }));
+                }
+            }
+
+            if let Some(record) = winner.record {
+                if !record.is_expired(now_ms) && !visit(winner.key, record) {
+                    break;
+                }
+            }
+        }
     }
 }
 
-fn validate_key(key: &str) -> Result<(), StoreError> {
+fn validate_non_empty_key(key: &str) -> Result<(), StoreError> {
     if key.is_empty() {
         return Err(StoreError::EmptyKey);
     }
 
     Ok(())
-}
-
-fn validate_set_options(
-    key: &str,
-    options: &SetOptions,
-    live_version: Option<u64>,
-) -> Result<(), StoreError> {
-    if options.only_if_absent && live_version.is_some() {
-        return Err(StoreError::KeyAlreadyExists {
-            key: key.to_string(),
-        });
-    }
-
-    if options.only_if_present && live_version.is_none() {
-        return Err(StoreError::KeyNotFound {
-            key: key.to_string(),
-        });
-    }
-
-    if let Some(expected_version) = options.expected_version {
-        if live_version != Some(expected_version) {
-            return Err(StoreError::VersionMismatch {
-                key: key.to_string(),
-                expected: expected_version,
-                actual: live_version,
-            });
-        }
-    }
-
-    Ok(())
-}
-
-enum LayerIter<'a> {
-    Base(Range<'a, String, StoredRecord>),
-    Tx(Range<'a, String, TxMutation>),
-}
-
-impl<'a> LayerIter<'a> {
-    fn next_matching(&mut self, prefix: &str) -> Option<(&'a str, Option<&'a StoredRecord>)> {
-        let (key, record) = match self {
-            Self::Base(iter) => {
-                let (key, record) = iter.next()?;
-                (key.as_str(), Some(record))
-            }
-            Self::Tx(iter) => {
-                let (key, mutation) = iter.next()?;
-                let record = match mutation {
-                    TxMutation::Put(record) => Some(record),
-                    TxMutation::Delete => None,
-                };
-                (key.as_str(), record)
-            }
-        };
-
-        if key.starts_with(prefix) {
-            Some((key, record))
-        } else {
-            None
-        }
-    }
-}
-
-struct MergeCandidate<'a> {
-    key: &'a str,
-    layer_priority: usize,
-    record: Option<&'a StoredRecord>,
-}
-
-impl Eq for MergeCandidate<'_> {}
-
-impl PartialEq for MergeCandidate<'_> {
-    fn eq(&self, other: &Self) -> bool {
-        self.key == other.key && self.layer_priority == other.layer_priority
-    }
-}
-
-impl Ord for MergeCandidate<'_> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .key
-            .cmp(self.key)
-            .then_with(|| other.layer_priority.cmp(&self.layer_priority))
-    }
-}
-
-impl PartialOrd for MergeCandidate<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-struct LivePrefixIter<'a> {
-    prefix: &'a str,
-    now_ms: u64,
-    layer_iters: Vec<LayerIter<'a>>,
-    heap: BinaryHeap<MergeCandidate<'a>>,
-}
-
-impl<'a> LivePrefixIter<'a> {
-    fn new(prefix: &'a str, now_ms: u64, mut layer_iters: Vec<LayerIter<'a>>) -> Self {
-        let mut heap = BinaryHeap::with_capacity(layer_iters.len());
-
-        for (layer_priority, layer_iter) in layer_iters.iter_mut().enumerate() {
-            if let Some((key, record)) = layer_iter.next_matching(prefix) {
-                heap.push(MergeCandidate {
-                    key,
-                    layer_priority,
-                    record,
-                });
-            }
-        }
-
-        Self {
-            prefix,
-            now_ms,
-            layer_iters,
-            heap,
-        }
-    }
-
-    fn advance_layer(&mut self, layer_priority: usize) {
-        if let Some((key, record)) = self.layer_iters[layer_priority].next_matching(self.prefix) {
-            self.heap.push(MergeCandidate {
-                key,
-                layer_priority,
-                record,
-            });
-        }
-    }
-}
-
-impl<'a> Iterator for LivePrefixIter<'a> {
-    type Item = (&'a str, &'a StoredRecord);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let winner = self.heap.pop()?;
-            self.advance_layer(winner.layer_priority);
-
-            // Discard shadowed entries for the same key from outer layers.
-            while let Some(next_candidate) = self.heap.peek() {
-                if next_candidate.key != winner.key {
-                    break;
-                }
-
-                let shadowed = self.heap.pop().expect("heap peek succeeded");
-                self.advance_layer(shadowed.layer_priority);
-            }
-
-            if let Some(record) = winner.record {
-                if !record.is_expired(self.now_ms) {
-                    return Some((winner.key, record));
-                }
-            }
-        }
-    }
 }

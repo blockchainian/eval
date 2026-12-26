@@ -1,158 +1,205 @@
-"""Iterative evaluator for query filter ASTs with strict type semantics."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
-from enum import Enum
-from typing import Any
+from dataclasses import dataclass
+from typing import Final, TypeAlias, TypeGuard
 
 from filter_dsl.ast import (
-    AndNode,
-    FilterExpr,
-    MembershipNode,
-    NotNode,
-    OrNode,
-    ScalarComparisonNode,
-    ScalarComparisonOperator,
+    AndExpression,
+    FilterExpression,
+    MembershipComparison,
+    NotExpression,
+    OrExpression,
+    ScalarComparison,
+    ScalarOperator,
     ScalarValue,
 )
 from filter_dsl.errors import FilterEvaluationError
 
-_MISSING: object = object()
+_MISSING: Final[object] = object()
 
 
-class _EvalFrameKind(Enum):
-    NOT = "NOT"
-    AND_RIGHT = "AND_RIGHT"
-    OR_RIGHT = "OR_RIGHT"
+@dataclass(frozen=True, slots=True)
+class _NegateContinuation:
+    pass
 
 
-def _is_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+@dataclass(frozen=True, slots=True)
+class _AndContinuation:
+    right: FilterExpression
 
 
-def _strict_equals(left: object, right: object) -> bool:
-    if isinstance(left, bool) or isinstance(right, bool):
-        return isinstance(left, bool) and isinstance(right, bool) and left is right
-    return bool(left == right)
+@dataclass(frozen=True, slots=True)
+class _OrContinuation:
+    right: FilterExpression
 
 
-def _resolve_field_path(record: Mapping[str, Any], field_path: tuple[str, ...]) -> object:
+_NEGATE_CONTINUATION: Final[_NegateContinuation] = _NegateContinuation()
+_Continuation: TypeAlias = _NegateContinuation | _AndContinuation | _OrContinuation
+
+
+def _is_numeric(candidate: object) -> TypeGuard[int | float]:
+    return isinstance(candidate, (int, float)) and not isinstance(candidate, bool)
+
+
+def resolve_field_value(
+    record: Mapping[str, object],
+    field_path: tuple[str, ...],
+) -> object:
+    """Resolve a dotted field path across nested mappings, returning `_MISSING` if absent."""
     current: object = record
     for segment in field_path:
-        if not isinstance(current, Mapping) or segment not in current:
+        if not isinstance(current, Mapping):
             return _MISSING
-        current = current[segment]
+
+        current = current.get(segment, _MISSING)
+        if current is _MISSING:
+            return _MISSING
+
     return current
 
 
+def values_strictly_equal(left: object, right: object) -> bool:
+    """Compare two values for equality without treating booleans as numbers."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return isinstance(left, bool) and isinstance(right, bool) and left == right
+
+    return bool(left == right)
+
+
 def _evaluate_ordering(
-    left: object,
-    right: ScalarValue,
-    operator: ScalarComparisonOperator,
+    operator: ScalarOperator,
+    field_value: object,
+    literal: ScalarValue,
 ) -> bool:
-    both_numbers = _is_number(left) and _is_number(right)
-    both_strings = isinstance(left, str) and isinstance(right, str)
-    if not (both_numbers or both_strings):
-        raise FilterEvaluationError(
-            f"Cannot apply '{operator.value}' to {type(left).__name__} and {type(right).__name__}"
-        )
+    if _is_numeric(field_value) and _is_numeric(literal):
+        if operator is ScalarOperator.LT:
+            return field_value < literal
+        if operator is ScalarOperator.LE:
+            return field_value <= literal
+        if operator is ScalarOperator.GT:
+            return field_value > literal
+        if operator is ScalarOperator.GE:
+            return field_value >= literal
 
-    if operator is ScalarComparisonOperator.LT:
-        return bool(left < right)  # type: ignore[operator]
-    if operator is ScalarComparisonOperator.LE:
-        return bool(left <= right)  # type: ignore[operator]
-    if operator is ScalarComparisonOperator.GT:
-        return bool(left > right)  # type: ignore[operator]
-    return bool(left >= right)  # type: ignore[operator]
+    if isinstance(field_value, str) and isinstance(literal, str):
+        if operator is ScalarOperator.LT:
+            return field_value < literal
+        if operator is ScalarOperator.LE:
+            return field_value <= literal
+        if operator is ScalarOperator.GT:
+            return field_value > literal
+        if operator is ScalarOperator.GE:
+            return field_value >= literal
+
+    raise FilterEvaluationError(
+        f"Operator '{operator.value}' requires both operands to be numbers or both to be strings, "
+        f"got {type(field_value).__name__} and {type(literal).__name__}"
+    )
 
 
-def _evaluate_contains(field_value: object, literal: ScalarValue) -> bool:
+def _evaluate_containment(field_value: object, literal: ScalarValue) -> bool:
     if isinstance(field_value, str):
         if not isinstance(literal, str):
             raise FilterEvaluationError(
-                f"String 'contains' requires a string operand, got {type(literal).__name__}"
+                f"Operator 'contains' on a string field requires a string literal, "
+                f"got {type(literal).__name__}"
             )
         return literal in field_value
 
     if isinstance(field_value, (list, tuple)):
-        return any(_strict_equals(element, literal) for element in field_value)
+        return any(values_strictly_equal(element, literal) for element in field_value)
 
     raise FilterEvaluationError(
-        f"Cannot apply 'contains' to value of type {type(field_value).__name__}"
+        f"Operator 'contains' requires a string, list, or tuple field, "
+        f"got {type(field_value).__name__}"
     )
 
 
-def _evaluate_scalar_comparison(
-    node: ScalarComparisonNode,
-    record: Mapping[str, Any],
+def evaluate_scalar_comparison(
+    comparison: ScalarComparison,
+    record: Mapping[str, object],
 ) -> bool:
-    field_value = _resolve_field_path(record, node.field_path)
+    """Evaluate a scalar comparison node against a record."""
+    field_value = resolve_field_value(record, comparison.field_path)
+    operator = comparison.operator
 
-    if node.operator is ScalarComparisonOperator.EQ:
-        if field_value is _MISSING:
-            return False
-        return _strict_equals(field_value, node.literal)
+    if field_value is _MISSING:
+        return operator is ScalarOperator.NE
 
-    if node.operator is ScalarComparisonOperator.NE:
-        if field_value is _MISSING:
-            return True
-        return not _strict_equals(field_value, node.literal)
+    if operator is ScalarOperator.EQ:
+        return values_strictly_equal(field_value, comparison.literal)
 
+    if operator is ScalarOperator.NE:
+        return not values_strictly_equal(field_value, comparison.literal)
+
+    if operator is ScalarOperator.CONTAINS:
+        return _evaluate_containment(field_value, comparison.literal)
+
+    return _evaluate_ordering(operator, field_value, comparison.literal)
+
+
+def evaluate_membership_comparison(
+    comparison: MembershipComparison,
+    record: Mapping[str, object],
+) -> bool:
+    """Evaluate a membership (`in`) comparison node against a record."""
+    field_value = resolve_field_value(record, comparison.field_path)
     if field_value is _MISSING:
         return False
 
-    if node.operator is ScalarComparisonOperator.CONTAINS:
-        return _evaluate_contains(field_value, node.literal)
+    return any(
+        values_strictly_equal(field_value, candidate)
+        for candidate in comparison.candidates
+    )
 
-    return _evaluate_ordering(field_value, node.literal, node.operator)
 
-
-def _evaluate_membership(
-    node: MembershipNode,
-    record: Mapping[str, Any],
+def evaluate_expression(
+    expression: FilterExpression,
+    record: Mapping[str, object],
 ) -> bool:
-    field_value = _resolve_field_path(record, node.field_path)
-    if field_value is _MISSING:
-        return False
-    return any(_strict_equals(field_value, candidate) for candidate in node.literals)
-
-
-def evaluate_expression(expr: FilterExpr, record: Mapping[str, Any]) -> bool:
-    """Evaluate a parsed filter AST against a mapping record without recursion."""
-    frames: list[tuple[_EvalFrameKind, FilterExpr | None]] = []
-    current: FilterExpr | None = expr
-    result = False
+    """Evaluate a parsed filter expression iteratively against a mapping record."""
+    continuations: list[_Continuation] = []
+    current: FilterExpression = expression
 
     while True:
-        while current is not None:
-            if isinstance(current, ScalarComparisonNode):
-                result = _evaluate_scalar_comparison(current, record)
-                current = None
-            elif isinstance(current, MembershipNode):
-                result = _evaluate_membership(current, record)
-                current = None
-            elif isinstance(current, NotNode):
-                frames.append((_EvalFrameKind.NOT, None))
+        while True:
+            if isinstance(current, NotExpression):
+                continuations.append(_NEGATE_CONTINUATION)
                 current = current.operand
-            elif isinstance(current, AndNode):
-                frames.append((_EvalFrameKind.AND_RIGHT, current.right))
+            elif isinstance(current, AndExpression):
+                continuations.append(_AndContinuation(current.right))
                 current = current.left
-            elif isinstance(current, OrNode):
-                frames.append((_EvalFrameKind.OR_RIGHT, current.right))
+            elif isinstance(current, OrExpression):
+                continuations.append(_OrContinuation(current.right))
                 current = current.left
+            else:
+                break
 
-        while frames:
-            frame_kind, right_expr = frames.pop()
-            if frame_kind is _EvalFrameKind.NOT:
-                result = not result
-            elif frame_kind is _EvalFrameKind.AND_RIGHT:
-                if result:
-                    current = right_expr
-                    break
-            elif frame_kind is _EvalFrameKind.OR_RIGHT:
-                if not result:
-                    current = right_expr
-                    break
+        if isinstance(current, ScalarComparison):
+            result = evaluate_scalar_comparison(current, record)
+        elif isinstance(current, MembershipComparison):
+            result = evaluate_membership_comparison(current, record)
         else:
+            raise FilterEvaluationError(
+                f"Unsupported filter expression: {type(current).__name__}"
+            )
+
+        has_next_branch = False
+        while continuations:
+            frame = continuations.pop()
+            if isinstance(frame, _NegateContinuation):
+                result = not result
+            elif isinstance(frame, _AndContinuation):
+                if result:
+                    current = frame.right
+                    has_next_branch = True
+                    break
+            elif isinstance(frame, _OrContinuation):
+                if not result:
+                    current = frame.right
+                    has_next_branch = True
+                    break
+
+        if not has_next_branch:
             return result

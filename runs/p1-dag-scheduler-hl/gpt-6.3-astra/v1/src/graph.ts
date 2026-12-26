@@ -1,12 +1,11 @@
-import { ReadyQueue } from './ready.ts';
 import type { SchedulerOptions, Task } from './types.ts';
 
-export class InvalidConfigError extends Error {
+export class InvalidConfigurationError extends Error {
   readonly setting: string;
 
-  constructor(setting: string) {
-    super(`Invalid configuration: ${setting}`);
-    this.name = 'InvalidConfigError';
+  constructor(setting: string, taskId?: string) {
+    super(`Invalid ${setting}${taskId === undefined ? '' : ' for task ' + taskId}`);
+    this.name = 'InvalidConfigurationError';
     this.setting = setting;
   }
 }
@@ -26,7 +25,7 @@ export class UnknownDependencyError extends Error {
   readonly dependencyId: string;
 
   constructor(taskId: string, dependencyId: string) {
-    super(`Unknown dependency "${dependencyId}" of task "${taskId}"`);
+    super(`Task ${taskId} has unknown dependency ${dependencyId}`);
     this.name = 'UnknownDependencyError';
     this.taskId = taskId;
     this.dependencyId = dependencyId;
@@ -43,107 +42,156 @@ export class CycleError extends Error {
   }
 }
 
-function validateOptions({ concurrency = Infinity, failureMode = 'fail-fast', signal }: SchedulerOptions) {
-  if (concurrency !== Infinity && (!Number.isInteger(concurrency) || concurrency < 1)) {
-    throw new InvalidConfigError('concurrency');
-  }
-  if (failureMode !== 'fail-fast' && failureMode !== 'continue-on-error') {
-    throw new InvalidConfigError('failureMode');
-  }
-  if (signal !== undefined && !(signal instanceof AbortSignal)) {
-    throw new InvalidConfigError('signal');
-  }
-}
+// Both validation and dispatch pick the smallest currently eligible ID.
+class ReadyQueue {
+  private readonly heap: string[] = [];
 
-function validateTask(task: Task) {
-  if (typeof task?.id !== 'string' || !task.id.trim()) {
-    throw new InvalidConfigError('id');
-  }
-  if (typeof task.run !== 'function') {
-    throw new InvalidConfigError('run');
-  }
-  if (task.deps !== undefined && !Array.isArray(task.deps)) {
-    throw new InvalidConfigError('deps');
-  }
-
-  const retry = task.retry;
-  if (retry === undefined) {
-    return;
-  }
-  if (!retry || typeof retry !== 'object' || Array.isArray(retry)) {
-    throw new InvalidConfigError('retry');
-  }
-  if (!Number.isInteger(retry.maxRetries) || retry.maxRetries < 0) {
-    throw new InvalidConfigError('retry.maxRetries');
-  }
-  const { delayMs = 0 } = retry;
-  if (!Number.isFinite(delayMs) || delayMs < 0) {
-    throw new InvalidConfigError('retry.delayMs');
-  }
-}
-
-function sortTasks(dependencies: Map<string, string[]>, dependents: Map<string, string[]>) {
-  const remaining = new Map<string, number>();
-  const ready = new ReadyQueue();
-  for (const [id, deps] of dependencies) {
-    remaining.set(id, deps.length);
-    if (deps.length === 0) {
-      ready.push(id);
+  push(id: string): void {
+    let index = this.heap.length;
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2);
+      if (this.heap[parent]! <= id) {
+        break;
+      }
+      this.heap[index] = this.heap[parent]!;
+      index = parent;
     }
+    this.heap[index] = id;
   }
 
-  const order: string[] = [];
-  for (let id = ready.pop(); id !== undefined; id = ready.pop()) {
-    order.push(id);
-    remaining.delete(id);
-    for (const child of dependents.get(id)!) {
-      const count = remaining.get(child)! - 1;
-      remaining.set(child, count);
+  pop(): string | undefined {
+    const first = this.heap[0];
+    const last = this.heap.pop();
+    if (last === undefined || this.heap.length === 0) {
+      return first;
+    }
+
+    let index = 0;
+    while (2 * index + 1 < this.heap.length) {
+      let child = 2 * index + 1;
+      if (child + 1 < this.heap.length && this.heap[child + 1]! < this.heap[child]!) {
+        child++;
+      }
+      if (last <= this.heap[child]!) {
+        break;
+      }
+      this.heap[index] = this.heap[child]!;
+      index = child;
+    }
+    this.heap[index] = last;
+    return first;
+  }
+}
+
+export interface Graph {
+  tasks: Map<string, Task>;
+  dependents: Map<string, string[]>;
+  order: string[];
+}
+
+export class DependencyQueue {
+  readonly remaining = new Map<string, number>();
+  readonly #ready = new ReadyQueue();
+  readonly #dependents: Map<string, string[]>;
+
+  constructor(graph: Graph) {
+    this.#dependents = graph.dependents;
+    for (const task of graph.tasks.values()) {
+      const count = task.deps?.length ?? 0;
+      this.remaining.set(task.id, count);
       if (count === 0) {
-        ready.push(child);
+        this.#ready.push(task.id);
       }
     }
   }
 
-  // Each unsorted task still depends on another unsorted task.
-  // Following those edges must repeat an ID, even through a long acyclic tail.
-  if (remaining.size > 0) {
-    const path = new Map<string, number>();
-    let id = remaining.keys().next().value!;
-    while (!path.has(id)) {
-      path.set(id, path.size);
-      id = dependencies.get(id)!.find(dep => remaining.has(dep))!;
+  take(): string | undefined {
+    const id = this.#ready.pop();
+    if (id !== undefined) {
+      this.remaining.delete(id);
     }
-    const cycle = Array.from(path.keys()).slice(path.get(id));
-    cycle.push(id);
-    throw new CycleError(cycle);
+    return id;
   }
-  return order;
+
+  releaseDependents(id: string): void {
+    for (const child of this.#dependents.get(id)!) {
+      const previous = this.remaining.get(child);
+      if (previous === undefined) {
+        // Another dependency already caused this task to be skipped.
+        continue;
+      }
+      const count = previous - 1;
+      this.remaining.set(child, count);
+      if (count === 0) {
+        this.#ready.push(child);
+      }
+    }
+  }
 }
 
-export function prepareGraph(definitions: readonly Task[], options: SchedulerOptions) {
-  validateOptions(options);
-  const tasks = new Map<string, Task>();
-  const dependencies = new Map<string, string[]>();
-  const dependents = new Map<string, string[]>();
-
-  for (const task of definitions) {
-    validateTask(task);
-    const id = task.id;
-    if (tasks.has(id)) {
-      throw new DuplicateTaskError(id);
-    }
-    // Snapshot dispatch settings while preserving the receiver of class methods.
-    tasks.set(id, {
-      id,
-      retry: task.retry && { maxRetries: task.retry.maxRetries, delayMs: task.retry.delayMs },
-      run: task.run.bind(task),
-    });
-    dependencies.set(id, Array.from(new Set(task.deps)));
-    dependents.set(id, []);
+function snapshotTask({ id, deps, retry, run }: Task): Task {
+  if (typeof id !== 'string' || id.trim() === '') {
+    throw new InvalidConfigurationError('id');
+  }
+  if (typeof run !== 'function') {
+    throw new InvalidConfigurationError('run', id);
+  }
+  if (deps !== undefined && !Array.isArray(deps)) {
+    throw new InvalidConfigurationError('deps', id);
   }
 
-  for (const [id, deps] of dependencies) {
+  const task = { id, deps: [...new Set(deps)], run };
+  if (retry === undefined) {
+    return task;
+  }
+  if (retry === null) {
+    throw new InvalidConfigurationError('retry', id);
+  }
+  const { maxRetries, delayMs = 0 } = retry;
+  if (!Number.isInteger(maxRetries) || maxRetries < 0) {
+    throw new InvalidConfigurationError('retry.maxRetries', id);
+  }
+  if (!Number.isFinite(delayMs) || delayMs < 0) {
+    throw new InvalidConfigurationError('retry.delayMs', id);
+  }
+  return { ...task, retry: { maxRetries, delayMs } };
+}
+
+function findCycle(tasks: Map<string, Task>, remaining: Map<string, number>): string[] {
+  // Once the queue drains, every remaining task has a remaining dependency.
+  // Following one such edge per task must revisit an ID, even from a tail.
+  const path: string[] = [];
+  const positions = new Map<string, number>();
+  let id = remaining.keys().next().value!;
+  while (!positions.has(id)) {
+    positions.set(id, path.length);
+    path.push(id);
+    id = tasks.get(id)!.deps!.find(dep => remaining.has(dep))!;
+  }
+  return path.slice(positions.get(id)).concat(id);
+}
+
+export function prepareGraph(definitions: readonly Task[], options: SchedulerOptions): Graph {
+  const { concurrency = Infinity, failureMode = 'fail-fast' } = options;
+  if (concurrency !== Infinity && (!Number.isInteger(concurrency) || concurrency < 1)) {
+    throw new InvalidConfigurationError('concurrency');
+  }
+  if (failureMode !== 'fail-fast' && failureMode !== 'continue-on-error') {
+    throw new InvalidConfigurationError('failureMode');
+  }
+
+  const tasks = new Map<string, Task>();
+  const dependents = new Map<string, string[]>();
+  for (const definition of definitions) {
+    const task = snapshotTask(definition);
+    if (tasks.has(task.id)) {
+      throw new DuplicateTaskError(task.id);
+    }
+    tasks.set(task.id, task);
+    dependents.set(task.id, []);
+  }
+
+  for (const { id, deps = [] } of tasks.values()) {
     for (const dep of deps) {
       const children = dependents.get(dep);
       if (!children) {
@@ -153,6 +201,14 @@ export function prepareGraph(definitions: readonly Task[], options: SchedulerOpt
     }
   }
 
-  const order = sortTasks(dependencies, dependents);
-  return { tasks, dependencies, dependents, order };
+  const graph: Graph = { tasks, dependents, order: [] };
+  const queue = new DependencyQueue(graph);
+  for (let id = queue.take(); id !== undefined; id = queue.take()) {
+    graph.order.push(id);
+    queue.releaseDependents(id);
+  }
+  if (queue.remaining.size > 0) {
+    throw new CycleError(findCycle(tasks, queue.remaining));
+  }
+  return graph;
 }

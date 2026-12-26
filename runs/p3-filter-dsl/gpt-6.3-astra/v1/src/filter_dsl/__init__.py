@@ -1,5 +1,11 @@
 from .ast_nodes import (
-    BinaryExpr, ComparisonExpr, Expr, FieldRef, ListLiteral, Literal, UnaryExpr,
+    BinaryExpr,
+    ComparisonExpr,
+    Expr,
+    FieldRef,
+    ListLiteral,
+    Literal,
+    UnaryExpr,
 )
 from .errors import EvalError, FilterError, LexError, ParseError
 from .evaluator import CompiledFilter, compile_filter, evaluate

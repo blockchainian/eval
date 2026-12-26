@@ -1,10 +1,8 @@
-"""Recursive descent parser for the query filter DSL."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from filter_dsl.ast_nodes import (
+from .ast_nodes import (
     BinaryExpr,
     ComparisonExpr,
     Expr,
@@ -13,11 +11,10 @@ from filter_dsl.ast_nodes import (
     Literal,
     UnaryExpr,
 )
-from filter_dsl.errors import ParseError
-from filter_dsl.lexer import Token, TokenType, tokenize
+from .errors import ParseError
+from .lexer import Token, TokenType, tokenize
 
-
-_LITERAL_COMPARISON_OPERATORS: dict[TokenType, str] = {
+_SCALAR_COMPARISON_OPERATORS: dict[TokenType, str] = {
     TokenType.EQ: "==",
     TokenType.NEQ: "!=",
     TokenType.LT: "<",
@@ -29,142 +26,142 @@ _LITERAL_COMPARISON_OPERATORS: dict[TokenType, str] = {
 
 
 @dataclass
-class _GroupFrame:
-    """Explicit parser frame so arbitrarily deep nesting never overflows the stack."""
+class _ExprFrame:
+    """Explicit stack frame for iterative boolean and parenthesized expression parsing."""
 
-    or_left: Expr | None = None
-    and_left: Expr | None = None
+    is_parenthesized: bool
     not_count: int = 0
-    is_parenthesized: bool = False
+    and_left: Expr | None = None
+    or_left: Expr | None = None
 
 
 class _Parser:
-    """Parses a token stream into an immutable filter DSL AST."""
+    """Iterative-expression recursive-descent parser for the query filter DSL."""
 
     def __init__(self, tokens: list[Token]) -> None:
-        self._tokens = tokens
-        self._index = 0
+        self._tokens: list[Token] = tokens
+        self._index: int = 0
 
-    def parse_expression(self) -> Expr:
-        expr = self._parse_or_expr()
+    def parse_root(self) -> Expr:
+        expression = self._parse_expression()
+
         trailing_token = self._current_token()
-        if trailing_token.type is not TokenType.EOF:
+        if trailing_token.type != TokenType.EOF:
             raise ParseError(
-                f"Unexpected trailing token {trailing_token.value!r}",
+                f"Unexpected token {trailing_token.type.value}",
                 trailing_token.position,
             )
-        return expr
+
+        return expression
 
     def _current_token(self) -> Token:
         return self._tokens[self._index]
 
     def _advance(self) -> Token:
         token = self._tokens[self._index]
-        self._index += 1
+        if self._index < len(self._tokens) - 1:
+            self._index += 1
         return token
 
-    def _expect(self, expected_type: TokenType, description: str) -> Token:
+    def _expect(self, expected_type: TokenType, error_message: str) -> Token:
         token = self._current_token()
-        if token.type is not expected_type:
+        if token.type != expected_type:
             raise ParseError(
-                f"Expected {description}, got {token.type.value}",
+                f"{error_message}, got {token.type.value}",
                 token.position,
             )
-        self._index += 1
-        return token
+        return self._advance()
 
-    def _parse_or_expr(self) -> Expr:
-        """Parse or_expr / and_expr / not_expr / parenthesized primary iteratively."""
-        frames: list[_GroupFrame] = [_GroupFrame()]
+    def _parse_expression(self) -> Expr:
+        frames: list[_ExprFrame] = [_ExprFrame(is_parenthesized=False)]
 
         while True:
-            active_frame = frames[-1]
-
-            # Consume any leading NOT operators for the upcoming primary
-            while self._current_token().type is TokenType.NOT:
-                self._advance()
-                active_frame.not_count += 1
-
-            # Descend into a parenthesized subexpression without growing call depth
-            if self._current_token().type is TokenType.LPAREN:
-                self._advance()
-                frames.append(_GroupFrame(is_parenthesized=True))
-                continue
-
-            completed_expr: Expr = self._parse_comparison()
-
-            # Reduce completed expression through NOT, AND, OR, and enclosing parens
+            # Prefix phase: consume chained NOT operators and opening parentheses.
             while True:
-                active_frame = frames[-1]
+                token = self._current_token()
+                if token.type == TokenType.NOT:
+                    self._advance()
+                    frames[-1].not_count += 1
+                elif token.type == TokenType.LPAREN:
+                    self._advance()
+                    frames.append(_ExprFrame(is_parenthesized=True))
+                else:
+                    break
 
-                while active_frame.not_count > 0:
-                    completed_expr = UnaryExpr(operator="NOT", operand=completed_expr)
-                    active_frame.not_count -= 1
+            current_expr: Expr = self._parse_comparison()
 
-                if active_frame.and_left is not None:
-                    completed_expr = BinaryExpr(
+            # Reduction phase: fold NOT, AND, OR, and closing parentheses iteratively.
+            while True:
+                frame = frames[-1]
+
+                for _ in range(frame.not_count):
+                    current_expr = UnaryExpr(operator="NOT", operand=current_expr)
+                frame.not_count = 0
+
+                if frame.and_left is not None:
+                    current_expr = BinaryExpr(
                         operator="AND",
-                        left=active_frame.and_left,
-                        right=completed_expr,
+                        left=frame.and_left,
+                        right=current_expr,
                     )
-                    active_frame.and_left = None
+                    frame.and_left = None
 
-                if self._current_token().type is TokenType.AND:
+                if self._current_token().type == TokenType.AND:
                     self._advance()
-                    active_frame.and_left = completed_expr
+                    frame.and_left = current_expr
                     break
 
-                if active_frame.or_left is not None:
-                    completed_expr = BinaryExpr(
+                if frame.or_left is not None:
+                    current_expr = BinaryExpr(
                         operator="OR",
-                        left=active_frame.or_left,
-                        right=completed_expr,
+                        left=frame.or_left,
+                        right=current_expr,
                     )
-                    active_frame.or_left = None
+                    frame.or_left = None
 
-                if self._current_token().type is TokenType.OR:
+                if self._current_token().type == TokenType.OR:
                     self._advance()
-                    active_frame.or_left = completed_expr
+                    frame.or_left = current_expr
                     break
 
-                if active_frame.is_parenthesized:
-                    self._expect(TokenType.RPAREN, "')'")
+                if frame.is_parenthesized:
+                    self._expect(TokenType.RPAREN, "Expected ')'")
                     frames.pop()
                     continue
 
-                return completed_expr
+                return current_expr
 
     def _parse_comparison(self) -> ComparisonExpr:
-        field_ref = self._parse_field_ref()
+        field = self._parse_field_ref()
         operator_token = self._current_token()
 
-        if operator_token.type is TokenType.IN:
+        if operator_token.type == TokenType.IN:
             self._advance()
-            rhs_list = self._parse_list_literal()
-            return ComparisonExpr(field=field_ref, operator="in", value=rhs_list)
+            list_value = self._parse_list_literal()
+            return ComparisonExpr(field=field, operator="in", value=list_value)
 
-        normalized_operator = _LITERAL_COMPARISON_OPERATORS.get(operator_token.type)
-        if normalized_operator is None:
-            raise ParseError(
-                f"Expected comparison operator, got {operator_token.type.value}",
-                operator_token.position,
+        scalar_operator = _SCALAR_COMPARISON_OPERATORS.get(operator_token.type)
+        if scalar_operator is not None:
+            self._advance()
+            scalar_value = self._parse_literal()
+            return ComparisonExpr(
+                field=field,
+                operator=scalar_operator,
+                value=scalar_value,
             )
 
-        self._advance()
-        rhs_literal = self._parse_literal()
-        return ComparisonExpr(
-            field=field_ref,
-            operator=normalized_operator,
-            value=rhs_literal,
+        raise ParseError(
+            f"Expected comparison operator, got {operator_token.type.value}",
+            operator_token.position,
         )
 
     def _parse_field_ref(self) -> FieldRef:
-        first_segment = self._expect(TokenType.IDENT, "field identifier")
+        first_segment = self._expect(TokenType.IDENT, "Expected field name")
         segments: list[str] = [first_segment.value]
 
-        while self._current_token().type is TokenType.DOT:
+        while self._current_token().type == TokenType.DOT:
             self._advance()
-            next_segment = self._expect(TokenType.IDENT, "field identifier after '.'")
+            next_segment = self._expect(TokenType.IDENT, "Expected field name after '.'")
             segments.append(next_segment.value)
 
         return FieldRef(path=tuple(segments))
@@ -172,22 +169,22 @@ class _Parser:
     def _parse_literal(self) -> Literal:
         token = self._current_token()
 
-        if token.type is TokenType.STRING:
+        if token.type == TokenType.STRING:
             self._advance()
             return Literal(value=token.value)
 
-        if token.type is TokenType.NUMBER:
+        if token.type == TokenType.NUMBER:
             self._advance()
             numeric_value: int | float = (
                 float(token.value) if "." in token.value else int(token.value)
             )
             return Literal(value=numeric_value)
 
-        if token.type is TokenType.BOOL:
+        if token.type == TokenType.BOOL:
             self._advance()
-            return Literal(value=(token.value == "true"))
+            return Literal(value=token.value == "true")
 
-        if token.type is TokenType.NULL:
+        if token.type == TokenType.NULL:
             self._advance()
             return Literal(value=None)
 
@@ -197,24 +194,20 @@ class _Parser:
         )
 
     def _parse_list_literal(self) -> ListLiteral:
-        self._expect(TokenType.LBRACKET, "'['")
-        literals: list[Literal] = []
+        self._expect(TokenType.LBRACKET, "Expected '['")
+        items: list[Literal] = []
 
-        if self._current_token().type is TokenType.RBRACKET:
-            self._advance()
-            return ListLiteral(items=())
+        if self._current_token().type != TokenType.RBRACKET:
+            items.append(self._parse_literal())
+            while self._current_token().type == TokenType.COMMA:
+                self._advance()
+                items.append(self._parse_literal())
 
-        literals.append(self._parse_literal())
-
-        while self._current_token().type is TokenType.COMMA:
-            self._advance()
-            literals.append(self._parse_literal())
-
-        self._expect(TokenType.RBRACKET, "']'")
-        return ListLiteral(items=tuple(literals))
+        self._expect(TokenType.RBRACKET, "Expected ']'")
+        return ListLiteral(items=tuple(items))
 
 
 def parse(source: str) -> Expr:
-    """Lex and parse a filter DSL query string into an AST expression."""
+    """Lex and parse a filter DSL query string into an immutable AST."""
     tokens = tokenize(source)
-    return _Parser(tokens).parse_expression()
+    return _Parser(tokens).parse_root()

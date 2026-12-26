@@ -21,57 +21,51 @@ def _resolve(field: FieldRef, record: Mapping[str, Any]) -> Any:
     return current
 
 
-def _strict_equal(left: object, right: object) -> bool:
+def _strictly_equal(left: Any, right: Any) -> bool:
     if isinstance(left, bool) != isinstance(right, bool):
         return False
     return bool(left == right)
 
 
-def _is_number(operand: object) -> bool:
+def _is_number(operand: Any) -> bool:
     return isinstance(operand, (int, float)) and not isinstance(operand, bool)
 
 
-def _contains(container: object, target: object) -> bool:
-    if isinstance(container, str):
-        if not isinstance(target, str):
-            raise EvalError("String containment requires a string literal")
-        return target in container
-    if isinstance(container, (list, tuple)):
-        return any(_strict_equal(element, target) for element in container)
-    raise EvalError("Containment requires a string, list or tuple field")
-
-
 def _compare(expr: ComparisonExpr, record: Mapping[str, Any]) -> bool:
-    actual = _resolve(expr.field, record)
+    field = _resolve(expr.field, record)
     op = expr.operator
-    if actual is _MISSING:
+    if field is _MISSING:
         return op == "!="
 
     if isinstance(expr.value, ListLiteral):
         if op != "in":
-            raise EvalError("Only 'in' accepts a list literal")
-        return any(_strict_equal(actual, literal.value) for literal in expr.value.items)
+            raise EvalError(f"Unexpected list after {op}")
+        return any(_strictly_equal(field, literal.value) for literal in expr.value.items)
 
-    expected = expr.value.value
+    rhs = expr.value.value
     if op == "==":
-        return _strict_equal(actual, expected)
+        return _strictly_equal(field, rhs)
     if op == "!=":
-        return not _strict_equal(actual, expected)
-    if op == "contains":
-        return _contains(actual, expected)
+        return not _strictly_equal(field, rhs)
 
-    if op not in _ORDERING:
-        raise EvalError(f"Invalid comparison with scalar literal: {op}")
-    both_strings = isinstance(actual, str) and isinstance(expected, str)
-    if not both_strings and not (_is_number(actual) and _is_number(expected)):
-        raise EvalError(f"Operator {op} requires two numbers or two strings")
-    return bool(_ORDERING[op](actual, expected))
+    if op == "contains":
+        if isinstance(field, str) and isinstance(rhs, str):
+            return rhs in field
+        if isinstance(field, (list, tuple)):
+            return any(_strictly_equal(element, rhs) for element in field)
+    elif op in _ORDERING:
+        both_numbers = _is_number(field) and _is_number(rhs)
+        both_strings = isinstance(field, str) and isinstance(rhs, str)
+        if both_numbers or both_strings:
+            return bool(_ORDERING[op](field, rhs))
+
+    raise EvalError(f"Cannot apply {op} to {type(field).__name__} and {type(rhs).__name__}")
 
 
 def evaluate(expr: Expr, record: Mapping[str, Any]) -> bool:
-    pending: list[BinaryExpr | UnaryExpr] = []
+    pending: list[UnaryExpr | BinaryExpr] = []
     while True:
-        # Descend only into the first operand until a comparison is reached.
+        # Descend to the next comparison without touching any right branches.
         while not isinstance(expr, ComparisonExpr):
             pending.append(expr)
             expr = expr.operand if isinstance(expr, UnaryExpr) else expr.left
@@ -81,12 +75,10 @@ def evaluate(expr: Expr, record: Mapping[str, Any]) -> bool:
             parent = pending.pop()
             if isinstance(parent, UnaryExpr):
                 result = not result
-                continue
-
-            if (parent.operator == "AND" and result) or (
+            elif (parent.operator == "AND" and result) or (
                 parent.operator == "OR" and not result
             ):
-                # The right operand alone now determines the parent's result.
+                # The right branch now determines the result of this entire node.
                 expr = parent.right
                 break
         else:

@@ -1,125 +1,100 @@
-"""Translates a filter expression into a program."""
+"""Parse a filter expression into an executable program."""
 
 from dataclasses import dataclass
-from enum import IntEnum
 
-from .comparisons import (
-    Comparison,
-    ContainmentComparison,
-    EqualComparison,
-    MembershipComparison,
-    NotEqualComparison,
-    OrderingComparison,
-    OrderingOperator,
-    Scalar,
-)
+from .comparison import Comparison, MembershipComparison, ScalarComparison
 from .errors import FilterSyntaxError
-from .lexer import Token, TokenKind, tokenize
+from .lexer import Literal, Token, TokenKind, tokenize
 from .program import Instruction, Negate, Program, SkipRightOperand
 
-_ORDERING_OPERATORS = {
-    TokenKind.LESS: OrderingOperator.LESS,
-    TokenKind.LESS_OR_EQUAL: OrderingOperator.LESS_OR_EQUAL,
-    TokenKind.GREATER: OrderingOperator.GREATER,
-    TokenKind.GREATER_OR_EQUAL: OrderingOperator.GREATER_OR_EQUAL,
-}
+_PRECEDENCE = {TokenKind.OR: 1, TokenKind.AND: 2, TokenKind.NOT: 3}
 
 
-class _Precedence(IntEnum):
-    """Binding strength; an open group is lowest so no operator reaches past it."""
-
-    GROUP = 0
-    OR = 1
-    AND = 2
-    NOT = 3
+def parse_program(expression: str) -> Program:
+    """Parse the whole expression, raising FilterSyntaxError when it is malformed."""
+    return _Parser(expression).parse()
 
 
 @dataclass(frozen=True, slots=True)
 class _PendingOperator:
-    """An operator, or open group, whose last operand is still being parsed."""
+    """An operator, or open parenthesis, whose operand is still being parsed.
 
-    precedence: _Precedence
-    instruction_index: int
-    """Where its first instruction belongs in the program."""
+    `skip_position` is the instruction slot reserved for the short-circuit jump
+    of AND and OR; the jump target is known only once the right operand ends.
+    """
 
-
-def parse_filter(expression: str) -> Program:
-    return _Parser(expression).parse()
+    kind: TokenKind
+    skip_position: int = -1
 
 
 class _Parser:
-    """Operator-precedence parser that keeps nesting on an explicit stack."""
+    """Operator-precedence parser with an explicit stack instead of recursion."""
 
     def __init__(self, expression: str) -> None:
         self._tokens = tokenize(expression)
         self._current = next(self._tokens)
-        self._instructions: list[Instruction | None] = []
+        self._instructions: list[Instruction] = []
         self._pending: list[_PendingOperator] = []
 
     def parse(self) -> Program:
-        self._parse_operand()
+        while True:
+            self._parse_operand_prefixes()
+            self._instructions.append(self._parse_comparison())
+            self._close_parentheses()
 
-        while self._current.kind is not TokenKind.END:
-            if self._accept(TokenKind.AND):
-                self._begin_binary_operator(_Precedence.AND)
-                self._parse_operand()
-            elif self._accept(TokenKind.OR):
-                self._begin_binary_operator(_Precedence.OR)
-                self._parse_operand()
-            elif self._current.kind is TokenKind.RIGHT_PARENTHESIS:
-                self._close_group()
-            else:
-                raise self._unexpected_token("'AND', 'OR' or end of input")
+            if self._current.kind is TokenKind.END:
+                break
+            self._parse_binary_operator()
 
-        self._complete_operators(_Precedence.OR)
+        self._complete_operators(minimum_precedence=0)
         if self._pending:
-            raise self._unexpected_token("')'")
+            raise self._unexpected("')'")
 
-        return tuple(
-            instruction for instruction in self._instructions if instruction is not None
-        )
+        return tuple(self._instructions)
 
     # Boolean structure
 
-    def _parse_operand(self) -> None:
-        """Parse any `NOT` and `(` prefixes, then the comparison they apply to."""
-        while True:
-            if self._accept(TokenKind.NOT):
-                self._push_pending(_Precedence.NOT)
-            elif self._accept(TokenKind.LEFT_PARENTHESIS):
-                self._push_pending(_Precedence.GROUP)
-            else:
-                break
+    def _parse_operand_prefixes(self) -> None:
+        while self._current.kind in (TokenKind.NOT, TokenKind.LEFT_PAREN):
+            self._pending.append(_PendingOperator(self._advance().kind))
 
-        self._instructions.append(self._parse_comparison())
+    def _close_parentheses(self) -> None:
+        while self._current.kind is TokenKind.RIGHT_PAREN:
+            self._complete_operators(minimum_precedence=0)
+            if not self._pending:
+                raise self._unexpected("'AND', 'OR' or end of input")
 
-    def _begin_binary_operator(self, precedence: _Precedence) -> None:
-        self._complete_operators(precedence)
-        self._push_pending(precedence)
-        # Reserve the skip; its target is known once the right operand is parsed.
-        self._instructions.append(None)
+            self._pending.pop()
+            self._advance()
 
-    def _close_group(self) -> None:
-        self._complete_operators(_Precedence.OR)
-        if not self._pending:
-            raise self._unexpected_token("'AND', 'OR' or end of input")
+    def _parse_binary_operator(self) -> None:
+        kind = self._current.kind
+        if kind not in (TokenKind.AND, TokenKind.OR):
+            raise self._unexpected("'AND', 'OR', ')' or end of input")
 
-        self._pending.pop()
         self._advance()
+        self._complete_operators(minimum_precedence=_PRECEDENCE[kind])
 
-    def _push_pending(self, precedence: _Precedence) -> None:
-        self._pending.append(_PendingOperator(precedence, len(self._instructions)))
+        # Reserve the jump slot; _complete_operators fills in the real target.
+        skip_position = len(self._instructions)
+        self._instructions.append(SkipRightOperand(kind is TokenKind.OR, skip_position + 1))
+        self._pending.append(_PendingOperator(kind, skip_position))
 
-    def _complete_operators(self, minimum_precedence: _Precedence) -> None:
-        """Finish pending operators that bind at least as tightly as the minimum."""
-        while self._pending and self._pending[-1].precedence >= minimum_precedence:
-            operator = self._pending.pop()
+    def _complete_operators(self, minimum_precedence: int) -> None:
+        """Complete pending operators, up to the nearest open parenthesis."""
+        while self._pending:
+            pending = self._pending[-1]
+            if pending.kind is TokenKind.LEFT_PAREN:
+                return
+            if _PRECEDENCE[pending.kind] < minimum_precedence:
+                return
 
-            if operator.precedence is _Precedence.NOT:
+            self._pending.pop()
+            if pending.kind is TokenKind.NOT:
                 self._instructions.append(Negate())
             else:
-                self._instructions[operator.instruction_index] = SkipRightOperand(
-                    deciding_result=operator.precedence is _Precedence.OR,
+                self._instructions[pending.skip_position] = SkipRightOperand(
+                    deciding_result=pending.kind is TokenKind.OR,
                     target=len(self._instructions),
                 )
 
@@ -127,74 +102,54 @@ class _Parser:
 
     def _parse_comparison(self) -> Comparison:
         field_path = self._parse_field_path()
-        operator = self._current
 
-        match operator.kind:
-            case TokenKind.EQUAL:
-                self._advance()
-                return EqualComparison(field_path, self._parse_scalar())
-            case TokenKind.NOT_EQUAL:
-                self._advance()
-                return NotEqualComparison(field_path, self._parse_scalar())
-            case TokenKind.CONTAINS:
-                self._advance()
-                return ContainmentComparison(field_path, self._parse_scalar())
-            case TokenKind.IN:
-                self._advance()
-                return MembershipComparison(field_path, self._parse_scalar_list())
-            case kind if kind in _ORDERING_OPERATORS:
-                self._advance()
-                return OrderingComparison(
-                    field_path, _ORDERING_OPERATORS[kind], self._parse_scalar()
-                )
-            case _:
-                raise self._unexpected_token("a comparison operator")
+        if self._current.kind is TokenKind.IN:
+            self._advance()
+            return MembershipComparison(field_path, self._parse_literal_list())
+
+        operator = self._expect(TokenKind.COMPARISON, "a comparison operator").text.lower()
+        return ScalarComparison(field_path, operator, self._parse_literal())
 
     def _parse_field_path(self) -> tuple[str, ...]:
-        field_names = [self._expect(TokenKind.IDENTIFIER, "a field name").text]
+        names = [self._expect(TokenKind.IDENTIFIER, "a field name").text]
 
-        while self._accept(TokenKind.DOT):
-            field_names.append(self._expect(TokenKind.IDENTIFIER, "a field name").text)
+        while self._current.kind is TokenKind.DOT:
+            self._advance()
+            names.append(self._expect(TokenKind.IDENTIFIER, "a field name").text)
 
-        return tuple(field_names)
+        return tuple(names)
 
-    def _parse_scalar(self) -> Scalar:
-        return self._expect(TokenKind.LITERAL, "a literal").literal
-
-    def _parse_scalar_list(self) -> tuple[Scalar, ...]:
+    def _parse_literal_list(self) -> tuple[Literal, ...]:
         self._expect(TokenKind.LEFT_BRACKET, "'['")
-        if self._accept(TokenKind.RIGHT_BRACKET):
+        if self._current.kind is TokenKind.RIGHT_BRACKET:
+            self._advance()
             return ()
 
-        scalars = [self._parse_scalar()]
-        while self._accept(TokenKind.COMMA):
-            scalars.append(self._parse_scalar())
+        literals = [self._parse_literal()]
+        while self._current.kind is TokenKind.COMMA:
+            self._advance()
+            literals.append(self._parse_literal())
 
         self._expect(TokenKind.RIGHT_BRACKET, "',' or ']'")
-        return tuple(scalars)
+        return tuple(literals)
 
-    # Token access
+    def _parse_literal(self) -> Literal:
+        return self._expect(TokenKind.LITERAL, "a literal").literal
 
-    def _advance(self) -> None:
-        self._current = next(self._tokens)
-
-    def _accept(self, kind: TokenKind) -> bool:
-        """Consume the current token only if it has the given kind."""
-        if self._current.kind is not kind:
-            return False
-
-        self._advance()
-        return True
+    # Token stream
 
     def _expect(self, kind: TokenKind, description: str) -> Token:
-        token = self._current
-        if token.kind is not kind:
-            raise self._unexpected_token(description)
+        if self._current.kind is not kind:
+            raise self._unexpected(description)
+        return self._advance()
 
-        self._advance()
-        return token
+    def _advance(self) -> Token:
+        """Consume and return the current token; END is never consumed."""
+        consumed = self._current
+        self._current = next(self._tokens)
+        return consumed
 
-    def _unexpected_token(self, expected: str) -> FilterSyntaxError:
+    def _unexpected(self, expected: str) -> FilterSyntaxError:
         token = self._current
         found = "end of input" if token.kind is TokenKind.END else repr(token.text)
-        return FilterSyntaxError(f"Expected {expected}, found {found}", token.position)
+        return FilterSyntaxError(f"Expected {expected}, found {found}", token.offset)

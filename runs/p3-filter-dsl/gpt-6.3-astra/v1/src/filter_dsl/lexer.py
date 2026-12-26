@@ -39,7 +39,7 @@ class Token:
 
 
 _IDENT_START = ascii_letters + "_"
-_IDENT_BODY = _IDENT_START + digits
+_IDENT_CHARS = _IDENT_START + digits
 _KEYWORDS = {
     "and": TokenType.AND,
     "or": TokenType.OR,
@@ -69,75 +69,73 @@ _ESCAPES = {"\\": "\\", '"': '"', "'": "'", "n": "\n", "t": "\t"}
 
 def _read_string(source: str, start: int) -> tuple[str, int]:
     quote = source[start]
-    cursor = start + 1
-    characters: list[str] = []
-    while cursor < len(source):
-        char = source[cursor]
+    content: list[str] = []
+    index = start + 1
+    while index < len(source):
+        char = source[index]
         if char == quote:
-            return "".join(characters), cursor + 1
+            return "".join(content), index + 1
         if char == "\\":
-            if cursor + 1 == len(source) or source[cursor + 1] not in _ESCAPES:
-                raise LexError("Invalid string escape", cursor)
-            cursor += 1
-            char = _ESCAPES[source[cursor]]
-        characters.append(char)
-        cursor += 1
-
+            if index + 1 == len(source) or source[index + 1] not in _ESCAPES:
+                raise LexError("Invalid escape sequence", index)
+            index += 1
+            char = _ESCAPES[source[index]]
+        content.append(char)
+        index += 1
     raise LexError("Unterminated string", start)
 
 
-def _scan_number(source: str, start: int) -> int:
-    cursor = start
-    if source[cursor] == "-":
-        cursor += 1
-        if cursor == len(source) or source[cursor] not in digits:
-            raise LexError("Expected digits after '-'", start)
+def _read_number(source: str, start: int) -> int:
+    index = start
+    if source[index] == "-":
+        index += 1
+        if index == len(source) or source[index] not in digits:
+            raise LexError("Expected a digit after '-'", start)
 
-    while cursor < len(source) and source[cursor] in digits:
-        cursor += 1
-
-    if cursor < len(source) and source[cursor] == ".":
-        cursor += 1
-        if cursor == len(source) or source[cursor] not in digits:
-            raise LexError("Expected fractional digits", cursor - 1)
-        while cursor < len(source) and source[cursor] in digits:
-            cursor += 1
-    return cursor
+    while index < len(source) and source[index] in digits:
+        index += 1
+    if index < len(source) and source[index] == ".":
+        if index + 1 == len(source) or source[index + 1] not in digits:
+            raise LexError("Expected a digit after '.'", index)
+        index += 1
+        while index < len(source) and source[index] in digits:
+            index += 1
+    return index
 
 
 def tokenize(source: str) -> list[Token]:
     tokens: list[Token] = []
-    cursor = 0
-    while cursor < len(source):
-        start = cursor
-        char = source[start]
+    index = 0
+    while index < len(source):
+        start = index
+        char = source[index]
         if char in " \t\n\r":
-            cursor += 1
+            index += 1
             continue
 
         if char in _IDENT_START:
-            cursor += 1
-            while cursor < len(source) and source[cursor] in _IDENT_BODY:
-                cursor += 1
-            text = source[start:cursor]
-            lowercase = text.lower()
-            kind = _KEYWORDS.get(lowercase, TokenType.IDENT)
+            index += 1
+            while index < len(source) and source[index] in _IDENT_CHARS:
+                index += 1
+            text = source[start:index]
+            keyword = text.lower()
+            kind = _KEYWORDS.get(keyword, TokenType.IDENT)
             if kind in (TokenType.BOOL, TokenType.NULL):
-                text = lowercase
-        elif char in ("'", '"'):
-            text, cursor = _read_string(source, start)
+                text = keyword
+        elif char in "\"'":
             kind = TokenType.STRING
-        elif char in digits or char == "-":
-            cursor = _scan_number(source, start)
-            text = source[start:cursor]
+            text, index = _read_string(source, start)
+        elif char == "-" or char in digits:
             kind = TokenType.NUMBER
+            index = _read_number(source, start)
+            text = source[start:index]
         else:
-            pair = source[start:start + 2]
+            pair = source[index:index + 2]
             text = pair if pair in _SYMBOLS else char
             if text not in _SYMBOLS:
-                raise LexError(f"Unexpected character {char!r}", start)
+                raise LexError(f"Unexpected character {char!r}", index)
             kind = _SYMBOLS[text]
-            cursor += len(text)
+            index += len(text)
 
         tokens.append(Token(kind, text, start))
 

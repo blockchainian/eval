@@ -1,64 +1,59 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Source of the current time, in milliseconds since the Unix epoch.
+/// Supplies the current timestamp that decides whether entries are expired.
 pub trait Clock {
-    fn now_ms(&self) -> u64;
+    fn now_millis(&self) -> u64;
 }
 
-/// Reads the real system time.
+/// Reads real time as milliseconds since the Unix epoch.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemClock;
 
 impl Clock for SystemClock {
     /// Returns 0 if the system time precedes the Unix epoch.
-    fn now_ms(&self) -> u64 {
+    fn now_millis(&self) -> u64 {
         match SystemTime::now().duration_since(UNIX_EPOCH) {
-            Ok(since_epoch) => u64::try_from(since_epoch.as_millis()).unwrap_or(u64::MAX),
+            Ok(elapsed) => u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
             Err(_) => 0,
         }
     }
 }
 
-/// A clock that only moves when told to.
-///
-/// Clones share the same time, so a clone kept outside the store controls the store's clock.
-#[derive(Debug, Clone, Default)]
+/// A clock that only moves when told to, for deterministic tests.
+#[derive(Debug, Default)]
 pub struct ManualClock {
-    current_ms: Arc<AtomicU64>,
+    now_millis: AtomicU64,
 }
 
 impl ManualClock {
-    pub fn new(start_ms: u64) -> Self {
+    pub fn new(now_millis: u64) -> Self {
         Self {
-            current_ms: Arc::new(AtomicU64::new(start_ms)),
+            now_millis: AtomicU64::new(now_millis),
         }
     }
 
-    /// Moves time forward, stopping at `u64::MAX` on overflow.
-    pub fn advance_ms(&self, delta_ms: u64) {
-        let mut observed_ms = self.current_ms.load(Ordering::SeqCst);
+    pub fn set(&self, now_millis: u64) {
+        self.now_millis.store(now_millis, Ordering::SeqCst);
+    }
 
-        // Retry until no other handle changed the time between the read and the write.
-        while let Err(changed_ms) = self.current_ms.compare_exchange(
-            observed_ms,
-            observed_ms.saturating_add(delta_ms),
+    /// Moves the clock forward, stopping at `u64::MAX` instead of overflowing.
+    pub fn advance(&self, delta_millis: u64) {
+        let mut current = self.now_millis.load(Ordering::SeqCst);
+
+        while let Err(actual) = self.now_millis.compare_exchange(
+            current,
+            current.saturating_add(delta_millis),
             Ordering::SeqCst,
             Ordering::SeqCst,
         ) {
-            observed_ms = changed_ms;
+            current = actual;
         }
-    }
-
-    /// Sets the time directly; it may move backwards.
-    pub fn set_ms(&self, timestamp_ms: u64) {
-        self.current_ms.store(timestamp_ms, Ordering::SeqCst);
     }
 }
 
 impl Clock for ManualClock {
-    fn now_ms(&self) -> u64 {
-        self.current_ms.load(Ordering::SeqCst)
+    fn now_millis(&self) -> u64 {
+        self.now_millis.load(Ordering::SeqCst)
     }
 }

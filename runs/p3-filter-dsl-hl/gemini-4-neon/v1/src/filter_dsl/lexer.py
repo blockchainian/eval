@@ -1,58 +1,52 @@
-"""Lexical scanner for the query filter DSL."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
 
-from filter_dsl.ast import ScalarValue
-from filter_dsl.errors import FilterSyntaxError
+from .ast import ScalarValue
+from .errors import FilterSyntaxError
 
 
 class TokenKind(Enum):
-    """Token categories produced by the filter DSL lexer."""
+    """Lexical token kinds for the query filter DSL."""
 
+    IDENT = "IDENT"
+    STRING = "STRING"
+    INT = "INT"
+    FLOAT = "FLOAT"
+    BOOL = "BOOL"
+    NULL = "NULL"
+    AND = "AND"
+    OR = "OR"
+    NOT = "NOT"
+    IN = "IN"
+    CONTAINS = "CONTAINS"
     LPAREN = "("
     RPAREN = ")"
     LBRACKET = "["
     RBRACKET = "]"
     COMMA = ","
     DOT = "."
-
     EQ = "=="
     NE = "!="
-    LE = "<="
-    GE = ">="
     LT = "<"
+    LE = "<="
     GT = ">"
-
-    AND = "AND"
-    OR = "OR"
-    NOT = "NOT"
-    IN = "IN"
-    CONTAINS = "CONTAINS"
-    TRUE = "true"
-    FALSE = "false"
-    NULL = "null"
-
-    IDENT = "IDENT"
-    STRING = "STRING"
-    INT = "INT"
-    FLOAT = "FLOAT"
+    GE = ">="
     EOF = "EOF"
 
 
 @dataclass(frozen=True, slots=True)
 class Token:
-    """A single lexical token with its 0-based offset in the source string."""
+    """Single lexical token with its parsed value, source lexeme, and 0-based offset."""
 
     kind: TokenKind
+    value: ScalarValue
     lexeme: str
     offset: int
-    literal: ScalarValue = None
 
 
-_ASCII_WHITESPACE: frozenset[str] = frozenset({" ", "\t", "\n", "\r"})
+_ASCII_WHITESPACE = frozenset((" ", "\t", "\n", "\r"))
 
 _SINGLE_CHAR_TOKENS: dict[str, TokenKind] = {
     "(": TokenKind.LPAREN,
@@ -63,14 +57,14 @@ _SINGLE_CHAR_TOKENS: dict[str, TokenKind] = {
     ".": TokenKind.DOT,
 }
 
-_KEYWORD_TOKENS: dict[str, tuple[TokenKind, ScalarValue]] = {
+_KEYWORDS: dict[str, tuple[TokenKind, ScalarValue]] = {
     "and": (TokenKind.AND, None),
     "or": (TokenKind.OR, None),
     "not": (TokenKind.NOT, None),
     "in": (TokenKind.IN, None),
     "contains": (TokenKind.CONTAINS, None),
-    "true": (TokenKind.TRUE, True),
-    "false": (TokenKind.FALSE, False),
+    "true": (TokenKind.BOOL, True),
+    "false": (TokenKind.BOOL, False),
     "null": (TokenKind.NULL, None),
 }
 
@@ -83,163 +77,162 @@ _STRING_ESCAPES: dict[str, str] = {
 }
 
 
-def _is_ascii_digit(ch: str) -> bool:
-    return "0" <= ch <= "9"
+def _is_ascii_digit(char: str) -> bool:
+    return "0" <= char <= "9"
 
 
-def _is_ident_start(ch: str) -> bool:
-    return ("a" <= ch <= "z") or ("A" <= ch <= "Z") or ch == "_"
+def _is_ascii_ident_start(char: str) -> bool:
+    return ("A" <= char <= "Z") or ("a" <= char <= "z") or char == "_"
 
 
-def _is_ident_continue(ch: str) -> bool:
-    return _is_ident_start(ch) or _is_ascii_digit(ch)
+def _is_ascii_ident_part(char: str) -> bool:
+    return _is_ascii_ident_start(char) or _is_ascii_digit(char)
 
 
-def _scan_string(source: str, start: int) -> tuple[Token, int]:
-    quote = source[start]
+def _scan_word(source: str, start: int) -> tuple[Token, int]:
     length = len(source)
-    pos = start + 1
-    chars: list[str] = []
+    position = start + 1
+    while position < length and _is_ascii_ident_part(source[position]):
+        position += 1
 
-    while pos < length:
-        ch = source[pos]
-        if ch == quote:
-            lexeme = source[start : pos + 1]
-            return Token(TokenKind.STRING, lexeme, start, "".join(chars)), pos + 1
+    lexeme = source[start:position]
+    keyword_entry = _KEYWORDS.get(lexeme.lower())
+    if keyword_entry is not None:
+        kind, keyword_value = keyword_entry
+        return Token(kind, keyword_value, lexeme, start), position
 
-        if ch == "\\":
-            if pos + 1 >= length:
+    return Token(TokenKind.IDENT, lexeme, lexeme, start), position
+
+
+def _scan_string_literal(source: str, start: int) -> tuple[Token, int]:
+    quote_char = source[start]
+    length = len(source)
+    position = start + 1
+    decoded_chars: list[str] = []
+
+    while position < length:
+        current_char = source[position]
+        if current_char == quote_char:
+            end_position = position + 1
+            lexeme = source[start:end_position]
+            return Token(TokenKind.STRING, "".join(decoded_chars), lexeme, start), end_position
+
+        if current_char == "\\":
+            escape_offset = position
+            next_position = position + 1
+            if next_position >= length:
                 raise FilterSyntaxError("Unterminated string literal", start)
 
-            escape_char = source[pos + 1]
-            decoded = _STRING_ESCAPES.get(escape_char)
-            if decoded is None:
+            escaped_char = source[next_position]
+            replacement = _STRING_ESCAPES.get(escaped_char)
+            if replacement is None:
                 raise FilterSyntaxError(
-                    f"Invalid escape sequence '\\{escape_char}'",
-                    pos,
+                    f"Invalid escape sequence '\\{escaped_char}'",
+                    escape_offset,
                 )
 
-            chars.append(decoded)
-            pos += 2
+            decoded_chars.append(replacement)
+            position += 2
             continue
 
-        chars.append(ch)
-        pos += 1
+        decoded_chars.append(current_char)
+        position += 1
 
     raise FilterSyntaxError("Unterminated string literal", start)
 
 
-def _scan_number(source: str, start: int) -> tuple[Token, int]:
+def _scan_number_literal(source: str, start: int) -> tuple[Token, int]:
     length = len(source)
-    pos = start
+    position = start
 
-    if source[pos] == "-":
-        pos += 1
-        if pos >= length or not _is_ascii_digit(source[pos]):
+    if source[position] == "-":
+        if position + 1 >= length or not _is_ascii_digit(source[position + 1]):
             raise FilterSyntaxError("Expected digit after '-'", start)
+        position += 1
 
-    while pos < length and _is_ascii_digit(source[pos]):
-        pos += 1
+    while position < length and _is_ascii_digit(source[position]):
+        position += 1
 
-    if pos < length and source[pos] == ".":
-        dot_offset = pos
-        pos += 1
-        if pos >= length or not _is_ascii_digit(source[pos]):
+    if position < length and source[position] == ".":
+        dot_offset = position
+        if position + 1 >= length or not _is_ascii_digit(source[position + 1]):
             raise FilterSyntaxError("Expected digit after decimal point", dot_offset)
 
-        while pos < length and _is_ascii_digit(source[pos]):
-            pos += 1
+        position += 1
+        while position < length and _is_ascii_digit(source[position]):
+            position += 1
 
-        lexeme = source[start:pos]
-        return Token(TokenKind.FLOAT, lexeme, start, float(lexeme)), pos
+        lexeme = source[start:position]
+        return Token(TokenKind.FLOAT, float(lexeme), lexeme, start), position
 
-    lexeme = source[start:pos]
-    return Token(TokenKind.INT, lexeme, start, int(lexeme)), pos
+    lexeme = source[start:position]
+    return Token(TokenKind.INT, int(lexeme), lexeme, start), position
 
 
-def _scan_identifier_or_keyword(source: str, start: int) -> tuple[Token, int]:
-    length = len(source)
-    pos = start + 1
+def _scan_comparison_operator(source: str, start: int) -> tuple[Token, int]:
+    current_char = source[start]
+    has_equals_next = start + 1 < len(source) and source[start + 1] == "="
 
-    while pos < length and _is_ident_continue(source[pos]):
-        pos += 1
+    if current_char == "=":
+        if has_equals_next:
+            return Token(TokenKind.EQ, None, "==", start), start + 2
+        raise FilterSyntaxError("Unexpected '='; expected '=='", start)
 
-    lexeme = source[start:pos]
-    keyword_entry = _KEYWORD_TOKENS.get(lexeme.lower())
-    if keyword_entry is not None:
-        kind, literal = keyword_entry
-        return Token(kind, lexeme, start, literal), pos
+    if current_char == "!":
+        if has_equals_next:
+            return Token(TokenKind.NE, None, "!=", start), start + 2
+        raise FilterSyntaxError("Unexpected '!'; expected '!='", start)
 
-    return Token(TokenKind.IDENT, lexeme, start), pos
+    if current_char == "<":
+        if has_equals_next:
+            return Token(TokenKind.LE, None, "<=", start), start + 2
+        return Token(TokenKind.LT, None, "<", start), start + 1
+
+    if has_equals_next:
+        return Token(TokenKind.GE, None, ">=", start), start + 2
+    return Token(TokenKind.GT, None, ">", start), start + 1
 
 
 def tokenize(source: str) -> list[Token]:
-    """Convert a filter expression string into a list of tokens ending with EOF."""
+    """Tokenize a filter DSL expression into a list of tokens ending with EOF."""
     tokens: list[Token] = []
     length = len(source)
-    pos = 0
+    position = 0
 
-    while pos < length:
-        ch = source[pos]
+    while position < length:
+        current_char = source[position]
 
-        if ch in _ASCII_WHITESPACE:
-            pos += 1
+        if current_char in _ASCII_WHITESPACE:
+            position += 1
             continue
 
-        single_kind = _SINGLE_CHAR_TOKENS.get(ch)
+        single_kind = _SINGLE_CHAR_TOKENS.get(current_char)
         if single_kind is not None:
-            tokens.append(Token(single_kind, ch, pos))
-            pos += 1
+            tokens.append(Token(single_kind, None, current_char, position))
+            position += 1
             continue
 
-        if ch == "=":
-            if pos + 1 < length and source[pos + 1] == "=":
-                tokens.append(Token(TokenKind.EQ, "==", pos))
-                pos += 2
-                continue
-            raise FilterSyntaxError("Unexpected '='; expected '=='", pos)
-
-        if ch == "!":
-            if pos + 1 < length and source[pos + 1] == "=":
-                tokens.append(Token(TokenKind.NE, "!=", pos))
-                pos += 2
-                continue
-            raise FilterSyntaxError("Unexpected '!'; expected '!='", pos)
-
-        if ch == "<":
-            if pos + 1 < length and source[pos + 1] == "=":
-                tokens.append(Token(TokenKind.LE, "<=", pos))
-                pos += 2
-                continue
-            tokens.append(Token(TokenKind.LT, "<", pos))
-            pos += 1
-            continue
-
-        if ch == ">":
-            if pos + 1 < length and source[pos + 1] == "=":
-                tokens.append(Token(TokenKind.GE, ">=", pos))
-                pos += 2
-                continue
-            tokens.append(Token(TokenKind.GT, ">", pos))
-            pos += 1
-            continue
-
-        if ch in ('"', "'"):
-            token, pos = _scan_string(source, pos)
+        if current_char in ("=", "!", "<", ">"):
+            token, position = _scan_comparison_operator(source, position)
             tokens.append(token)
             continue
 
-        if ch == "-" or _is_ascii_digit(ch):
-            token, pos = _scan_number(source, pos)
+        if current_char in ('"', "'"):
+            token, position = _scan_string_literal(source, position)
             tokens.append(token)
             continue
 
-        if _is_ident_start(ch):
-            token, pos = _scan_identifier_or_keyword(source, pos)
+        if current_char == "-" or _is_ascii_digit(current_char):
+            token, position = _scan_number_literal(source, position)
             tokens.append(token)
             continue
 
-        raise FilterSyntaxError(f"Unexpected character {ch!r}", pos)
+        if _is_ascii_ident_start(current_char):
+            token, position = _scan_word(source, position)
+            tokens.append(token)
+            continue
 
-    tokens.append(Token(TokenKind.EOF, "", length))
+        raise FilterSyntaxError(f"Unexpected character {current_char!r}", position)
+
+    tokens.append(Token(TokenKind.EOF, None, "", length))
     return tokens

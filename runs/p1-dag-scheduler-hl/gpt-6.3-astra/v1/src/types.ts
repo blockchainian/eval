@@ -5,10 +5,15 @@ export interface TaskContext {
   readonly outputs: ReadonlyMap<string, unknown>;
 }
 
+export interface RetryPolicy {
+  maxRetries: number;
+  delayMs?: number;
+}
+
 export interface Task {
-  readonly id: string;
-  readonly deps?: readonly string[];
-  readonly retry?: { readonly maxRetries: number; readonly delayMs?: number };
+  id: string;
+  deps?: readonly string[];
+  retry?: RetryPolicy;
   run(context: TaskContext): unknown;
 }
 
@@ -21,26 +26,21 @@ export interface SchedulerOptions extends RunOptions {
   failureMode?: 'fail-fast' | 'continue-on-error';
 }
 
-export interface TaskCompletion {
-  taskId: string;
-  attempts: number;
-  status: 'succeeded' | 'failed' | 'skipped' | 'cancelled';
-}
-
-export type TaskResult = TaskCompletion & (
+export type TaskOutcome =
   | { status: 'succeeded'; output: unknown }
   | { status: 'failed'; error: unknown }
-  | { status: 'skipped' | 'cancelled' }
-);
+  | { status: 'skipped' | 'cancelled' };
+
+export type TaskResult = TaskOutcome & { taskId: string; attempts: number };
+export type TaskStatus = TaskOutcome['status'];
 
 export interface RunSummary {
   success: boolean;
-  results: ReadonlyMap<string, TaskResult>;
+  results: Map<string, TaskResult>;
   order: string[];
 }
 
-export interface TaskEvents {
-  'task:start': { taskId: string; attempt: number };
-  'task:retry': { taskId: string; attempt: number; error: unknown };
-  'task:complete': TaskCompletion;
-}
+export type TaskEvent =
+  | { type: 'task:start'; taskId: string; attempt: number }
+  | { type: 'task:retry'; taskId: string; attempt: number; error: unknown }
+  | { type: 'task:complete'; taskId: string; status: TaskStatus; attempts: number };
