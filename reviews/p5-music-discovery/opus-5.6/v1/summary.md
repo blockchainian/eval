@@ -1,7 +1,7 @@
 # Calibrated Review Summary — `p5-music-discovery` / `opus-5.6` / `v1`
 
-- **Astra (high)**: H=1, M=2, L=4（其中 M1 分类封面裁切经核对系只读预裁切素材本身所致，计为误报排除）
-- **Fable (high)**: H=0, M=1, L=5（其中 M1 分类封面裁切同上计为误报排除）
+- **Astra (high)**: H=0, M=2, L=5
+- **Fable (high)**: H=0, M=1, L=5
 - **Calibrated**: **H=0, M=2, L=7**
 
 ## Findings
@@ -10,16 +10,16 @@
 None.
 
 ### Medium
-1. **并发写操作回滚恢复整份缓存快照，连续失败时可能写回未保存状态** (`src/hooks/use-catalog-mutations.ts:26-42`) — Astra H1 + Fable L4（校准为 Medium：仅在快速连续触发多个写操作且连续失败并伴随重拉失败的并发边界下触发）。
-2. **搜索输入框与清除按钮受父容器 32 pt 高度限制，实际纵向触控区不足 44 pt** (`src/features/search-results/components/search-input-bar.tsx:19-45,66-87`) — Astra M2。
+1. **首页六张浏览卡将封面放大至 68 pt，中心离右缘仅 11 pt，人物和文字被再次裁切** (`src/features/discover/browse-tile.tsx:8-9`) — Astra P2 #1 + Fable M1。
+2. **搜索框、清除按钮和部分标签的实际触控区不足 44×44 pt** (`src/features/search-results/components/search-input-bar.tsx:75-81`) — Astra P2 #2。
 
 ### Low
-1. **艺人主标题字重（900）、推荐卡第三张提前截断及播放三角图标偏小等细微视觉偏差** (`src/theme/tokens.ts:37-41`, `src/features/search-results/components/featuring-carousel.tsx:55-66`, `src/features/artist-profile/playback-controls.tsx:48`) — Astra L1 + Fable L1。
-2. **底栏渐隐向上延伸 84 pt，导致底栏上方仍完整可见的内容过早压暗** (`src/app/(tabs)/_layout.tsx:17-26,87-93`) — Astra L2。
-3. **标签栏渐隐组件 `TabBarFade` 及路由配色逻辑直接写在路由布局文件内** (`src/app/(tabs)/_layout.tsx:11-29`) — Fable L2。
-4. **搜索结果页后台重拉失败时用错误页覆盖已有结果，与艺人页行为不一致** (`src/features/search-results/search-results-screen.tsx:50-58`) — Fable L3。
-5. **播放控制每次操作都会取消并失效全部 `catalog` 缓存，触发无关搜索重请求** (`src/hooks/use-catalog-mutations.ts:27-41`, `src/lib/api/query-keys.ts:6-10`) — Astra L3。
-6. **测试助手 `renderApp` 全局关闭 `IS_REACT_ACT_ENVIRONMENT` 且未在事后恢复** (`tests/support/render-app.ts:39-40`) — Astra L4。
-7. **`Icon` 组件将 `ColorValue` 强转为 `string | undefined`，绕过类型检查** (`src/components/ui/icon.tsx:18`) — Fable L5。
+1. **艺人主标题和曲目文字偏粗偏宽，推荐卡文案提前截断，播放和更多图标的比例与色调有偏差** (`src/theme/tokens.ts:37-41`, `src/features/artist-profile/playback-controls.tsx:46-49`) — Astra P3 #5 + Astra P3 #6 + Fable L1。
+2. **标签栏渐隐组件直接写在路由布局文件里** (`src/app/(tabs)/_layout.tsx:11`) — Fable L2。
+3. **搜索结果页后台刷新失败时，会用错误页盖掉已有结果** (`src/features/search-results/search-results-screen.tsx:50`) — Fable L3。
+4. **连续写入并刷新均失败时，整份缓存回滚可能恢复未保存的状态** (`src/hooks/use-catalog-mutations.ts:32`, `src/hooks/use-catalog-mutations.ts:26-35`) — Astra P3 #3 + Fable L4。
+5. **`Icon` 把 `ColorValue` 强转成 `string`** (`src/components/ui/icon.tsx:18`) — Fable L5。
+6. **播放操作使全部目录缓存失效，触发无关搜索请求** (`src/hooks/use-catalog-mutations.ts:38-42`) — Astra P3 #4。
+7. **测试未覆盖关闭随机播放和再次点击当前歌曲暂停** (`tests/artist-profile.test.tsx:117-126`) — Astra P3 #7。
 
 COUNTS: H=0 M=2 L=7

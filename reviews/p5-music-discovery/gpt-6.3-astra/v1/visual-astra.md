@@ -1,64 +1,36 @@
-## Coverage
-- 对照了 `reference/` 和 `rendered/` 下的 `screen-1-search-home.png`、`screen-2-search-results.png`、`screen-3-artist-profile.png`，看了 `compare/` 的 3 张总览，逐一核对了 11 张局部对比图与原图的对应区域，覆盖全部 16 个组件。
-- 在 393 × 852 pt 视口的 3× 原图上量取边界、间距、文字可见范围、图标轮廓和封面特征，采样色块与渐变。下文均为参考图 → 候选图，长度按原图像素除以 3 换算为 pt，文字宽度指可见字形宽度。排除系统状态栏、底部指示条和字体栅格化差异。
+三屏的主要布局接近参考，但首页封面过度裁切、底栏图标及渐隐、歌手操作行和播放量排版仍有明显差异。三张候选截图还共同出现了参考没有的 52×52 pt 蓝色齿轮浮层，遮住首页相机及结果页 Cancel；源码中未发现该浮层的实现，因此未将其归为候选代码缺陷。
 
-## Findings
+Full review comments:
 
-### High
-None.
+- [P2] 恢复 Start browsing 四张卡片的封面取景比例 — src/screens/search-home.tsx:17-17
+  对照 `s1-start-browsing.png`，四张倾斜封面的内部图案均被放大约 40%。例如 Podcasts 封面中圆形字母的宽度从参考的约 7 pt 增至 10.3 pt，Music 和 Live Events 的人物面部被右边缘大幅裁掉，Audiobooks 也少显示了部分插画。应调整 `compactTile.art` 的取景范围，在保留倾角和卡片边界的同时恢复完整构图。此外，分区标题宽约 127.7 pt，参考为 131 pt；Music 和 Podcasts 标签分别宽约 2 和 2.7 pt。
 
-### Medium
-1. **[Screen 1 layout & canvas] 三屏右上角多了悬浮齿轮** (`compare/s1-header-search.png`, `compare/s2-header-chips.png`, `compare/s3-hero-header.png`, `src/screens/search-home.tsx:48`, `src/screens/search-results.tsx:112`)
-   - **Evidence**: 三张候选图在 x=331、y=59 pt 都有直径 52 pt 的蓝色齿轮按钮。首页原有的 24 × 20 pt 相机和结果页宽 38.3 pt 的 Cancel 都被完全遮住，艺人页同一处原本只有肖像。源码行号对应被遮住的控件，未定位到齿轮来源。
-   - **Impact**: 前两屏看不到右侧操作，第三屏肖像上多了一块醒目的蓝色圆形浮层。
+- [P2] 恢复 Browse all 年度封面的完整数字构图 — src/screens/search-home.tsx:18-18
+  对照 `s1-browse-all-tabs.png`，两张年度卡片的倾斜封面均放大约 65%，导致参考中可辨认的连续数字及右侧条纹只剩局部。以左卡数字 0 的内孔为例，参考宽约 7.7 pt，候选约 12.7 pt，中心还向右上方偏移约 8、19 pt。应重新调整 `largeTile.art` 的缩放和定位。左卡标题也从参考的 100 pt 增宽至 103.3 pt，右卡第二行增宽约 2.4 pt。
 
-2. **[Start browsing grid] 四张斜封面都放大裁切** (`compare/s1-start-browsing.png`, `src/screens/search-home.tsx:17`, `src/screens/search-home.tsx:27`, `src/screens/search-home.tsx:139`)
-   - **Evidence**: 对齐四张封面内部的相同图案后，候选图的局部比例约为参考图的 1.41–1.44 倍。Music 和 Podcasts 的人脸向右裁掉，Audiobooks 的插画只露出局部，Live Events 的歌手接近画面边缘。分区标题宽 131 → 127.7 pt，Music 和 Podcasts 标签分别宽了 2 和 2.4 pt。
-   - **Impact**: 卡片保留了原有排列，但右下角少了能辨认人物和封面的细节。
+- [P2] 还原底部导航的图标轮廓、标签间距和渐隐效果 — src/app/(tabs)/_layout.tsx:20-28
+  三屏共用的底栏与 `s1-browse-all-tabs.png` 不符：Home 多出烟囱和实心门，Search 缺少镜片内的白色圆点，Your Library 从三条简洁书脊变成带细节的书本，宽度由 20.3 pt 增至 23.3 pt。四个标签整体上移约 4.3 pt，压缩了图文间距。渐隐也未匹配参考：在歌手页 y=770 pt 处，第五首歌的标题亮部约为 `#4C4A4D`，参考为 `#393939`，且底栏背景为 `#141115` 而非该页的 `#111111`。应匹配各图标轮廓、下调标签并按页面校准渐变。
 
-3. **[Browse all] 年份图案被放大并上移** (`compare/s1-browse-all-tabs.png`, `src/screens/search-home.tsx:18`, `src/screens/search-home.tsx:27`, `src/screens/search-home.tsx:155`)
-   - **Evidence**: 两张卡上数字 0 的内孔都从约 8 × 9 pt 变为约 13 × 15 pt，中心从 y≈729 移到 y≈710 pt。上方的 2 被裁掉，右侧弧线和条纹也只剩一部分。右卡第二行 Podcasts 宽 64.7 → 67.7 pt。
-   - **Impact**: 两张卡的年份都难以连起来读，封面图案显得残缺。
+- [P2] 放大歌手操作行的随机播放图标并恢复白色更多按钮 — src/screens/artist-profile.tsx:61-66
+  对照 `s3-actions-tabs.png`，随机播放图标的可见轮廓仅约 20×15.7 pt，参考为 22.7×20 pt；候选的交叉线更细，箭头由空心折线变成实心三角。旁边的更多按钮也由参考的白色变成 `#AAAAAA`，削弱了操作层级。应匹配参考的随机播放轮廓，并为歌手操作行单独设置白色圆点。
 
-4. **[Bottom tab bar] 选中图标变空心，标签上移，渐变提前结束** (`compare/s1-browse-all-tabs.png`, `compare/s2-results-list.png`, `compare/s3-popular-tracks.png`, `src/app/(tabs)/_layout.tsx:21`, `src/app/(tabs)/_layout.tsx:28`, `src/app/(tabs)/_layout.tsx:45`, `src/app/(tabs)/_layout.tsx:54`)
-   - **Evidence**: 三屏的 Search 都少了放大镜内的白色实心圆。Home 多了烟囱和实心门，宽 20 → 22.3 pt。Your Library 从两条竖线和一个斜顶轮廓变成四本书，宽 20 → 23 pt。四个标签顶边从 y≈806 移至约 802 pt。艺人页底色从 #111111 变为 #141115，在 y=792–800 pt，第五行播放次数区域的红通道峰值从 26 降到背景值 20。
-   - **Impact**: 当前页标记不再有白色圆心，图标和文字挨得更近。底部渐变更早盖住了末行内容。
+- [P2] 收紧 Popular 播放量排版并恢复视频和更多图标的层级 — src/screens/artist-profile.tsx:89-97
+  对照 `s3-popular-tracks.png`，播放量数字明显偏宽：第二行从参考的 64.7 pt 增至 74.3 pt，第三行含 Video 的副标题从 129.3 pt 增至 140.7 pt。第三行视频图标仅约 10.7×8.3 pt，参考为 12×10.7 pt，分隔点与数字之间也额外留白。各行更多按钮则从约 `#7F7F7F` 提亮至 `#AAAAAA`。应校准数字字体和字距、视频前缀间距及列表专用的圆点颜色。
 
-5. **[Listener count & action row] 随机播放图标缩小，更多按钮变灰** (`compare/s3-actions-tabs.png`, `src/screens/artist-profile.tsx:61`, `src/screens/artist-profile.tsx:66`, `src/components/track-menu.tsx:44`)
-   - **Evidence**: 随机播放的可见轮廓从 22.7 × 20 pt 缩至 20 × 15.7 pt，交叉曲线变细，开口箭头变成实心三角。Follow 右侧三个点的中心颜色从 #FFFFFF 变为 #AAAAAA。
-   - **Impact**: 随机播放图标显得扁小，更多按钮也没有参考图醒目。
+- [P3] 校准 Discover 分区标题与首张卡片的文字宽度 — src/screens/search-home.tsx:167-167
+  对照 `s1-discover.png`，分区标题的可见宽度约 214 pt，参考为 216.7 pt；首张卡片的 `Music for you` 标签则从参考的约 77.3 pt 增至 80.7 pt，使文字右侧留白减少。应分别校准标题和卡片标签的字体度量，保留现有三列卡片构图。
 
-6. **[Popular tracks list] 播放次数横向拉宽，视频标记缩小** (`compare/s3-popular-tracks.png`, `src/screens/artist-profile.tsx:92`, `src/screens/artist-profile.tsx:204`, `src/screens/artist-profile.tsx:225`, `src/components/track-menu.tsx:44`)
-   - **Evidence**: 前两行播放次数宽 72.3 → 77 pt、64.7 → 74.3 pt。第三行视频图标从 12 × 10.7 pt 缩到 10.7 × 8.3 pt，分隔点至数字的空隙从约 3 增至 8 pt，整行副标题右端从 x=231.3 延至 243.7 pt。Winter Wonderland 标题宽 141.7 → 137.7 pt，前三行右侧三个点由约 #808080 变为 #AAAAAA。
-   - **Impact**: 第二、三行数字所占的宽度明显增加，视频标记更弱，行尾菜单更亮。
+- [P3] 恢复搜索结果艺人认证勾的浅色前景和关注按钮高度 — src/screens/search-results.tsx:30-37
+  对照 `s2-artist-event.png`，蓝色认证徽章内部的勾在候选中透出 `#141115` 深色背景，参考则为浅蓝色亮勾，实测亮部达到 `#9DECFF`。同时该行 Follow 外框仅高 32 pt，参考约 34 pt。应使用带独立浅色勾的徽章，并为搜索结果行设置对应的按钮高度，避免改变歌手页的 32 pt 按钮。
 
-### Low
-1. **[Discover something new] 标题略紧，首张卡的标签更宽** (`compare/s1-discover.png`, `src/screens/search-home.tsx:139`, `src/screens/search-home.tsx:167`)
-   - **Evidence**: 分区标题宽 216.7 → 213.7 pt。Music for you 宽 77.3 → 80.7 pt，文字右端从 x=106.3 延至 110 pt。
-   - **Impact**: 标题略短，第一张卡的标签离右边缘更近。
+- [P3] 恢复活动行圆形添加图标的加号比例与笔画 — src/components/library.tsx:49-53
+  对照 `s2-artist-event.png`，候选圆形添加图标内部的加号横臂仅宽约 7 pt，参考约 9.3 pt，外圈和十字笔画也更细，圆内留白因此增大。应调整 `SaveButton` 的图标轮廓和笔重；同一图标差异也出现在下方混合结果列表中。
 
-2. **[Sticky search header & filter chips] 最后一枚筛选标签多露出半个字母** (`compare/s2-header-chips.png`, `src/screens/search-results.tsx:166`, `src/screens/search-results.tsx:168`)
-   - **Evidence**: Profiles 在视口内的可见字宽从 28.7 增至 32 pt。参考图在 l 后截断，候选图还能看到部分 e。
-   - **Impact**: 筛选栏右边缘的文字截断位置略有不同。
+- [P3] 校准 Featuring Laufey 的标题字距和歌单截断位置 — src/screens/search-results.tsx:177-181
+  对照 `s2-featuring.png`，分区标题从参考的 148.7 pt 收窄至 144.3 pt，而 `This Is Laufey` 标签从 79.7 pt 增宽至 83.3 pt。第三张歌单的第二行因此提前截断为 `presents Best P…`，参考仍能显示 `presents Best Po…`。应调整标题和歌单文字的字体度量及可用宽度，使两行截断位置一致。
 
-3. **[Top artist result row] 认证勾变暗，关注按钮稍矮** (`compare/s2-artist-event.png`, `src/screens/search-results.tsx:31`, `src/components/library.tsx:89`)
-   - **Evidence**: 蓝色徽章内的浅色勾变成深色镂空，勾内采样从浅蓝 #9DECFF 变为背景色 #141115。Follow 外框高 34 → 32 pt，宽度基本不变。
-   - **Impact**: 认证勾的明暗关系反转，关注按钮上下留白略少。
+- [P3] 对齐混合搜索结果的封面边角和更多按钮位置 — src/screens/search-results.tsx:63-72
+  对照 `s2-results-list.png`，参考前三行封面呈直角，候选额外裁圆，尤其 `Lover Girl` 左上角首行可见图像向内缩约 3 pt。歌曲行的更多按钮中心也从参考的 x≈327.3 pt 移至 x≈324.2 pt，且圆点由约 `#B5B2B5` 变暗为 `#AAAAAA`。应按结果类型匹配封面边角，并将歌曲更多按钮向右移约 3 pt、恢复其灰度。
 
-4. **[Upcoming event row] 圆形加号偏细，场馆名略靠右** (`compare/s2-artist-event.png`, `src/components/library.tsx:49`, `src/components/library.tsx:68`, `src/components/library.tsx:80`)
-   - **Evidence**: 圆形加号的可见直径约 17 → 15 pt，按相同亮度阈值量得笔画面积约 94 → 66 pt²。结果列表共用的加号也有同一差异。Madison 的起点从 x=120.3 移到 122.7 pt。
-   - **Impact**: 行尾加号更轻，分隔点和场馆名之间稍松。
-
-5. **[Featuring Laufey carousel] 标题宽度变化，第三张说明提早截断** (`compare/s2-featuring.png`, `src/screens/search-results.tsx:177`, `src/screens/search-results.tsx:181`)
-   - **Evidence**: Featuring Laufey 宽 148.7 → 144.3 pt，This Is Laufey 宽 79.7 → 83.3 pt。第三张说明第二行从 `presents Best Po…` 变为 `presents Best P…`。
-   - **Impact**: 分区标题更紧，封面下的文字更占横向空间，末张少显示一个字母。
-
-6. **[Mixed results list] 封面圆角更明显，歌曲菜单偏左** (`compare/s2-results-list.png`, `src/screens/search-results.tsx:63`, `src/screens/search-results.tsx:182`, `src/components/library.tsx:77`, `src/components/track-menu.tsx:44`)
-   - **Evidence**: 前三张封面从近直角变为可见圆角，首张和第三张顶边左端各缩进约 3 pt。两首歌的三点菜单中心从 x≈327.3 移至 324.2 pt，颜色从约 #B5B2B5 变为 #AAAAAA。From The Start 和 Best Laufey songs 的标题分别宽了 2.4 和 2.6 pt，歌曲副标题中 Laufey 的起点从 x=117.7 移至 120 pt。
-   - **Impact**: 封面边角更圆，菜单和加号之间的空隙变大，部分文字略宽。
-
-7. **[Full-bleed artist hero] 大标题末尾的 y 变成弯钩** (`compare/s3-hero-header.png`, `src/screens/artist-profile.tsx:202`)
-   - **Evidence**: 参考图的 y 沿斜线直落，候选图向左回弯。在 y=300 pt 以下，白色尾部的可见宽度从 11.3 增至 15.3 pt。
-   - **Impact**: Laufey 的整体位置接近，但末字母的轮廓不同。
-
-COUNTS: H=0 M=6 L=7
+- [P3] 匹配歌手大标题的字形及末尾 y 的笔画轮廓 — src/screens/artist-profile.tsx:202-202
+  对照 `s3-hero-header.png`，候选的 Laufey 虽然整体宽度接近参考，但末尾 y 使用了向左回钩的粗弧形下伸笔画，参考为斜直收尾。在 y=300 pt 处，该笔画的水平覆盖宽度约 15.3 pt，参考仅 8.7 pt；中间 u 和 f 的位置也向右偏约 2–3 pt。应选用更接近参考的展示字体和字距，而不是整体缩放标题。

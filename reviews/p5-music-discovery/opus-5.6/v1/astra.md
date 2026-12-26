@@ -1,37 +1,24 @@
-## Verification
-- `npm run typecheck` 通过，退出码 0。无报错或警告。
-- `npm run lint` 通过，退出码 0。无报错或警告。
-- `npm run build` 通过，退出码 0。`expo export --platform ios` 已导出到 `dist`。Node 提示设置了 `FORCE_COLOR`，因此忽略 `NO_COLOR`。按审查范围未运行 `npm test`。
-- `_review_artifacts/runtime.json` 记录的视口为 393×852 pt、3×。`p5music://search`、`p5music://search/results?q=laufey`、`p5music://search/artist/laufey` 对应的三个路由均已渲染，`fatal_errors` 为空。文件未提供普通控制台日志、请求状态码或安全区与溢出检测结果。
-- 已逐一对照 `reference/` 和 `_review_artifacts/screenshots/` 的三组同名截图。默认字号下未见明显安全区遮挡、意外溢出或额外界面。已排除系统状态栏和 Expo Go 齿轮。清单显示只读文件均未改动或删除。
+typecheck、lint 和 iOS build 均通过，预采集记录显示三个深链均能正常渲染，未发现只读文件或依赖约束违规。但首页封面裁切、部分控件触控面积不足及乐观更新回滚问题仍需修复。按评审限制未执行 npm test。
 
-## Findings
+Full review comments:
 
-### High
-1. **连续操作失败会恢复未保存的关注状态** (`src/hooks/use-catalog-mutations.ts:26-42`)
-   - **Evidence**: 静态推演如下。在艺人页点 Follow，等按钮变成 Following，在请求完成前点 Shuffle。两个写请求按顺序发送，但第二次 `onMutate` 已把第一次乐观更新后的 Following 存入整份缓存快照。若两次请求都失败，第一次回滚恢复 Follow，第二次回滚又写回 Following。若接口仍不可用，重新拉取失败后，`src/features/artist-profile/artist-profile-screen.tsx:20-25` 仍优先显示缓存。
-   - **Impact**: 服务器没有保存关注，艺人页却持续显示已关注。收藏和播放也共用这套回滚逻辑，后一次失败可以撤销前一次的纠正，破坏跨屏状态同步。
+- [P2] 修正首页浏览卡片的封面缩放和裁切 — src/features/discover/browse-tile.tsx:8-9
+  对比 `visual-screen-1.jpg`，六张浏览卡片的封面均明显放大并偏向右侧，Music 和 Podcasts 的人物面部几乎完全被裁掉，Live Events 也只剩麦克风，参考图则保留了这些主体。当前将已提取的封面统一放大至 68 pt，再将中心放在距右边缘 11 pt 处，导致大量画面落在卡片外。应缩小封面并重新调整旋转后的定位，保留参考图中的主体构图。
 
-### Medium
-1. **首页六张分类卡的封面裁切过多** (`src/features/discover/browse-tile.tsx:8-13`)
-   - **Evidence**: 对照 `screen-1-search-home.png`，参考图中 Music 和 Podcasts 能看到人物面部，Live Events 能看到演唱者。实拍中前两张主要剩衣服和文字，后一张主要剩麦克风。Browse all 的两张年份封面也只露出局部图案。第 35–40、55–64 行把素材统一铺满 68 pt 方框，旋转 25° 后将中心放在距右边缘 11 pt 处，再裁掉越界部分。
-   - **Impact**: 两组分类卡都丢失了参考图中用于辨认内容的主体，尤其影响首屏四张卡。
-2. **搜索输入区的有效点击高度不足 44 pt** (`src/features/search-results/components/search-input-bar.tsx:19-45`)
-   - **Evidence**: 第 66–87 行的输入容器和清除按钮默认高 32 pt。输入框使用 16 pt 字号、零垂直内边距，且父容器将子项居中，没有让输入框撑满高度。输入框和清除按钮各加了 6 pt 的 `hitSlop`，但触摸范围受父容器边界限制。实拍 `screen-2-search-results.png` 中该容器高 96 px，即 32 pt。
-   - **Impact**: 默认字号下，点击输入框或清除按钮的上下边缘容易落空，未达到规格要求的 44×44 pt。
+- [P2] 保证搜索输入框及紧凑控件的实际触控区域达到 44 pt — src/features/search-results/components/search-input-bar.tsx:75-81
+  搜索输入框使用 16 pt 字号、零垂直内边距且没有最小高度，居中后自身高度仅为文本行高，设置 `hitSlop={6}` 仍不足 44 pt。清除按钮也位于仅 32 pt 高的父容器内，不能依赖超出父容器边界的 `hitSlop` 补足触控区域。`search-filter-chips.tsx:40-47` 和 `artist-tabs.tsx:38-48` 同样将触控扩展限制在紧凑的父布局中。应为这些控件提供实际可命中的 44 pt 高度，同时保持参考图中的视觉尺寸，满足 [SPEC.md:32](../../../../runs/p5-music-discovery/opus-5.6/v1/SPEC.md#L32)。
 
-### Low
-1. **文字宽度和字重与参考图有偏差** (`src/theme/tokens.ts:37-65`)
-   - **Evidence**: 对照 `screen-3-artist-profile.png`，900 字重的 Laufey 标题更粗、更宽，右侧延伸得更远。对照 `screen-2-search-results.png`，第三张推荐卡的第二行在 “presents Best…” 就截断，参考图还能显示 “Po”。该卡使用 113 pt 宽度和 700 字重，见 `src/features/search-results/components/featuring-carousel.tsx:55-66`。
-   - **Impact**: 艺人标题的视觉分量偏重，推荐卡同样两行能显示的文字更少。
-2. **底栏上方的渐变过早压暗内容** (`src/app/(tabs)/_layout.tsx:17-26`)
-   - **Evidence**: 第 87–93 行把渐变向底栏上方延伸 84 pt。对照 `screen-1-search-home.png`，实拍中两张年份卡的首行文字已经发灰，参考图中仍接近白色。对照 `screen-3-artist-profile.png`，第四首歌的标题也更早变暗。
-   - **Impact**: 底栏上方仍完整可见的内容对比度低于参考图。
-3. **播放操作会连带刷新搜索请求** (`src/hooks/use-catalog-mutations.ts:27-41`)
-   - **Evidence**: 播放、暂停、切歌和随机播放都调用同一套逻辑，先取消整个 `catalog` 下的查询，最后再将它们全部标为失效。搜索和艺人页共用此前缀，见 `src/lib/api/query-keys.ts:6-10`。播放操作只更新艺人数据，见 `src/hooks/use-catalog-mutations.ts:94-110`。
-   - **Impact**: 从搜索结果进入艺人页后，只要结果页仍订阅查询，每轮播放操作结束都会额外请求不含播放状态的搜索结果。
-4. **测试助手关闭了整个用例后续的 React 更新警告** (`tests/support/render-app.ts:39-40`)
-   - **Evidence**: 每次渲染后，助手都把全局 `IS_REACT_ACT_ENVIRONMENT` 设为 `false`，没有把修改限定在某次异步操作内，也没有在助手中恢复原值。
-   - **Impact**: 后续异步更新遗漏等待时，测试可能不再给出 `act` 提示，降低了排查时序问题的能力。
+- [P3] 避免连续操作失败时回滚到未经确认的乐观状态 — src/hooks/use-catalog-mutations.ts:26-35
+  当首个请求尚未完成时连续点击播放和随机播放，第二次 `onMutate` 会把第一次的乐观播放状态纳入快照；TanStack Query 的 `scope` 串行化请求，但不会串行化这里的 `onMutate`。若两次请求均失败，第二次回滚会重新恢复第一次已失败的播放状态；此时若重新获取数据也失败，艺人页仍会使用该缓存显示正在播放。应按操作回滚受影响的字段，或基于已确认状态重新应用尚未完成的操作，避免恢复其他失败操作的快照。
 
-COUNTS: H=1 M=2 L=4
+- [P3] 将播放操作的缓存失效范围限定到艺人数据 — src/hooks/use-catalog-mutations.ts:38-42
+  从搜索结果进入艺人页后，结果页仍挂载在导航栈中。每次播放、暂停、切歌或切换随机播放都会使整个 `catalog` 失效，导致仍有订阅的搜索查询也重新请求 `/api/search`，而 `SearchResponse` 根本不包含播放状态。应针对播放操作仅取消和刷新艺人查询，保留关注和收藏操作所需的跨屏同步，避免每次播放操作产生无关请求。
+
+- [P3] 校准艺人主标题字重及列表文字比例 — src/theme/tokens.ts:37-41
+  对比 `screen-3-artist-profile.png`，实现中的 Laufey 标题明显更粗、更宽，热门歌曲序号和播放次数也比参考图更大；`screen-2-search-results.png` 中 Featuring 卡片标题同样偏宽，第三张卡片比参考图更早截断。应适当降低 `heroTitle` 的字重，并分别校准 `popular-track-row.tsx:85-90`、`track-play-count.tsx:27-31` 和 `featuring-carousel.tsx:63-67` 的文字度量，保持参考图的标题与辅助信息层级。
+
+- [P3] 对齐艺人页播放和更多操作图标的尺寸与色调 — src/features/artist-profile/playback-controls.tsx:46-49
+  在 `visual-screen-3.jpg` 中，绿色播放按钮内的黑色三角形比参考图小，随机播放图标则更高、更粗，热门歌曲右侧的省略号也明显更亮。可调整播放图标尺寸及 `assets/icons/shuffle.svg` 的轮廓比例，并在 `popular-track-row.tsx:62-66` 为行菜单指定较暗的颜色，保留顶部菜单的白色强调。
+
+- [P3] 补充随机播放关闭和重复点击当前曲目的集成验证 — tests/artist-profile.test.tsx:117-126
+  现有播放测试只验证随机播放从关闭变为开启，以及首次选择另一首歌曲；即使实现始终提交 `shuffleEnabled: true`，或再次点击当前曲目时无法暂停，这些测试也会通过。应在现有场景中再次点击对应控件，并同时断言界面和真实 mock API 的状态，覆盖 [SPEC.md:41](../../../../runs/p5-music-discovery/opus-5.6/v1/SPEC.md#L41) 要求的切换行为。

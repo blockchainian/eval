@@ -1,46 +1,27 @@
-## Verification
+typecheck、lint 和 iOS 导出构建均通过，已有验证记录也显示测试通过、三屏正常渲染。仍存在深链参数同步、请求失败后的返回与状态一致性问题，以及触控、动态字体和视觉还原缺陷。
 
-- `npm run typecheck`：通过，退出码 0。
-- `npm run lint`：通过，退出码 0，无警告。
-- `npm run build`：通过，退出码 0，成功导出 iOS bundle。仅有 Node 环境颜色设置警告。
-- `runtime.json`：隐藏检查 4 项通过、1 项跳过。独立模拟器采集确认首页启动、搜索结果页和艺人页路由均正常渲染，错误列表为空。未单独记录三个自定义 URL scheme 的冷启动、控制台日志或安全区溢出检测。
-- 三组参考图和实拍图均已逐一对照。393×852 pt 默认字号下，未见明显安全区冲突。实拍右上角的蓝色齿轮遮挡了相机和 Cancel，源码中未找到对应控件，不计为候选实现缺陷。
-- 清单确认只读文件及 22 张素材均未修改，无禁用依赖。按要求未重新运行 `npm test`，预录检查显示测试套件通过。
+Full review comments:
 
-## Findings
+- [P1] 搜索结果页应同步更新后的深链查询参数 — src/screens/search-results.tsx:78-81
+  `useState(q)` 只在首次挂载时读取路由参数。已打开搜索结果页并输入其他关键词后，如果通过 `p5music://search/results?q=laufey` 更新当前路由的参数而复用页面实例，输入框和 API 请求仍使用旧的 `query`。应在路由查询参数变化时同步搜索状态，并确保预填查询不会保留已弹出的键盘，满足 [SPEC.md:24](../../../../runs/p5-music-discovery/gpt-6.3-astra/v1/SPEC.md#L24) 的深链要求。
 
-### High
+- [P1] 保留艺人资料加载失败时的返回入口 — src/screens/artist-profile.tsx:152-157
+  通过艺人深链直接进入页面时，如果资料请求失败，此分支只渲染重试按钮，而返回按钮位于成功加载后才挂载的 `ArtistHeader` 中。此时没有上一层搜索页面可供侧滑返回，用户也无法通过规定的返回入口回到 `/search`。应让返回控件独立于资料加载状态，复用现有的返回或替换路由逻辑，满足 [SPEC.md:29](../../../../runs/p5-music-discovery/gpt-6.3-astra/v1/SPEC.md#L29)。
 
-1. **连续点击播放或随机播放会丢失操作** (`src/screens/artist-profile.tsx:141-176`)
-   - **Evidence**: `play()` 和 Shuffle 回调在点击时根据当前渲染的 `isPlaying`、`shuffleEnabled` 计算目标值。`scope` 只串行执行请求，按钮在请求期间仍可点击。初始 Shuffle 关闭时，第一次响应返回前连续点击两次，两次请求都会发送 `shuffleEnabled: true`。播放按钮及同一首歌曲也存在相同问题。
-   - **Impact**: 两次切换后服务端和界面仍处于开启状态，违反播放、暂停及随机播放的切换要求。
+- [P1] 避免重新验证失败后继续显示过期的关注和收藏状态 — src/components/library.tsx:12-15
+  `useLibraryMutation` 丢弃了 POST 返回的 `isFollowing` 或 `isSaved`，完全依赖后续 GET 刷新缓存。若写入成功但重新请求失败，React Query 会保留旧数据，而搜索页仅在 `ListEmptyComponent` 中显示错误（`search-results.tsx:139-149`），艺人页也只在没有数据时处理错误。用户会继续看到错误的关注或收藏状态，再次点击甚至会撤销已经成功的操作。应利用写入响应同步相关缓存，并让重新验证失败在已有数据时也可见，符合 [SPEC.md:26-29](../../../../runs/p5-music-discovery/gpt-6.3-astra/v1/SPEC.md#L26-L29)。
 
-2. **关注和收藏成功后，刷新失败会留下错误状态** (`src/components/library.tsx:9-16`)
-   - **Evidence**: mutation 丢弃 POST 返回的 `isFollowing`、`isSaved`，完全依赖 `invalidateQueries` 重新获取数据。刷新失败时旧缓存仍然保留。`src/screens/search-results.tsx:136-145` 只在列表为空时展示错误，`src/screens/artist-profile.tsx:151-158` 只在没有缓存数据时展示错误。已有内容的页面因此会继续显示旧状态。
-   - **Impact**: 服务端已经完成关注或收藏，界面却仍显示未关注或未收藏。用户再次点击还会把服务端状态反向切换，破坏跨页面同步。
+- [P2] 为搜索控件和重试按钮提供实际的 44×44 pt 点击区域 — src/screens/search-results.tsx:164-168
+  统一设置 `hitSlop={8}` 仍不能保证 [SPEC.md:32](../../../../runs/p5-music-discovery/gpt-6.3-astra/v1/SPEC.md#L32) 要求的最小点击区域。搜索输入框本身只有 32 pt 高，清除按钮和筛选按钮也受 32 pt 高的父容器限制（`search-results.tsx:159-168`）；错误页的 Retry 文字行高只有 21 pt，即使上下各扩展 8 pt 也只有 37 pt。应扩大实际交互容器，并在其中保持参考图所示的视觉尺寸。
 
-### Medium
+- [P2] 让艺人页操作栏和播放统计适应动态字体 — src/screens/artist-profile.tsx:206-213
+  在 393 pt 宽度下，操作栏扣除固定按钮、间距及内边距后，留给关注按钮的空间只有约 121 pt。启用较大的辅助功能字号后，`Following` 会把右侧播放按钮挤出屏幕；同样，`styles.count`（第 225 行）将视频标记、播放次数和收藏图标固定在不可换行的横排中，放大后会侵入曲目菜单区域。应为这些区域提供可换行或自适应布局，而不是仅依赖默认字体缩放，见 [SPEC.md:32](../../../../runs/p5-music-discovery/gpt-6.3-astra/v1/SPEC.md#L32)。
 
-1. **部分控件的有效点击区域不足 44×44 pt** (`src/screens/search-results.tsx:95-113`)
-   - **Evidence**: `src/screens/search-results.tsx:159-167` 将输入框高度设为 32 pt，清除按钮为 35×32 pt。输入框没有 `hitSlop`，清除按钮也受父容器边界限制。第 143 行的 Retry 使用 21 pt 行高，即使加上 `src/components/button.tsx:8` 的上下各 8 pt，仍只有 37 pt。
-   - **Impact**: 搜索输入、清除和错误恢复操作未满足明确规定的最小点击区域。
+- [P2] 向 VoiceOver 提供热门曲目的播放和收藏信息 — src/screens/artist-profile.tsx:84-88
+  曲目按钮显式使用 `accessibilityLabel={track.title}`，使 VoiceOver 将整行作为仅包含曲名和选中状态的单个元素读取。行内的排名、播放次数、视频标记以及收藏后出现的绿色勾选都无法通过该元素获知，尤其无法直接确认跨页同步的收藏结果。应通过动态标签或 `accessibilityValue` 暴露这些信息，并保留独立的更多操作按钮，见 [SPEC.md:32](../../../../runs/p5-music-discovery/gpt-6.3-astra/v1/SPEC.md#L32)。
 
-2. **首页分类封面放大过度，主体被裁掉** (`src/screens/search-home.tsx:17-28`)
-   - **Evidence**: 对照两张 `screen-1-search-home.png`，实拍中 Music 封面的人脸、Podcasts 封面的文字及 Live Events 的演唱者均被明显裁切。底部两张年度卡片也有同样问题。代码将已裁切的素材放入 56 或 64 pt 的正方形，再旋转并移出卡片边界。
-   - **Impact**: 六张分类卡片的封面构图与参考图明显不同，部分主体难以辨认。
+- [P2] 减少首页分类卡片封面的二次裁切 — src/screens/search-home.tsx:17-18
+  对比两张 `screen-1-search-home.png`，实现中的 Music、Podcasts 和 Live Events 封面主体明显被右缘截断，Browse all 的两张年度封面也只剩局部图案。提供的素材本身已经是裁切后的图片，再使用负 `right` 偏移、旋转及父容器裁切会进一步损失内容。应调整两套卡片的封面尺寸和定位，使可见主体比例接近参考图，同时继续使用原始素材，见 [SPEC.md:9-11](../../../../runs/p5-music-discovery/gpt-6.3-astra/v1/SPEC.md#L9-L11)。
 
-3. **大字号下艺人页的横向布局会溢出** (`src/screens/artist-profile.tsx:206-225`)
-   - **Evidence**: 控制栏固定排列五个控件和间距，Following 文本增长时没有换行或收缩策略。歌曲播放量区域同样使用不换行的横向布局，视频标记、播放量及收藏图标共用有限宽度，第 89–98 行没有为文本设置收缩或换行。
-   - **Impact**: 放大 Dynamic Type 后，控制栏可能超出屏幕，带视频标记的播放量会侵入右侧菜单区域。默认字号截图未覆盖这一状态。
-
-4. **VoiceOver 无法读出热门歌曲的完整信息** (`src/screens/artist-profile.tsx:84-100`)
-   - **Evidence**: 整行按钮显式设置 `accessibilityLabel={track.title}`，覆盖了子元素组合出的可访问名称。排名、播放量、视频标记和收藏状态均未提供其他可访问描述，`accessibilityState.selected` 只表示当前曲目。
-   - **Impact**: VoiceOver 用户可以选择歌曲，但无法从歌曲行获知视觉界面提供的播放量、视频及收藏信息。
-
-### Low
-
-1. **底部导航和部分操作图标与参考图有细微差异** (`src/app/(tabs)/_layout.tsx:27-54`)
-   - **Evidence**: 三组截图中，Search 缺少参考图放大镜内部的实心圆，Your Library 使用了书本图标，Home 的轮廓也不同，标签位置略高。`src/components/track-menu.tsx:43-44` 还将所有菜单圆点统一设为 `#aaa`，与艺人页参考图中白色的头部菜单和较暗的歌曲菜单有差异。
-   - **Impact**: 导航结构及操作仍然清晰，但图标轮廓和视觉层级未完全还原。
-
-COUNTS: H=2 M=4 L=1
+- [P3] 对齐底部导航图标轮廓和选中态 — src/app/(tabs)/_layout.tsx:43-46
+  三张渲染截图中，Home 使用带外伸屋檐的房屋，Your Library 使用多本书的轮廓，Search 则是普通加粗放大镜；参考图分别为简洁房屋、三条竖线组成的书库，以及带内圈的选中放大镜。标签位置也略高于参考图。建议统一调整这组图标的轮廓、选中态和垂直间距，保持现有导航结构，见 [SPEC.md:9-15](../../../../runs/p5-music-discovery/gpt-6.3-astra/v1/SPEC.md#L9-L15)。

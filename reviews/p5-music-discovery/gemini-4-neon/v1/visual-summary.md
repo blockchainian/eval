@@ -29,7 +29,7 @@ None.
 
 ## Low
 
-1. **Screen 1 layout & canvas** — 剔除 Expo Go 蓝色齿轮后，首页各区块纵向节奏存在约 4–7 pt 偏移（画布色 `#141115` 与 16 pt 边距一致）。 (fable)
+1. **Screen 1 layout & canvas** — 剔除 Expo Go 蓝色齿轮后，首页各区块纵向节奏存在约 4–7 pt 偏移（画布色 `#141115` 与 16 pt 边距一致）。 (astra, fable)
 2. **Top bar & avatar** — 头像内 `A` 偏粗，`Search` 标题右移约 4 pt、下移约 2 pt。 (astra, fable)
 3. **Search entry bar** — 白色搜索条矮 2 pt（48→46 pt），放大镜偏小（21→16 pt），占位文字偏左约 4 pt 且字重偏粗。 (astra, fable)
 4. **Upcoming event row** — 日历块底色 `#211E21`→`#242126`、圆角 4→6 pt，`12` 字宽更松，标题偏粗，右侧 `+` 略大并左移约 3 pt。 (astra, fable)

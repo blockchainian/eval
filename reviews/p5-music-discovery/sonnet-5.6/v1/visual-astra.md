@@ -1,71 +1,48 @@
-## Coverage
-- 对照了 `reference/` 和 `rendered/` 下的 `screen-1-search-home.png`、`screen-2-search-results.png`、`screen-3-artist-profile.png`。查看了 `compare/overview-screen-1.png` 至 `overview-screen-3.png`，并逐像素核对了下列 11 张局部图的左右两侧与原图对应区域。
-- 两组原图均为 1179 × 2556 像素。以下按参考图 → 候选图排列，坐标从屏幕左上角起算，像素除以 3 换算为 iOS pt。测量了控件和文字可见边界、间距、图案缩放、截行位置、颜色及渐变。字宽指可见字形总宽，色值取自截图，区域均色按 RGB 求平均。
-- 共检查 16 个组件。**Screen 1 layout & canvas** 的画布底色均为 `#141115`，左右留白均约 16 pt，分区顺序和列数一致。跨屏齿轮合并在首页顶栏，底部遮挡合并在底栏，艺人页操作行引起的整体上移只记一次。
+三屏主体结构、画布配色及多数内容位置接近参考图，但封面裁切、渐变强度、底部导航遮罩和多个组件的排版仍有明显偏差。渲染图还有遮挡关键内容的额外齿轮浮层，尚未达到要求的视觉保真度。
 
-## Findings
+Full review comments:
 
-### High
-1. **[Top bar & avatar] 右上角的蓝色齿轮完全挡住相机和取消文字** (`compare/s1-header-search.png`, `compare/s2-header-chips.png`, `compare/s3-hero-header.png`, `src/features/search-home/search-home-header.tsx:31`, `src/features/search-results/search-header.tsx:123`)
-   - **Evidence**: 三屏同一位置都多了一个带深蓝外圈、白色齿轮和阴影的圆钮，左上角为 (331, 59) pt，直径 52 pt，蓝底采样为 `#0085F9`。首页原有的 24 × 20 pt 白色相机不可见，结果页原宽 38.7 pt 的 **Cancel** 已无法辨读，艺人页同处的照片也被覆盖。首页 **Search** 字宽从 71 增至 74.7 pt。源码引文定位被遮挡的控件，未在 `src/` 定位到齿轮本身。
-   - **Impact**: 前两屏右上角的原有操作都无法从画面中辨认，第三屏多出一个抢眼的悬浮控件。
+- [P2] 移除遮挡三屏右上角内容的蓝色齿轮浮层 — src/features/search-home/search-home-header.tsx:26-32
+  三张渲染图右上角均多出蓝色齿轮浮层，首页实测占据约 `52×52 pt`，完全遮住参考图的 `24×20 pt` 白色相机图标，同时遮挡搜索结果页的 Cancel 和艺人页的肖像。`SearchHomeHeader` 仍声明了相机图标，应排除渲染环境中的额外浮层，恢复三个页面原有的可见内容。
 
-### Medium
-1. **[Start browsing grid] 四张分类封面都放大裁切，人物和标识残缺** (`compare/s1-start-browsing.png`, `src/features/search-home/browse-tile.tsx:22`, `src/features/search-home/browse-tile.tsx:68`)
-   - **Evidence**: 卡片仍约 173 × 64 pt。按封面内部相同图案配准，四张图的局部比例约为原图的 1.42–1.44 倍。比如 **Music** 中 21 pt 宽的区域变为约 29.7 pt，**Live Events** 中 20 pt 宽的区域变为约 28.7 pt。前两张的角标和底部字样被裁掉，人物脸部贴到右边缘，后两张的插图和歌手只剩局部。斜图左下角从圆角变为直角。**Music** 和 **Podcasts** 字宽分别从 41、65 增至 43.3、68.7 pt。
-   - **Impact**: 两列布局仍然对齐，但原本能辨认的整张封面变成了局部特写。
+- [P2] 将底部导航渐变向上延伸并恢复图标轮廓 — src/app/(tabs)/_layout.tsx:27-33
+  当前渐变仅覆盖导航栏自身，从约 `y=768 pt` 才开始压暗内容。参考图在此之前已明显淡出，结果页 Santa Baby 标题区域的峰值亮度约为 41/255，实现为 142/255；艺人页第五行也清晰穿过导航图标。应扩大渐变覆盖范围并调整透明度。此外，Home 多出烟囱且轮廓不同，Library 最后一册缺少斜顶，Search 内圆由约 `9.3 pt` 缩至 `7 pt`，Create 由 `22 pt` 缩至 `18.7 pt`，标签整体上移约 `2.3 pt`。
 
-2. **[Discover something new] 三张竖图下半部的黑色渐变过重** (`compare/s1-discover.png`, `src/features/search-home/discover-card.tsx:18`, `src/features/search-home/discover-card.tsx:40`)
-   - **Evidence**: 在 y=570–592 pt，左卡 x=24–118 pt 的均色从 `#504540` 变为 `#38312D`，右卡 x=272–367 pt 从 `#5F5338` 变为 `#433A27`。在 y=616–622 pt，同一左卡区域从 `#463A32` 变为 `#1D1814`，中卡 x=147–244 pt 从 `#201612` 变为 `#0D0907`。三张卡的白字都更宽，**Music for you** 从 77.3 增至 84.3 pt，后两张分别增加 2 和 3 pt。
-   - **Impact**: 鞋子、衣裙和草地等细节在标题周围明显变暗，白字更突出，首张标题也更贴近右边。
+- [P2] 修正 Start browsing 四张倾斜封面的过度裁切 — src/features/search-home/browse-tile.tsx:68-77
+  四张分类卡的封面内容均明显放大，人物、文字和插画在右侧被截去更多。例如 Podcasts 封面中 GOOD 的首个 O 从约 `7×7 pt` 放大至 `10.3×10.3 pt`，人物面部也被切掉一部分；Music 左上角标志消失，Live Events 的人物只剩局部。应调整 `shortArtwork` 的图片适配和裁切范围，恢复参考图中可见的封面内容及圆角。
 
-3. **[Browse all] 年度封面下移并被裁切，第二行标题没有随背景变暗** (`compare/s1-browse-all-tabs.png`, `src/features/search-home/browse-tile.tsx:35`, `src/features/search-home/browse-tile.tsx:78`)
-   - **Evidence**: 两张斜图的上端都从 y≈701 移到约 707 pt，顶角变尖，放大的年份图案在上缘被截断，右下方露出的条纹更少。左图中同一段数字图案宽约 14 → 20.3 pt。卡片左上角首行的内缩约 3 → 5 pt。**2025 in Music** 字宽从 100 增至 104.7 pt。右卡第二行 **Podcasts** 从 65.3 增至 68.7 pt，笔画从带底色的浅灰绿变为纯白，文字区域最亮处由 `#E8F5C3` 变为 `#FFFFFF`。
-   - **Impact**: 两张卡片露出的年度图案更少，右卡两行标题的明暗层次消失。
+- [P2] 减弱 Discover 卡片底部过重的黑色蒙层 — src/features/search-home/discover-card.tsx:17-23
+  三张卡片上部画面与参考图基本一致，但下半部被额外压暗。第一张卡片在 `x=31–108 pt、y=614–624 pt` 的平均 RGB 从参考图的 `(76,63,53)` 降至 `(31,26,22)`，裤腿和座椅细节明显消失，另外两张也有相同现象。应减弱当前终点不透明度为 0.65 的渐变；同时收紧标签排版，Music for you 的可见宽度由约 `77.3 pt` 增至 `84.3 pt`。
 
-4. **[Bottom tab bar] 遮罩起得太晚，末行内容透到导航图标下方** (`compare/s1-browse-all-tabs.png`, `compare/s2-results-list.png`, `compare/s3-popular-tracks.png`, `src/app/(tabs)/_layout.tsx:30`, `src/components/tab-bar/tab-icons.tsx:9`)
-   - **Evidence**: 首页 y=768 pt 处出现横向色阶，x=25 pt 处跨过该边界时从 `#2E2612` 跳到 `#251F12`，参考图为 `#292311` 到 `#282210`。结果页第 5 行标题左段最亮处从 `#2A282B` 变为 `#8F8D8F`，艺人页同一行标题左段从 `#444444` 变为 `#FFFFFF`。封面、歌名、加号和更多按钮都透入导航区。艺人页底色从 `#111111` 偏到 `#141115`。**Home** 多出烟囱、门洞变实心，高约 20.7 → 18 pt。**Search** 镜心白点直径约 10 → 7 pt，外圈更粗。**Your Library** 末本书的斜顶变平，**Create** 加号宽 22 → 18.7 pt。四个标签整体上移约 2.3–2.7 pt，字形略重。
-   - **Impact**: 末行封面与 **Home**、歌名与 **Search** 叠在一起，右侧还看得到列表操作图标，底栏与内容的界限变弱。
+- [P2] 恢复 Browse all 的年份封面构图和文字渐变 — src/features/search-home/browse-tile.tsx:35-46
+  两张年度卡片的 2025 图案放大且裁切过重，参考图可见的完整数字与条纹大部分消失。例如左卡数字 0 的内孔由约 `7.7×9.3 pt` 放大至 `11×13.7 pt`，并上移约 `15 pt`。此外，当前标题绘制在渐变上方，使 Podcasts 第二行保持纯白，而参考图该行随背景渐暗，`y=725 pt` 的亮文字约为 RGB `(209,214,199)`。应分别校正长卡封面的适配范围及标题与渐变的叠放顺序。
 
-5. **[Featuring Laufey carousel] 卡片标题变宽，第三张提前截断** (`compare/s2-featuring.png`, `src/features/search-results/featuring-list.tsx:34`, `src/features/search-results/featuring-list.tsx:55`)
-   - **Evidence**: 分区标题上沿从 y=307.3 移到 310.7 pt，首张封面上沿从 339 移到 342.3 pt，卡片标题下移约 2.7 pt。前两张标题宽度分别从 79.3、76.7 增至 88、81.7 pt。第三张的第二行从 **presents Best Po…** 变为 **presents Best…**，可见行宽从 108.7 缩至 99.7 pt。
-   - **Impact**: 同样的两行空间里，第三张歌单少露出两个字母，整排也更靠近下方结果。
+- [P2] 收紧 Featuring Laufey 卡片标题并上移轮播区域 — src/features/search-results/featuring-list.tsx:47-59
+  标题和封面均比参考图低约 `3.3 pt`，卡片文字也明显更宽：This Is Laufey 从约 `79.7 pt` 增至 `88 pt`，导致第三张卡第二行在 `presents Best…` 就截断，而参考图仍显示 `presents Best Po…`。应调整该区域顶部间距、卡片宽度和标题字宽，恢复参考图的两行展示范围。
 
-6. **[Full-bleed artist hero] 照片下半部明显偏暗，返回箭头更大** (`compare/s3-hero-header.png`, `src/features/artist-profile/artist-hero.tsx:29`, `src/features/artist-profile/artist-hero.tsx:38`, `src/features/artist-profile/artist-hero.tsx:63`)
-   - **Evidence**: 上部 x=20–230、y=130–160 pt 的均色同为 `#4E372A`。面部 x=60–179、y=226–255 pt 从 `#7A5141` 变为 `#5E3E32`，右下角 x=222–382、y=281–306 pt 从 `#160A09` 变为 `#0D0605`。返回箭头从 8.3 × 15.3 增至 12 × 20.7 pt，笔画更粗。白色 **Laufey** 宽度从 142.3 增至 148.7 pt，末尾的 y 从斜直尾变为弯钩。
-   - **Impact**: 眼睛和脸部轮廓更暗，右下角接近黑色，白色箭头和艺人名更突出。
+- [P2] 减轻艺人头图下半部遮罩并校正返回箭头 — src/features/artist-profile/artist-hero.tsx:37-44
+  头图构图和高度基本一致，但额外的黑色渐变使 Laufey 面部明显变暗。在 `x=75–165 pt、y=226–250 pt` 的相同区域，平均 RGB 从 `(125,83,67)` 降至 `(98,64,52)`。返回箭头也由约 `8.3×15.3 pt` 放大到 `12×20.7 pt`，笔画更粗；标题可见宽度由 `142.3 pt` 增至 `148.7 pt`，末尾 y 的形态不同。应减轻遮罩，并匹配参考图的箭头尺寸和标题字形。
 
-7. **[Artist content tabs] 标签逐个向右偏，末项偏出约 11 pt** (`compare/s3-actions-tabs.png`, `src/features/artist-profile/artist-tabs.tsx:36`, `src/features/artist-profile/artist-tabs.tsx:50`)
-   - **Evidence**: **Music** 左缘同在 x=17.3 pt，字宽从 41 增至 44 pt，绿线宽从 44 增至 46.3 pt。未选中文字略粗，**Clips**、**Events**、**Merch** 左缘分别由 85、145.3、218.3 变为 89.3、153、229 pt，累计右移 4.3、7.7、10.7 pt。
-   - **Impact**: 选中项下划线更长，整组标签铺得更开，右端留白缩小。
+- [P2] 恢复艺人操作栏预览图内边距和操作图标样式 — src/features/artist-profile/artist-actions.tsx:88-100
+  预览框外尺寸正确，但图片直接铺满边框内部，形成约 `28×36 pt` 的画面，而参考图有 `2 pt` 深色内边距、内图仅 `24×32 pt`。整行还上移约 `2.3 pt`，Follow 宽度从约 `72 pt` 增至 `76 pt`，更多按钮由白色变为 `#B3B3B3`，随机播放图标由约 `22.7×20 pt` 变为 `21.7×17 pt` 且箭头改为实心。应恢复预览内框及各操作的尺寸、色调和轮廓。
 
-### Low
-1. **[Search entry bar] 放大镜偏小，提示文字偏粗** (`compare/s1-header-search.png`, `src/features/search-home/search-bar-link.tsx:19`, `src/features/search-home/search-bar-link.tsx:37`)
-   - **Evidence**: 白条仍约 361 × 48 pt。放大镜从 21 × 21 缩至 18.3 × 18.3 pt，提示文字宽 217.3 → 222.7 pt，笔画更粗。图标和文字的深色实心部分从 `#000000` 变为 `#141115`。
-   - **Impact**: 放大镜在白条中显得更细小，提示文字的视觉分量增加。
+- [P2] 收紧艺人内容标签的横向排布 — src/features/artist-profile/artist-tabs.tsx:34-38
+  Music 的左缘对齐，但后续标签逐项向右偏移：Clips 约 `4.3 pt`、Events 约 `7.7 pt`、Merch 约 `10.7 pt`。非选中标签的笔画也更重，Music 下划线由 `44 pt` 增至 `46.3 pt`。应收紧标签字宽和间距，并降低非选中标签字重，使末项恢复到参考图约 `x=218.3 pt` 的位置。
 
-2. **[Sticky search header & filter chips] 输入框变短，末端筛选项向右偏** (`compare/s2-header-chips.png`, `src/features/search-results/search-header.tsx:97`, `src/features/search-results/search-header.tsx:127`)
-   - **Evidence**: 输入框左边仍为 x=16 pt，宽 307 → 302.3 pt，清除叉号的中心从 x≈305.7 移到 300.5 pt。筛选行起点不变，胶囊宽度的差异累积到第 5 项时，左缘从 x=345.7 移到 348.7 pt。
-   - **Impact**: 搜索框右侧更早收尾，屏幕右边露出的最后一个筛选项更少。
+- [P2] 恢复 Popular 曲目标题与播放量的排版层级 — src/features/artist-profile/popular-track-row.tsx:95-113
+  曲名笔画偏重，播放量的数字间距明显偏宽。第二行播放量可见宽度由约 `64.7 pt` 增至 `76.3 pt`，第三行含视频标识的整段信息由 `129.3 pt` 增至 `144 pt`，视频图标高度则由 `10.7 pt` 缩至 `8.3 pt`。右侧更多按钮也从约 `#7F7F7F` 提亮至 `#B3B3B3`。应调整标题字重、数字字宽和视频图标比例，并恢复低强调度的更多按钮。
 
-3. **[Top artist result row] 认证勾变深，徽章和关注按钮变宽** (`compare/s2-artist-event.png`, `src/features/search-results/top-artist-row.tsx:20`, `src/components/ui/follow-button.tsx:34`)
-   - **Evidence**: 蓝色徽章从 10.7 × 11 增至 13.7 × 13.7 pt，中心的浅蓝亮勾变为接近背景的深色勾，勾内采样约 `#9DECFF` → `#141115`。**Follow** 右边对齐，左缘从 x=305 移到 301 pt，边框从约 `#817E81` 变为偏紫的 `#6A6570`。
-   - **Impact**: 艺人名旁的认证标识更醒目，右侧按钮更宽、轮廓更暗。
+- [P3] 放大首页搜索入口图标并减轻占位文字字重 — src/features/search-home/search-bar-link.tsx:18-19
+  白色搜索框的位置和尺寸吻合，但放大镜的实际可见尺寸由约 `21.3×21 pt` 缩至 `18.3×18.3 pt`。占位文字也由黑色变为 `#141115`，笔画更粗，可见宽度由约 `217.3 pt` 增至 `222.7 pt`。应放大图标并恢复较轻的黑色文字。
 
-4. **[Upcoming event row] 月份字样偏大，场馆说明排得更宽** (`compare/s2-artist-event.png`, `src/features/search-results/upcoming-event-row.tsx:41`, `src/features/search-results/search-result-row.tsx:83`, `src/components/ui/save-button.tsx:24`)
-   - **Evidence**: 日历块内 **Dec** 字宽从 16.7 增至 19.7 pt，上沿从 y=246.3 移到 244.3 pt。副标题分隔点两侧更松，场馆名从 x=120.3 改在 124 pt 起排，整行宽度从 246 增至 255.3 pt。右侧圆圈加号直径从 16.7 增至 19.3 pt，结果列表也沿用这一尺寸。
-   - **Impact**: 月份和加号略显突出，场馆说明与右侧按钮之间的空隙变窄。
+- [P3] 恢复搜索结果页输入框宽度和筛选标签位置 — src/features/search-results/search-header.tsx:94-102
+  搜索框从参考图的约 `307.3 pt` 缩至 `302.3 pt`，右侧清除图标随之左移约 `5.6 pt`。筛选标签的累计宽度也略大，Profiles 左缘从 `x=345.7 pt` 移至 `348.7 pt`，露出的文字更少。应调整搜索行的宽度分配及筛选标签内文字宽度。
 
-5. **[Mixed results list] 歌曲封面多了圆角，文字与更多按钮间距有偏差** (`compare/s2-results-list.png`, `src/features/search-results/catalog-result-row.tsx:32`, `src/features/search-results/search-result-row.tsx:78`, `src/components/ui/overflow-button.tsx:27`)
-   - **Evidence**: 第 1、3 行的 48 pt 方形封面从直角变为圆角，在 y=516、644 pt 的左上角约多内缩 2 pt，第 2 行仍为直角。首行歌名宽 104.3 → 106.7 pt，副标题宽 79.3 → 83.7 pt，分隔点后的艺人名右移约 3.6 pt。三点按钮宽 16 → 18.7 pt，中心从 x≈327.3 移到 324 pt。
-   - **Impact**: 歌曲和专辑的封面轮廓不再一致，歌名下方的文字更松，更多按钮略靠左。
+- [P3] 缩小艺人认证徽章并恢复浅色对勾 — src/features/search-results/top-artist-row.tsx:17-21
+  Laufey 旁的蓝色徽章由约 `10.7×10.7 pt` 增至 `13.7×13.7 pt`，且参考图的浅色对勾变成了深色镂空对勾。右侧 Follow 也比参考图宽约 `3.7 pt`，边框从接近 `#7E7B7F` 变为较暗的 `#6A6570`。应缩小徽章并保留浅色对勾，同时收紧按钮并提亮边框。
 
-6. **[Listener count & action row] 操作行偏高，更多和随机播放图标变样** (`compare/s3-actions-tabs.png`, `src/features/artist-profile/artist-actions.tsx:57`, `src/features/artist-profile/artist-actions.tsx:74`, `src/components/ui/overflow-button.tsx:33`)
-   - **Evidence**: 听众文字宽 140 → 144.7 pt。预览框和播放圆钮上沿分别从 y=356、352 移到 353.7、349.7 pt，后续绿线和首张歌曲封面也随之上移约 2–3 pt。**Follow** 左侧不动，右侧延长约 4 pt，边框也呈暗紫灰。三点中心右移约 3.7 pt，颜色从 `#FFFFFF` 变为 `#B3B3B3`。随机播放图标高 20 → 17 pt，交叉线由断开变为相连，箭头由开放折线变成实心三角。
-   - **Impact**: 操作区与听众文字更紧凑，更多按钮弱化，随机播放符号更扁。
+- [P3] 收紧活动日历文字和活动副标题 — src/features/search-results/upcoming-event-row.tsx:40-48
+  活动行的日历外框一致，但 Dec 的可见宽度由约 `16.7 pt` 增至 `20 pt`，日期也显得更宽；活动副标题从约 `246 pt` 增至 `255.3 pt`，明显更接近右侧按钮。应缩小月份文字并收紧活动副标题的字距，恢复日历层级及右侧留白。
 
-7. **[Popular tracks list] 歌名偏粗，播放量排得更宽，行尾三点偏亮** (`compare/s3-popular-tracks.png`, `src/features/artist-profile/popular-track-row.tsx:51`, `src/features/artist-profile/popular-track-row.tsx:95`, `src/components/ui/overflow-button.tsx:33`)
-   - **Evidence**: 封面仍为 48 pt，行距仍为 64 pt。第一行歌名的字宽从 104 增至 109.3 pt，前两行同样的播放量数字分别从 72.3、64.7 增至 79、76.3 pt。第三行视频图标由 12 × 10.7 缩至 10.7 × 8.3 pt，后方文字从 113 增至 127.3 pt。行尾三点从 `#878787` 变为 `#B3B3B3`。
-   - **Impact**: 歌名和行尾操作更显眼，数字之间更松，视频图标相对变小。
-
-COUNTS: H=1 M=7 L=7
+- [P3] 缩小结果列表操作图标并校正封面圆角 — src/features/search-results/catalog-result-row.tsx:32-42
+  结果列表及活动行共用的圆形加号直径由约 `16.7 pt` 增至 `19.3 pt`；歌曲行的更多图标由约 `16 pt` 增至 `18.7 pt`，中心左移约 `3.3 pt`。From The Start 和 Lover Girl 的封面也比参考图更圆，歌曲标题笔画略轻。应收紧右侧操作图标并匹配各类封面的圆角和标题字重。

@@ -1,17 +1,6 @@
-## Verification
-- `cargo test` 通过。71 个集成测试全部通过，0 失败，0 忽略，0 编译警告。单元测试和文档测试均为 0 个。
+未发现明确的功能缺陷或运行时约束违规。`cargo test` 的 71 个集成测试全部通过，无编译警告，仅存在一处轻微的测试覆盖缺口。
 
-## Findings
+Review comment:
 
-### High
-None.
-
-### Medium
-None.
-
-### Low
-1. **缺少过期键组合写入条件的测试** (`tests/kv_store/conditional_writes.rs:154`)
-   - **Evidence**: 第 60、98、145 行分别测试了过期键的单个写入条件，但第 154–225 行的组合条件测试只覆盖存活键、缺失键和空键。
-   - **Impact**: `SPEC.md:69` 要求覆盖过期键的组合条件。现有测试无法验证此时的错误优先级及失败后状态是否保持不变。静态检查未发现对应实现错误。
-
-COUNTS: H=0 M=0 L=1
+- [P3] 补充过期键上的组合写入前置条件测试 — tests/kv_store/conditional_writes.rs:193-201
+  `SPEC.md:69` 明确要求覆盖过期键上的组合前置条件。当前 `combined_options` 只覆盖了存活键和不存在的键，过期键仅测试了各个独立条件。建议使用 `new_store_with_expired_key`，同时设置 `only_if_present()` 和 `expected_version(1)`，断言优先返回 `KeyNotFound`，并通过后续清理计数确认失败写入没有改变原条目。

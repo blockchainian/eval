@@ -1,6 +1,6 @@
 # 视觉评审汇总：p4-event-ticket / gpt-6.3-astra (v1)
 
-- **去重校准后视觉问题数**：`0/2/9`
+- **去重校准后视觉问题数**：`0/2/11`
 - **原始报告**：[visual-astra.md](visual-astra.md) · [visual-fable.md](visual-fable.md)
 - **对比图**：左为原图，右为实现
 
@@ -14,17 +14,19 @@ None.
 
 ## Medium
 
-1. **Top navigation** — 导航项、时钟、搜索与铃铛整体加深约 50 级灰，与 **Create Event** 层级抹平，Events 与 Calendars 图标轮廓不同。 (astra, fable)
-2. **Registration card** — 底部 “Get Ready for the Event” 提示行加深约 47 级失去弱化层次，倒计时亮橙变暗橙褐，操作行四个图标轮廓均与参考不同。 (astra, fable)
+1. **Top navigation** — 导航整体偏深，层级被抹平，图标轮廓不同。 (astra, fable)
+2. **Registration card** — 底部就绪行不再是弱化色，倒计时强调色偏暗，操作行图标轮廓不同。 (astra, fable)
 
 ## Low
 
-1. **Presented by** — 订阅图标轮廓不同，网站地球图标偏深约 60 级并下移 2.5px。 (astra, fable)
-2. **Hosted By** — X 图标缩小约四分之一（13px → 9.5px）且偏深，主持人姓名略宽。 (astra, fable)
-3. **Going** — 整段上移 3–4px，头像间距微收窄。 (astra, fable)
-4. **Utility links** — Contact the Host 和 Report Event 深了约 48 级，失去浅灰弱化层次。 (astra, fable)
-5. **Featured badge** — “Featured in” 与右箭头加深约 50 级，与 Singapore 对比变弱。 (astra, fable)
-6. **Schedule & venue rows** — 外链箭头偏深，定位针略窄，日历块数字 “13” 上移 2px。 (astra, fable)
-7. **About Event** — 粗体小标题略窄约 7px，链接下划线偏深（正文断行与参考一致）。 (astra, fable)
-8. **Modal container** — 弹窗下方与右侧投影明显更淡更窄，半透明表面隐约透出底层文字。 (astra, fable)
-9. **QR frame** — 虚线更疏（6/4 对 3.5/2.5），二维码浅色区域呈 `#ededed` 浅灰方块。 (astra, fable)
+1. **Presented by** — 订阅图标轮廓不同，网站图标偏深偏下。 (astra, fable)
+2. **Hosted By** — X 图标更小更深。 (astra, fable)
+3. **Going** — 整段上移 3–4px。 (astra, fable)
+4. **Utility links** — 链接颜色偏深。 (astra, fable)
+5. **Featured badge** — 标签和箭头偏深。 (astra, fable)
+6. **Schedule & venue rows** — 外链箭头偏深，日期数字和图钉略有偏差。 (astra, fable)
+7. **About Event** — 小标题略窄，链接下划线偏深。 (astra, fable)
+8. **Modal container** — 阴影明显更弱，表面透出底下的文字。 (astra, fable)
+9. **QR frame** — 二维码底色发灰，虚线线段更长。 (astra, fable)
+10. **Backdrop** — 弹窗遮罩下的封面从暖灰红变为偏暗的紫红色。 (astra)
+11. **Ticket details** — 标签和内容字重统一，标题下的圆点分隔线变成方点。 (astra)

@@ -1,77 +1,45 @@
-## Verification
-- `npm run typecheck` 通过，退出码 0。
-- `npm run lint` 通过，退出码 0。
-- `npm run build` 通过，退出码 0，成功导出 iOS bundle。仅出现 Node 环境变量冲突警告。
-- `runtime.json` 记录了 4 项通过、1 项跳过。模拟器成功启动首页，并通过 `expoctl navigate` 进入搜索结果和艺人页，未记录运行时错误。三个 `p5music://` 深链未直接验证，也没有独立的控制台、安全区或溢出检测结果。
-- 已逐一对比三组参考图和 393×852 pt 实机渲染截图。未发现明显安全区碰撞或候选代码添加的播放器等额外界面。截图右上角的蓝色齿轮没有对应的候选实现，不计为缺陷。
-- 清单确认只读文件均未修改或删除，未新增禁用依赖。按审查限制未重新运行 `npm test`，预录验证显示测试套件通过。
+类型检查、Lint 和 iOS 导出均通过，预采集运行记录也未报告崩溃。但实现仍存在 API 文案硬编码、VoiceOver 核心操作不可独立访问、视觉还原偏差以及明确要求的测试覆盖缺口。
 
-## Findings
+Full review comments:
 
-### High
+- [P1] 从发现接口读取搜索框占位文案 — src/features/search-results/search-header.tsx:55-55
+  结果页将 `What do you want to listen to?` 写死在 `TextInput` 中，而该文案由 `mock-api/fixture.ts:176` 的 `searchPlaceholder` 提供。用户从首页进入空搜索或清空查询时，结果页不会反映接口文案的变化。应复用首页的 discover 查询和缓存，避免绕过 [SPEC.md:5](../../../../runs/p5-music-discovery/gemini-4-neon/v1/SPEC.md#L5) 的数据绑定要求。
 
-1. **搜索结果页写死了 API 提供的占位文案** (`src/features/search-results/search-header.tsx:55`)
-   - **Evidence**: 输入框直接使用 `"What do you want to listen to?"`。该文案来自 `mock-api/fixture.ts:176` 的 `searchPlaceholder`，首页已在 `src/features/search-home/search-home-screen.tsx:153` 正确读取。
-   - **Impact**: API 更新文案后，两页会显示不同内容，违反 `SPEC.md:5` 禁止硬编码 API 文案的要求。
+- [P1] 将搜索结果的行操作与内部按钮拆成独立的 VoiceOver 元素 — src/features/search-results/search-result-row.tsx:73-78
+  整行 `Pressable` 默认是可访问元素，且设置了独立的按钮角色和标签；iOS VoiceOver 会将其子元素合并，导致用户无法独立聚焦内部的收藏和更多操作按钮。`top-artist-row.tsx:23-63` 对 Follow 按钮也存在同样问题。应像 `artist-track-row.tsx` 一样使用普通容器，将主操作和辅助按钮作为同级可访问元素，满足 [SPEC.md:32](../../../../runs/p5-music-discovery/gemini-4-neon/v1/SPEC.md#L32)。
 
-2. **连续操作会丢失播放状态切换** (`src/features/artist-profile/artist-profile-screen.tsx:239-267`)
-   - **Evidence**: Play、Shuffle 和当前曲目的切换均根据上次响应中的 `profile.playback` 取反。`src/hooks/use-music-mutations.ts:132-151` 仅在请求成功后更新缓存，操作期间按钮仍可点击。初始暂停时，在首次响应返回前连续点击两次 Play，两次请求都会提交 `isPlaying: true`。
-   - **Impact**: 两次切换后仍在播放。Shuffle 和重复点击当前曲目同样会丢失操作，服务端最终状态与用户操作不符。
+- [P2] 为关注、收藏和播放请求失败提供可见反馈 — src/hooks/use-music-mutations.ts:17-20
+  三个 mutation 都只处理成功响应，调用页面也没有读取 mutation 的错误状态。页面加载后若 API 暂时不可用，点击 Follow、收藏或播放只会产生触觉反馈，随后控件恢复原状，用户无法判断操作失败。应在共享 mutation 或调用页面处理失败并提供轻量提示，尤其是搜索结果页要求的错误状态，见 [SPEC.md:27](../../../../runs/p5-music-discovery/gemini-4-neon/v1/SPEC.md#L27)。
 
-3. **写入请求失败时没有错误反馈** (`src/hooks/use-music-mutations.ts:17-57`)
-   - **Evidence**: Follow、Save 和 Playback 三组 mutation 仅处理成功响应，见同文件 `63-126`、`132-152`。`search-results-screen.tsx:76-82` 和 `artist-profile-screen.tsx:193-195,239-267,274-285` 均未消费 mutation 错误。现有错误页只处理读取请求。
-   - **Impact**: 数据加载后再发生网络故障，关注、收藏或播放操作会静默失败，用户无法得知操作没有保存，搜索页要求的错误处理不完整。
+- [P2] 为搜索列表补上 iOS 键盘避让 — src/features/search-results/search-results-screen.tsx:169-176
+  从首页打开搜索框并输入 `laufey` 时，软件键盘保持显示，但列表没有自动调整键盘 inset，也没有拖动收起键盘的配置。固定的 110 pt 底部留白只能覆盖标签栏，无法让末尾结果滚动到键盘上方。应启用 iOS 的 `automaticallyAdjustKeyboardInsets` 或等效避让机制，同时保留现有的点击处理。
 
-4. **VoiceOver 无法独立操作搜索行内的按钮** (`src/features/search-results/search-result-row.tsx:73-125`)
-   - **Evidence**: 整行是具有独立名称和按钮角色的 `Pressable`，内部又嵌套菜单和收藏按钮。`src/features/search-results/top-artist-row.tsx:23-63` 对 Follow 使用相同结构。iOS 会将可访问的父容器作为整体焦点，代码也没有提供对应的 `accessibilityActions`。
-   - **Impact**: VoiceOver 用户无法独立聚焦这些子按钮，影响搜索结果页的关注、收藏和菜单操作。
+- [P2] 补足清除按钮和内容标签的最小触控区域 — src/features/search-results/search-header.tsx:70-77
+  清除按钮只有 15 pt 图标和每侧 10 pt 的 `hitSlop`，实际目标仅约 35×35 pt；`artist-action-bar.tsx:276-280` 的内容标签也只保证高度，短标签 Clips 的宽度不足 44 pt。应为这些控件提供至少 44×44 pt 的实际可点击区域，并确保扩展区域不被父容器截断，见 [SPEC.md:32](../../../../runs/p5-music-discovery/gemini-4-neon/v1/SPEC.md#L32)。
 
-### Medium
+- [P2] 让艺人页操作区和标签栏适应较大的动态字体 — src/features/artist-profile/artist-action-bar.tsx:269-279
+  内容标签使用不可滚动、不可换行的横排布局，固定间距合计 72 pt，文字放大后四个标签会超出 393 pt 屏宽，右侧 Merch 无法完整显示。上方操作区同样使用固定间距和不可收缩的按钮组，Following 文案放大后会挤压播放控件。应让标签可横向滚动，并在大字号下调整操作区布局，而非仅依赖默认字体缩放，见 [SPEC.md:32](../../../../runs/p5-music-discovery/gemini-4-neon/v1/SPEC.md#L32)。
 
-1. **部分触控区域不足 44×44 pt** (`src/features/search-results/search-header.tsx:66-79`)
-   - **Evidence**: 清除按钮只有 15 pt 图标和四周 10 pt `hitSlop`，外层输入框高度也只有 36 pt。`src/features/artist-profile/artist-action-bar.tsx:276-285` 的内容标签只规定最小高度，短标签如 Clips 没有最小宽度或额外触控区域。
-   - **Impact**: 清除搜索和切换内容标签不满足 `SPEC.md:32` 的最小触控要求。
+- [P2] 缩小首页分类封面并恢复标题可用宽度 — src/features/search-home/browse-category-grid.tsx:104-115
+  对比两张 `screen-1-search-home.png`，分类卡片的封面明显放大且裁切过多，Music、Podcasts 和 Live Events 的人物主体大部分移出卡片；同时 `maxWidth: '64%'` 使参考图中单行的 `2025 in Music` 被拆为两行。应协调调整 `search-home-screen.tsx:160-185` 的封面尺寸、定位和标题宽度，使两组分类卡片恢复参考图的图文比例。
 
-2. **放大系统字体后，固定布局容不下内容** (`src/features/artist-profile/artist-action-bar.tsx:269-285`)
-   - **Evidence**: 四个标签固定横排、间隔 24 pt，没有换行或横向滚动。操作栏也采用不可换行的左右两组布局。`src/components/ui/follow-pill-button.tsx:52-54` 和 `src/features/search-results/search-header.tsx:153-169,195-202` 分别固定了按钮、输入框和筛选标签的高度。
-   - **Impact**: 在目标宽度上使用较大的 Dynamic Type 字号时，标签会超出屏幕，固定高度控件也可能裁切文字。
+- [P2] 按参考图调整 Featuring 卡片宽度和间距 — src/features/search-results/featuring-carousel.tsx:64-73
+  在目标屏宽下，参考图 `screen-2-search-results.png` 能完整显示三张约 113 pt 的封面，而实现将卡片和封面固定为 128 pt，导致第三张封面及标题被屏幕右边缘截断，后续歌曲列表也整体下移。应根据可用宽度计算三列尺寸，并同步调整卡片间距和封面高度。
 
-3. **首页分类封面裁切过度** (`src/features/search-home/browse-category-grid.tsx:63-73`)
-   - **Evidence**: 对比两张 `screen-1-search-home.png`，实际 Music、Podcasts、Live Events 和下方年度分类的封面明显放大，人物和封面文字被截去更多。组件将素材放入正方形并使用 `cover`，再旋转和裁切，尺寸来自 `search-home-screen.tsx:162-164,183-185`。
-   - **Impact**: 两组分类卡的封面构图明显偏离参考图，部分封面的主体难以辨认。
+- [P2] 将底部标签栏渐变向内容区域延伸 — src/app/(tabs)/_layout.tsx:13-17
+  三张实拍图中的渐变都只覆盖标签栏自身，参考图则在标签栏上方已开始明显变暗。首页 Browse all 卡片因此几乎保持全亮，结果页和艺人页的末尾歌曲文字也直接叠在标签图标和标签文字后面。应将渐变覆盖范围向上扩展并调整透明度停点，恢复参考图的底部层次。
 
-4. **搜索结果推荐卡过宽，第三张卡被截断** (`src/features/search-results/featuring-carousel.tsx:60-74`)
-   - **Evidence**: `screen-2-search-results.png` 参考图中三张约 113 pt 宽的封面均完整可见。实现固定为 128 pt，第三张封面和标题右侧超出视口。首条歌曲也比参考图低约 25 pt。
-   - **Impact**: 推荐区展示密度和首屏可见内容发生明显变化，需要额外横滑才能看全第三张封面。
+- [P2] 恢复搜索筛选标签与顶部背景的明暗层次 — src/theme/tokens.ts:6-6
+  在 `screen-2-search-results.png` 中，未选中的筛选标签明显比顶部背景亮，而当前 `#2A272B` 与顶部的 `#211E21` 过于接近，使整排标签的轮廓和视觉层次明显弱于参考图。应按参考图提高未选中标签的表面亮度。
 
-5. **底部导航渐变覆盖范围不足** (`src/app/(tabs)/_layout.tsx:11-17`)
-   - **Evidence**: 渐变使用 `absoluteFill`，范围限于底栏。三组截图中，参考图均在底栏上方开始淡出内容，实际首页年度分类仍保持大面积亮色，结果页和艺人页的歌曲文字直接延伸到导航图标附近。
-   - **Impact**: 底栏与滚动内容的视觉层次减弱，背景文字干扰导航内容。
+- [P2] 收紧艺人页操作栏与内容标签之间的垂直间距 — src/features/artist-profile/artist-action-bar.tsx:269-275
+  对比 `screen-3-artist-profile.png`，听众数的位置基本一致，但操作区之后的标签及 Popular 列表整体下移约 27–31 pt，导致第五首歌比参考图更深入底部标签栏。`tabsRow` 的 18 pt 顶部外边距叠加较高的播放按钮和标签容器造成了主要偏移；应调整这组间距和控件尺寸，同时保留最小触控区域。
 
-6. **艺人页头部渐变过重，歌曲列表整体下移** (`src/features/artist-profile/artist-hero-header.tsx:32-36`)
-   - **Evidence**: `screen-3-artist-profile.png` 中，实际头图下半部明显比参考图暗，底部完全融入黑色背景。头图高度为 326 pt，操作栏另设 18 pt 标签上边距，见 `artist-action-bar.tsx:269-275`。实际首张歌曲封面约从 531 pt 开始，参考图约从 500 pt 开始。
-   - **Impact**: 艺人照片细节减少，操作栏、标签和 Popular 区域的纵向比例偏离参考图。
+- [P2] 补齐 Artists、Playlists 和暂停播放的集成测试 — tests/music-discovery.test.tsx:209-218
+  筛选测试只点击了 Songs、Albums 和 Profiles，没有验证 Artists、Playlists 的查询及结果；播放测试在第 344–379 行也只验证了开始播放和切歌，没有执行暂停。即使这些分支失效，现有测试仍会通过。应补充对应的 UI 和真实 API 状态断言，覆盖 [SPEC.md:39-41](../../../../runs/p5-music-discovery/gemini-4-neon/v1/SPEC.md#L39-L41) 明确列出的行为。
 
-7. **集成测试遗漏指定筛选项和暂停操作** (`tests/music-discovery.test.tsx:190-226`)
-   - **Evidence**: 筛选测试只点击 Songs、Albums、Profiles 和重置，没有覆盖 Artists、Playlists。播放测试 `324-379` 验证了开始播放、切歌和开启 Shuffle，未验证暂停。清空搜索的测试 `238-241` 也只断言旧歌曲消失。
-   - **Impact**: `SPEC.md:39-41` 明确要求的交互覆盖不完整，这些路径发生回归时，现有测试仍可能通过。
+- [P3] 调整底部导航图标的轮廓和选中样式 — src/app/(tabs)/_layout.tsx:60-66
+  三张参考图中的 Search 图标是带实心圆心的放大镜，Your Library 是三条简洁的书脊轮廓；当前分别使用加粗的空心放大镜和带内部细节的书本符号，Home 的屋顶轮廓也不同。应选用更接近参考图轮廓和填充方式的图标，而非仅通过字重区分选中状态。
 
-### Low
-
-1. **多处字号、字重和间距与参考图有偏差** (`src/features/search-home/search-home-screen.tsx:292-306`)
-   - **Evidence**: 首页分区标题偏小，Discover 卡片间距更窄，`2025 in Music` 从一行变成两行。搜索结果的艺人名和活动标题偏粗，艺人页非活动标签也偏粗。相关位置包括 `browse-category-grid.tsx:104-108`、`top-artist-row.tsx:93-97` 和 `artist-action-bar.tsx:281-288`。
-   - **Impact**: 三屏文字层次和局部留白与参考图不完全一致。
-
-2. **筛选标签底色和部分图标样式偏离参考图** (`src/theme/tokens.ts:6`)
-   - **Evidence**: 搜索结果页的未选中筛选标签使用 `#2A272B`，比参考图明显更接近页头底色。`src/app/(tabs)/_layout.tsx:47-79` 的书架、首页和搜索图标轮廓也与三张参考图不同。
-   - **Impact**: 筛选标签的边界不够明显，底栏图标的视觉风格有差异。
-
-3. **每个收藏按钮都重复订阅减少动态效果设置** (`src/components/ui/save-toggle-button.tsx:22`)
-   - **Evidence**: `src/hooks/use-reduced-motion.ts:7-30` 每次挂载都会读取系统设置并注册监听器。每个结果行的收藏按钮、Follow 按钮和艺人操作栏均独立执行。
-   - **Impact**: 列表挂载和滚动时产生重复的系统查询及监听器，开销随可见按钮数量增加。
-
-4. **集成测试重复实现已有的服务器启动逻辑** (`tests/music-discovery.test.tsx:43-84`)
-   - **Evidence**: 端口分配、健康检查以及 `113-129,144-158` 的服务器生命周期管理，与原有 `tests/smoke.test.tsx:14-93` 大段重复。
-   - **Impact**: 后续调整测试服务器启动或清理方式时，需要同步维护两套实现。
-
-COUNTS: H=4 M=7 L=4
+- [P3] 复用已有测试的本地 API 服务生命周期逻辑 — tests/music-discovery.test.tsx:43-49
+  新增测试重复了 `tests/smoke.test.tsx:14-55` 的端口分配、健康检查，以及后续的子进程启动、环境变量恢复和关闭逻辑。两处维护同一套服务管理流程容易发生配置漂移，建议抽取共享测试辅助模块，在各套件中分别保留自己的状态重置和断言。
