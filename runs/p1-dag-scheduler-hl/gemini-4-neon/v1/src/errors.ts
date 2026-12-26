@@ -1,33 +1,40 @@
 export type ValidationErrorCode =
   | 'INVALID_CONFIGURATION'
-  | 'DUPLICATE_TASK'
+  | 'DUPLICATE_TASK_ID'
   | 'UNKNOWN_DEPENDENCY'
-  | 'CYCLE_DETECTED';
+  | 'CYCLIC_DEPENDENCY';
 
 export class SchedulerValidationError extends Error {
   readonly code: ValidationErrorCode;
 
   constructor(code: ValidationErrorCode, message: string) {
     super(message);
-    this.name = new.target.name;
+    this.name = 'SchedulerValidationError';
     this.code = code;
   }
 }
 
 export class InvalidConfigurationError extends SchedulerValidationError {
   readonly setting: string;
+  readonly taskId?: string;
 
-  constructor(setting: string, reason: string) {
-    super('INVALID_CONFIGURATION', `Invalid configuration for "${setting}": ${reason}`);
+  constructor(setting: string, message: string, taskId?: string) {
+    super('INVALID_CONFIGURATION', message);
+    this.name = 'InvalidConfigurationError';
     this.setting = setting;
+
+    if (taskId !== undefined) {
+      this.taskId = taskId;
+    }
   }
 }
 
-export class DuplicateTaskError extends SchedulerValidationError {
+export class DuplicateTaskIdError extends SchedulerValidationError {
   readonly taskId: string;
 
   constructor(taskId: string) {
-    super('DUPLICATE_TASK', `Duplicate task identifier "${taskId}"`);
+    super('DUPLICATE_TASK_ID', `Duplicate task ID: "${taskId}"`);
+    this.name = 'DuplicateTaskIdError';
     this.taskId = taskId;
   }
 }
@@ -41,16 +48,21 @@ export class UnknownDependencyError extends SchedulerValidationError {
       'UNKNOWN_DEPENDENCY',
       `Task "${taskId}" depends on unknown task "${dependencyId}"`
     );
+    this.name = 'UnknownDependencyError';
     this.taskId = taskId;
     this.dependencyId = dependencyId;
   }
 }
 
-export class CycleDetectedError extends SchedulerValidationError {
+export class CyclicDependencyError extends SchedulerValidationError {
   readonly cycle: readonly string[];
 
   constructor(cycle: readonly string[]) {
-    super('CYCLE_DETECTED', `Dependency cycle detected: ${cycle.join(' -> ')}`);
+    super(
+      'CYCLIC_DEPENDENCY',
+      `Dependency cycle detected: ${cycle.join(' -> ')}`
+    );
+    this.name = 'CyclicDependencyError';
     this.cycle = Object.freeze([...cycle]);
   }
 }

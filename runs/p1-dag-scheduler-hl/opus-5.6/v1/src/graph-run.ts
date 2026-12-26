@@ -1,257 +1,285 @@
-import { waitUnlessAborted } from './abortable-delay.ts';
-import type { LifecycleNotifier } from './lifecycle-notifier.ts';
-import type { TaskGraph, TaskNode } from './task-graph.ts';
-import { TaskIdQueue } from './task-id-queue.ts';
-import type { FailureMode, RunSummary, TaskOutcome } from './types.ts';
+import { waitForDelayOrAbort } from './abortable-delay.ts';
+import type { GraphNode, TaskGraph } from './graph.ts';
+import { LexicographicQueue } from './lexicographic-queue.ts';
+import type { ExecutionSummary, FailureMode, LifecycleEvent, TaskContext, TaskOutcome } from './types.ts';
 
-export interface GraphRunSettings {
+export interface GraphRunOptions {
+  readonly graph: TaskGraph;
   readonly concurrency: number;
   readonly failureMode: FailureMode;
   /** Aborting any of these cancels the run. */
   readonly cancellationSignals: readonly AbortSignal[];
+  /** Must not throw, but may cancel the run. */
+  readonly notify: (event: LifecycleEvent) => void;
 }
 
-/** A single execution of a task graph. Holds all per-run state, so runs never affect each other. */
+/**
+ * One execution of a task graph.
+ *
+ * A task is unstarted, then active, then settled. Unstarted tasks may also settle directly, as
+ * skipped or cancelled. The run is over when every task has an outcome.
+ */
 export class GraphRun {
   readonly #graph: TaskGraph;
-  readonly #settings: GraphRunSettings;
-  readonly #notifier: LifecycleNotifier;
+  readonly #concurrency: number;
+  readonly #failureMode: FailureMode;
+  readonly #cancellationSignals: readonly AbortSignal[];
+  readonly #notify: (event: LifecycleEvent) => void;
 
-  readonly #cancellation = new AbortController();
-  #resolveAllTasksSettled!: () => void;
-  readonly #allTasksSettled = new Promise<void>((resolve) => {
-    this.#resolveAllTasksSettled = resolve;
-  });
+  readonly #runController = new AbortController();
+  readonly #unstartedTaskIds: Set<string>;
+  readonly #pendingDependencyCounts = new Map<string, number>();
+  readonly #readyTaskIds = new LexicographicQueue();
+  #activeTaskCount = 0;
 
-  readonly #unmetDependencyCounts = new Map<string, number>();
-  readonly #readyIds = new TaskIdQueue();
-  /** Tasks that are neither active nor settled. */
-  readonly #unstartedIds: Set<string>;
   readonly #outcomes = new Map<string, TaskOutcome>();
   readonly #completionOrder: string[] = [];
-  #activeCount = 0;
+  readonly #allTasksSettled: Promise<void>;
+  #resolveAllTasksSettled!: () => void;
 
-  constructor(graph: TaskGraph, settings: GraphRunSettings, notifier: LifecycleNotifier) {
-    this.#graph = graph;
-    this.#settings = settings;
-    this.#notifier = notifier;
-    this.#unstartedIds = new Set(graph.topologicalOrder);
-
-    for (const node of graph.nodes.values()) {
-      this.#unmetDependencyCounts.set(node.id, node.dependencies.length);
-      if (node.dependencies.length === 0) {
-        this.#readyIds.push(node.id);
-      }
-    }
+  constructor(options: GraphRunOptions) {
+    this.#graph = options.graph;
+    this.#concurrency = options.concurrency;
+    this.#failureMode = options.failureMode;
+    this.#cancellationSignals = options.cancellationSignals;
+    this.#notify = options.notify;
+    this.#unstartedTaskIds = new Set(options.graph.topologicalOrder);
+    this.#allTasksSettled = new Promise((resolve) => {
+      this.#resolveAllTasksSettled = resolve;
+    });
   }
 
-  /** Runs the graph to completion. Must be called only once. */
-  async execute(): Promise<RunSummary> {
-    const stopWatchingSignals = this.#watchCancellationSignals();
+  /** Call once per instance. */
+  async execute(): Promise<ExecutionSummary> {
+    this.#queueRootTasks();
+    this.#resolveIfAllTasksSettled();
 
-    this.#startReadyTasks();
-    if (this.#outcomes.size < this.#graph.nodes.size) {
-      await this.#allTasksSettled;
+    for (const signal of this.#cancellationSignals) {
+      signal.addEventListener('abort', this.#cancel);
     }
 
-    stopWatchingSignals();
+    if (this.#cancellationSignals.some((signal) => signal.aborted)) {
+      this.#cancel();
+    }
+
+    this.#startReadyTasks();
+    await this.#allTasksSettled;
+
+    for (const signal of this.#cancellationSignals) {
+      signal.removeEventListener('abort', this.#cancel);
+    }
+
     return this.#summarize();
   }
 
-  // Cancellation
+  #queueRootTasks(): void {
+    for (const taskId of this.#graph.topologicalOrder) {
+      const dependencyCount = this.#graph.getNode(taskId).dependencies.length;
+      this.#pendingDependencyCounts.set(taskId, dependencyCount);
 
-  #watchCancellationSignals(): () => void {
-    const { cancellationSignals } = this.#settings;
-    const handleAbort = (event: Event): void => {
-      this.#cancel((event.target as AbortSignal).reason);
-    };
-
-    for (const signal of cancellationSignals) {
-      signal.addEventListener('abort', handleAbort);
-    }
-
-    const abortedSignal = cancellationSignals.find((signal) => signal.aborted);
-    if (abortedSignal !== undefined) {
-      this.#cancel(abortedSignal.reason);
-    }
-
-    return () => {
-      for (const signal of cancellationSignals) {
-        signal.removeEventListener('abort', handleAbort);
+      if (dependencyCount === 0) {
+        this.#readyTaskIds.push(taskId);
       }
-    };
-  }
-
-  #cancel(reason: unknown): void {
-    if (this.#cancellation.signal.aborted) {
-      return;
     }
-
-    const cancelledIds = [...this.#unstartedIds];
-    this.#readyIds.clear();
-    this.#recordUnstarted(cancelledIds, 'cancelled');
-
-    this.#cancellation.abort(reason);
-    this.#notifyCompletions(cancelledIds);
   }
-
-  // Task execution
 
   #startReadyTasks(): void {
-    while (this.#activeCount < this.#settings.concurrency) {
-      const taskId = this.#readyIds.pop();
+    // Starting a task runs caller code that may cancel the run, so check again every time.
+    while (!this.#isCancelled() && this.#activeTaskCount < this.#concurrency) {
+      const taskId = this.#readyTaskIds.pop();
+
       if (taskId === undefined) {
         return;
       }
-      this.#unstartedIds.delete(taskId);
-      this.#activeCount += 1;
-      void this.#runTask(this.#graph.nodes.get(taskId)!);
+
+      this.#unstartedTaskIds.delete(taskId);
+      this.#activeTaskCount += 1;
+      void this.#runTask(this.#graph.getNode(taskId));
     }
   }
 
-  /** Settles the task in the same turn its last attempt ends, so a failure cancels the run at once. */
-  async #runTask(node: TaskNode): Promise<void> {
-    const { id: taskId, retry } = node;
-    const { signal } = this.#cancellation;
+  /**
+   * Finishes the task in the same tick in which its last attempt ends, so that a fail-fast failure
+   * cancels the run before any later rejection is examined.
+   */
+  async #runTask(node: GraphNode): Promise<void> {
+    const taskId = node.id;
     const dependencyOutputs = this.#collectDependencyOutputs(node);
+    let attempts = 0;
 
-    for (let attempt = 1; ; attempt += 1) {
-      this.#notifier.notify({ type: 'start', taskId, attempt });
-      if (signal.aborted) {
-        // A listener cancelled the run before this attempt was invoked.
-        this.#settleActiveTask(node, { taskId, status: 'cancelled', attempts: attempt - 1 });
+    while (true) {
+      this.#notify({ type: 'start', taskId, attempt: attempts + 1 });
+
+      // A listener may have cancelled the run.
+      if (this.#isCancelled()) {
+        this.#finishTask(node, { taskId, status: 'cancelled', attempts });
         return;
       }
 
+      attempts += 1;
       let output: unknown;
+
       try {
-        output = await node.run({ taskId, attempt, signal, dependencyOutputs });
+        output = await invokeTask(node, {
+          taskId,
+          attempt: attempts,
+          signal: this.#runController.signal,
+          dependencyOutputs,
+        });
       } catch (error) {
-        if (signal.aborted) {
-          this.#settleActiveTask(node, { taskId, status: 'cancelled', attempts: attempt });
-          return;
-        }
-        if (attempt > retry.maxRetries) {
-          this.#settleActiveTask(node, { taskId, status: 'failed', attempts: attempt, error });
+        if (this.#isCancelled()) {
+          this.#finishTask(node, { taskId, status: 'cancelled', attempts });
           return;
         }
 
-        this.#notifier.notify({ type: 'retry', taskId, attempt, error });
-        await waitUnlessAborted(retry.delayMs, signal);
-        if (signal.aborted) {
-          this.#settleActiveTask(node, { taskId, status: 'cancelled', attempts: attempt });
+        if (attempts > node.maxRetries) {
+          this.#finishTask(node, { taskId, status: 'failed', attempts, error });
           return;
         }
+
+        this.#notify({ type: 'retry', taskId, attempt: attempts, error });
+        await waitForDelayOrAbort(node.retryDelayMs, this.#runController.signal);
+
+        if (this.#isCancelled()) {
+          this.#finishTask(node, { taskId, status: 'cancelled', attempts });
+          return;
+        }
+
         continue;
       }
 
-      this.#settleActiveTask(node, { taskId, status: 'succeeded', attempts: attempt, output });
+      this.#finishTask(node, { taskId, status: 'succeeded', attempts, output });
       return;
     }
   }
 
-  #collectDependencyOutputs(node: TaskNode): Readonly<Record<string, unknown>> {
-    // Without a prototype, IDs such as "__proto__" are ordinary keys.
-    const outputs: Record<string, unknown> = Object.create(null);
-    for (const dependencyId of node.dependencies) {
-      const outcome = this.#outcomes.get(dependencyId);
-      if (outcome?.status === 'succeeded') {
-        outputs[dependencyId] = outcome.output;
-      }
-    }
-    return Object.freeze(outputs);
-  }
-
-  // Settlement: outcomes are recorded before listeners run, because listeners may cancel the run.
-
-  #settleActiveTask(node: TaskNode, outcome: TaskOutcome): void {
-    this.#activeCount -= 1;
-    this.#recordOutcome(outcome);
+  #finishTask(node: GraphNode, outcome: TaskOutcome): void {
+    this.#activeTaskCount -= 1;
 
     if (outcome.status === 'succeeded') {
-      this.#completionOrder.push(node.id);
-      this.#releaseDependents(node);
-      this.#notifyCompletions([node.id]);
-    } else if (outcome.status === 'failed') {
-      this.#completionOrder.push(node.id);
-      this.#handleFailure(node, outcome.error);
+      this.#settle([outcome]);
+      this.#queueUnblockedDependents(node);
+    } else if (outcome.status === 'failed' && this.#failureMode === 'continue-on-error') {
+      this.#settle([outcome, ...this.#skipDependents(node)]);
     } else {
-      this.#notifyCompletions([node.id]);
+      this.#settle([outcome]);
+
+      if (outcome.status === 'failed') {
+        this.#cancel();
+      }
     }
 
     this.#startReadyTasks();
   }
 
-  #releaseDependents(node: TaskNode): void {
+  #collectDependencyOutputs(node: GraphNode): Readonly<Record<string, unknown>> {
+    // Without a prototype, any task ID is a safe key.
+    const dependencyOutputs: Record<string, unknown> = Object.create(null);
+
+    for (const dependencyId of node.dependencies) {
+      const dependencyOutcome = this.#outcomes.get(dependencyId);
+
+      if (dependencyOutcome?.status === 'succeeded') {
+        dependencyOutputs[dependencyId] = dependencyOutcome.output;
+      }
+    }
+
+    return Object.freeze(dependencyOutputs);
+  }
+
+  #queueUnblockedDependents(node: GraphNode): void {
     for (const dependentId of node.dependents) {
-      const unmetCount = this.#unmetDependencyCounts.get(dependentId)! - 1;
-      this.#unmetDependencyCounts.set(dependentId, unmetCount);
-      if (unmetCount === 0 && this.#unstartedIds.has(dependentId)) {
-        this.#readyIds.push(dependentId);
+      const pendingDependencyCount = this.#pendingDependencyCounts.get(dependentId)! - 1;
+      this.#pendingDependencyCounts.set(dependentId, pendingDependencyCount);
+
+      if (pendingDependencyCount === 0) {
+        this.#readyTaskIds.push(dependentId);
       }
     }
   }
 
-  #handleFailure(node: TaskNode, error: unknown): void {
-    if (this.#settings.failureMode === 'fail-fast') {
-      this.#notifyCompletions([node.id]);
-      this.#cancel(error);
+  /** Takes every direct and transitive dependent out of the unstarted tasks. */
+  #skipDependents(failedNode: GraphNode): TaskOutcome[] {
+    const skippedOutcomes: TaskOutcome[] = [];
+    const nodesToVisit = [failedNode];
+
+    // The array grows while it is iterated, which makes this a breadth-first walk.
+    for (const node of nodesToVisit) {
+      for (const dependentId of node.dependents) {
+        const isNewlySkipped = this.#unstartedTaskIds.delete(dependentId);
+
+        if (isNewlySkipped) {
+          skippedOutcomes.push({ taskId: dependentId, status: 'skipped', attempts: 0 });
+          nodesToVisit.push(this.#graph.getNode(dependentId));
+        }
+      }
+    }
+
+    return skippedOutcomes;
+  }
+
+  /** Notifies active tasks and settles all unstarted ones. Does nothing once cancelled. */
+  readonly #cancel = (): void => {
+    if (this.#isCancelled()) {
       return;
     }
 
-    const skippedIds = this.#findUnstartedDependents(node);
-    this.#recordUnstarted(skippedIds, 'skipped');
-    this.#notifyCompletions([node.id, ...skippedIds]);
+    const cancelledOutcomes = Array.from(
+      this.#unstartedTaskIds,
+      (taskId): TaskOutcome => ({ taskId, status: 'cancelled', attempts: 0 }),
+    );
+    this.#unstartedTaskIds.clear();
+
+    this.#runController.abort();
+    this.#settle(cancelledOutcomes);
+  };
+
+  #isCancelled(): boolean {
+    return this.#runController.signal.aborted;
   }
 
-  /** Finds direct and transitive dependents, nearest first. */
-  #findUnstartedDependents(node: TaskNode): string[] {
-    const foundIds = new Set<string>();
-    const collectFrom = (dependentIds: readonly string[]): void => {
-      for (const dependentId of dependentIds) {
-        if (this.#unstartedIds.has(dependentId)) {
-          foundIds.add(dependentId);
-        }
+  /** Records all outcomes before notifying, so listeners that cancel the run see a consistent state. */
+  #settle(outcomes: readonly TaskOutcome[]): void {
+    for (const outcome of outcomes) {
+      this.#outcomes.set(outcome.taskId, outcome);
+
+      if (outcome.status === 'succeeded' || outcome.status === 'failed') {
+        this.#completionOrder.push(outcome.taskId);
       }
-    };
-
-    collectFrom(node.dependents);
-    // A Set also iterates over the IDs added while it is being traversed.
-    for (const foundId of foundIds) {
-      collectFrom(this.#graph.nodes.get(foundId)!.dependents);
     }
-    return [...foundIds];
+
+    for (const { taskId, status, attempts } of outcomes) {
+      this.#notify({ type: 'complete', taskId, status, attempts });
+    }
+
+    this.#resolveIfAllTasksSettled();
   }
 
-  #recordUnstarted(taskIds: readonly string[], status: 'skipped' | 'cancelled'): void {
-    for (const taskId of taskIds) {
-      this.#unstartedIds.delete(taskId);
-      this.#recordOutcome({ taskId, status, attempts: 0 });
-    }
-  }
-
-  #recordOutcome(outcome: TaskOutcome): void {
-    this.#outcomes.set(outcome.taskId, outcome);
-    if (this.#outcomes.size === this.#graph.nodes.size) {
+  #resolveIfAllTasksSettled(): void {
+    if (this.#outcomes.size === this.#graph.topologicalOrder.length) {
       this.#resolveAllTasksSettled();
     }
   }
 
-  #notifyCompletions(taskIds: readonly string[]): void {
-    for (const taskId of taskIds) {
-      const { status, attempts } = this.#outcomes.get(taskId)!;
-      this.#notifier.notify({ type: 'complete', taskId, status, attempts });
-    }
-  }
-
-  #summarize(): RunSummary {
+  #summarize(): ExecutionSummary {
     const outcomes = new Map<string, TaskOutcome>();
     let success = true;
+
     for (const taskId of this.#graph.topologicalOrder) {
       const outcome = this.#outcomes.get(taskId)!;
       outcomes.set(taskId, outcome);
       success &&= outcome.status === 'succeeded';
     }
+
     return { success, outcomes, completionOrder: this.#completionOrder };
+  }
+}
+
+/** Turns a synchronous throw into a rejection, so both kinds of failure take the same path. */
+function invokeTask(node: GraphNode, context: TaskContext): Promise<unknown> {
+  try {
+    return Promise.resolve(node.run(context));
+  } catch (error) {
+    return Promise.reject(error);
   }
 }

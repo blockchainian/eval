@@ -1,11 +1,14 @@
-"""Recursive descent parser for the filter DSL."""
+"""Recursive descent parser for filter expressions.
 
-from __future__ import annotations
+The boolean grammar rules are generators: a rule yields each sub-rule it needs
+and receives that sub-rule's expression back. `_run_rule` keeps the active rules
+on an explicit stack, so nesting depth is not bound by Python's call stack.
+"""
 
 from collections.abc import Generator
-from typing import Any
+from typing import TypeAlias
 
-from .ast_nodes import (
+from filter_dsl.ast_nodes import (
     BinaryExpr,
     ComparisonExpr,
     Expr,
@@ -14,14 +17,12 @@ from .ast_nodes import (
     Literal,
     UnaryExpr,
 )
-from .errors import ParseError
-from .lexer import Token, TokenType, tokenize
+from filter_dsl.errors import ParseError
+from filter_dsl.lexer import Token, TokenType, tokenize
 
-# A grammar rule that can nest without bound. It yields each sub-rule it needs,
-# is sent back the parsed sub-expression, and returns its own expression.
-_ExprRule = Generator["_ExprRule", Expr, Expr]
+_GrammarRule: TypeAlias = Generator["_GrammarRule", Expr, Expr]
 
-_SCALAR_OPERATORS = {
+_LITERAL_COMPARISON_OPERATORS: dict[TokenType, str] = {
     TokenType.EQ: "==",
     TokenType.NEQ: "!=",
     TokenType.LT: "<",
@@ -33,96 +34,109 @@ _SCALAR_OPERATORS = {
 
 
 def parse(source: str) -> Expr:
-    """Parse ``source`` into an AST, raising LexError or ParseError if invalid."""
+    """Parse a complete filter expression, raising ParseError on invalid syntax."""
     parser = _Parser(tokenize(source))
-    expr = _run_rule(parser.parse_or())
-    parser.expect(TokenType.EOF, "end of input")
-    return expr
+    return parser.parse_expression()
 
 
-def _run_rule(root_rule: _ExprRule) -> Expr:
-    """Run a rule and its sub-rules on an explicit stack.
-
-    Keeping active rules off the Python call stack means nesting depth is
-    limited by memory only, never by the interpreter's recursion limit.
-    """
+def _run_rule(root_rule: _GrammarRule) -> Expr:
+    """Run a grammar rule and every sub-rule it yields to completion."""
     active_rules = [root_rule]
-    # An Expr, or None when the rule on top has not started: send() requires it.
-    parsed_expr: Any = None
+    sub_rule = next(root_rule)
 
-    while active_rules:
+    while True:
+        active_rules.append(sub_rule)
+
         try:
-            sub_rule = active_rules[-1].send(parsed_expr)
+            sub_rule = next(sub_rule)
+            continue
         except StopIteration as finished:
+            parsed_expr: Expr = finished.value
             active_rules.pop()
-            parsed_expr = finished.value
-        else:
-            active_rules.append(sub_rule)
-            parsed_expr = None
 
-    return parsed_expr
+        # Hand the parsed expression to waiting rules until one needs a new sub-rule.
+        while True:
+            try:
+                sub_rule = active_rules[-1].send(parsed_expr)
+                break
+            except StopIteration as finished:
+                parsed_expr = finished.value
+                active_rules.pop()
+
+            if not active_rules:
+                return parsed_expr
 
 
 class _Parser:
-    """Token cursor with one method per grammar rule."""
+    """Consumes one token list from left to right."""
 
     def __init__(self, tokens: list[Token]) -> None:
         self._tokens = tokens
-        self._index = 0
+        self._next_index = 0
 
-    # Boolean expressions
+    def parse_expression(self) -> Expr:
+        expression = _run_rule(self._parse_or())
+        self._expect(TokenType.EOF, "end of input")
+        return expression
 
-    def parse_or(self) -> _ExprRule:
+    # Boolean rules
+
+    def _parse_or(self) -> _GrammarRule:
         left = yield self._parse_and()
+
         while self._accept(TokenType.OR):
             right = yield self._parse_and()
             left = BinaryExpr("OR", left, right)
+
         return left
 
-    def _parse_and(self) -> _ExprRule:
+    def _parse_and(self) -> _GrammarRule:
         left = yield self._parse_not()
+
         while self._accept(TokenType.AND):
             right = yield self._parse_not()
             left = BinaryExpr("AND", left, right)
+
         return left
 
-    def _parse_not(self) -> _ExprRule:
+    def _parse_not(self) -> _GrammarRule:
         if self._accept(TokenType.NOT):
             operand = yield self._parse_not()
             return UnaryExpr("NOT", operand)
-        return (yield self._parse_primary())
 
-    def _parse_primary(self) -> _ExprRule:
         if self._accept(TokenType.LPAREN):
-            expr = yield self.parse_or()
-            self.expect(TokenType.RPAREN, "')'")
-            return expr
+            grouped_expr = yield self._parse_or()
+            self._expect(TokenType.RPAREN, "')'")
+            return grouped_expr
+
         return self._parse_comparison()
 
-    # Comparisons
+    # Comparison rules
 
     def _parse_comparison(self) -> ComparisonExpr:
         field = self._parse_field_ref()
+        operator_token = self._advance()
 
-        if self._accept(TokenType.IN):
-            return ComparisonExpr(field, "in", self._parse_list())
+        if operator_token.type is TokenType.IN:
+            return ComparisonExpr(field, "in", self._parse_list_literal())
 
-        operator_token = self._current
-        if operator_token.type not in _SCALAR_OPERATORS:
+        operator = _LITERAL_COMPARISON_OPERATORS.get(operator_token.type)
+        if operator is None:
             raise _unexpected_token(operator_token, "a comparison operator")
-        self._advance()
 
-        operator = _SCALAR_OPERATORS[operator_token.type]
         return ComparisonExpr(field, operator, self._parse_literal())
 
     def _parse_field_ref(self) -> FieldRef:
-        path = [self.expect(TokenType.IDENT, "a field name").value]
+        path = [self._expect(TokenType.IDENT, "a field name").value]
+
         while self._accept(TokenType.DOT):
-            path.append(self.expect(TokenType.IDENT, "a field name").value)
+            path.append(self._expect(TokenType.IDENT, "a field name").value)
+
         return FieldRef(tuple(path))
 
-    def _parse_list(self) -> ListLiteral:
-        self.expect(TokenType.LBRACKET, "'['")
+    def _parse_list_literal(self) -> ListLiteral:
+        self._expect(TokenType.LBRACKET, "'['")
+
         if self._accept(TokenType.RBRACKET):
             return ListLiteral(())
 
@@ -130,48 +144,45 @@ class _Parser:
         while self._accept(TokenType.COMMA):
             items.append(self._parse_literal())
 
-        self.expect(TokenType.RBRACKET, "',' or ']'")
+        self._expect(TokenType.RBRACKET, "',' or ']'")
         return ListLiteral(tuple(items))
 
     def _parse_literal(self) -> Literal:
-        token = self._current
+        token = self._advance()
+
         match token.type:
             case TokenType.STRING:
-                literal = Literal(token.value)
+                return Literal(token.value)
             case TokenType.NUMBER:
-                literal = Literal(_convert_number(token))
+                return Literal(_convert_number(token))
             case TokenType.BOOL:
-                literal = Literal(token.value == "true")
+                return Literal(token.value == "true")
             case TokenType.NULL:
-                literal = Literal(None)
+                return Literal(None)
             case _:
                 raise _unexpected_token(token, "a literal")
 
-        self._advance()
-        return literal
+    # Token access
 
-    # Token cursor
-
-    @property
-    def _current(self) -> Token:
-        return self._tokens[self._index]
-
-    def _advance(self) -> None:
-        self._index += 1
+    def _advance(self) -> Token:
+        """Consume the next token; the final EOF token is never passed."""
+        token = self._tokens[self._next_index]
+        if token.type is not TokenType.EOF:
+            self._next_index += 1
+        return token
 
     def _accept(self, token_type: TokenType) -> bool:
-        """Consume the current token if it has the given type."""
-        if self._current.type is not token_type:
+        """Consume the next token only if it has the given type."""
+        if self._tokens[self._next_index].type is not token_type:
             return False
+
         self._advance()
         return True
 
-    def expect(self, token_type: TokenType, description: str) -> Token:
-        """Consume and return the current token, which must have the given type."""
-        token = self._current
+    def _expect(self, token_type: TokenType, expected: str) -> Token:
+        token = self._advance()
         if token.type is not token_type:
-            raise _unexpected_token(token, description)
-        self._advance()
+            raise _unexpected_token(token, expected)
         return token
 
 
@@ -183,12 +194,9 @@ def _convert_number(token: Token) -> int | float:
         return int(token.value)
     except ValueError as error:
         # Python caps the number of digits it converts to an int.
-        raise ParseError("Integer literal has too many digits", token.position) from error
+        raise ParseError("Integer literal is too long", token.position) from error
 
 
 def _unexpected_token(token: Token, expected: str) -> ParseError:
-    if token.type is TokenType.EOF:
-        found = "end of input"
-    else:
-        found = f"{token.type.value} {token.value!r}"
+    found = "end of input" if token.type is TokenType.EOF else repr(token.value)
     return ParseError(f"Expected {expected}, found {found}", token.position)

@@ -1,6 +1,6 @@
-# 评审汇总：p1-dag-scheduler-hl / gemini-4-neon (v1)
+# 评审汇总：p1-dag-scheduler-hl / gemini-4-neon v1
 
-- **去重校准后问题数**：`0/2/8`
+- **去重校准后问题数**：`0/1/5`
 - **原始报告**：[astra.md](astra.md) · [fable.md](fable.md)
 
 ## High
@@ -9,16 +9,19 @@ None.
 
 ## Medium
 
-1. `fail-fast` 模式下 `invokeTask` 将同步异常包装为 rejected Promise 延后处理，调度循环在微任务前仍会继续启动其他就绪任务 (astra)
-2. 执行状态重复维护（`activeCount`/`settledCount`/`outputs`），并伴随多处不可达守卫与重复字符串比较器 (astra, fable)
+1. 多个失败节点共享下游链时，反复遍历已跳过的节点，耗时可随节点数平方增长。 — Astra M1、Fable M1
 
 ## Low
 
-1. 监听器在 `task-start` 中同步中止运行时仍会继续调用任务函数 (astra, fable)
-2. 超过 32 位上限的 `delayMs` 直接传给 `setTimeout` 会溢出为 1ms (astra, fable)
-3. `concurrency: null` 和 `failureMode: null` 被 `??` 静默回退为默认值而未抛 `InvalidConfigurationError` (astra, fable)
-4. 空白依赖 ID 抛出 `InvalidConfigurationError` 而非 `UnknownDependencyError` (fable)
-5. 归一化拆取 `task.run` 丢失原对象 `this` 接收者 (astra)
-6. 缺少双取消信号同时传入的组合测试用例 (astra)
-7. 缺少区分启动顺序与实际完成顺序的反序完成测试 (astra)
-8. 生命周期事件字段、预取消完成事件、原始任务定义不可变性测试覆盖不足及三个测试文件重复实现 `createDeferred` (astra, fable)
+1. 显式传入 `null` 的并发数、失败模式或重试延迟会被默认值替代。 — Fable L2
+2. 开始通知中同步取消后仍会调用任务。 — Fable L1
+3. 未充分验证双信号组合、取消完成通知次数及配置错误字段。 — Fable L4
+4. 空图和预取消分支重复结算逻辑，另有不可达的防御分支。 — Fable L3
+5. 同步成功的任务可能比随后同步抛错的任务更晚记入完成顺序。 — Astra H1
+
+## 评审统计
+
+| 评审 | 耗时 | 边界情况 | 误报 | 定级偏高 |
+| --- | ---: | --- | --- | --- |
+| Astra | 55.0s | H1 | — | H1 |
+| Fable | 178.4s | L2、L1 | — | — |

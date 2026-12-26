@@ -1,6 +1,6 @@
-# 评审汇总：p2-kv-store-hl / gemini-4-neon (v1)
+# 评审汇总：p2-kv-store-hl / gemini-4-neon v1
 
-- **去重校准后问题数**：`0/1/3`
+- **去重校准后问题数**：`0/0/3`
 - **原始报告**：[astra.md](astra.md) · [fable.md](fable.md)
 
 ## High
@@ -9,10 +9,17 @@ None.
 
 ## Medium
 
-1. 事务内计数与 `is_empty()` 等路径测试覆盖不足：事务内 `count_live()` 断言值与事务前相同，且缺少事务内 `is_empty()`、条件写删、深度 ≥2 清理及三层全提交用例 (astra, fable)
+None.
 
 ## Low
 
-1. 组合写入条件测试缺少过期键场景 (astra)
-2. `purge_expired()` 与 `record_delete()` 重复实现事务层遮蔽删除逻辑 (astra)
-3. `scan_prefix`、`count_live`、`is_empty` 的无事务快路径重复了 `MergedPrefixIter` 的前缀与过期过滤逻辑 (fable)
+1. 无事务分支和合并迭代器重复实现扫描、计数及判空逻辑。 — Fable L1
+2. 事务内的合并扫描没测零限制和有限条数限制。 — Fable L2
+3. 补充过期键的组合写入条件测试。 — Astra L1
+
+## 评审统计
+
+| 评审 | 耗时 | 边界情况 | 误报 | 定级偏高 |
+| --- | ---: | --- | --- | --- |
+| Astra | 26.4s | — | — | — |
+| Fable | 100.0s | — | — | — |

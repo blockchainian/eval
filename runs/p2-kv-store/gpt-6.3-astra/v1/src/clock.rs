@@ -33,8 +33,8 @@ impl ManualClock {
     pub fn advance(&self, delta_ms: u64) {
         let _ = self
             .timestamp_ms
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |now_ms| {
-                Some(now_ms.saturating_add(delta_ms))
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |now| {
+                Some(now.saturating_add(delta_ms))
             });
     }
 

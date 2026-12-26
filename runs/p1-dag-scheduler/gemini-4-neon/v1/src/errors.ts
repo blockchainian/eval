@@ -31,7 +31,7 @@ export class CycleDetectedError extends SchedulerError {
   readonly cycle: readonly string[];
 
   constructor(cycle: readonly string[]) {
-    super(`Dependency cycle detected: ${cycle.join(' -> ')}`);
+    super(`Cycle detected: ${cycle.join(' -> ')}`);
     this.name = 'CycleDetectedError';
     this.cycle = [...cycle];
   }
@@ -41,7 +41,7 @@ export class InvalidConfigError extends SchedulerError {
   readonly field: string;
 
   constructor(field: string, message: string) {
-    super(`Invalid configuration for "${field}": ${message}`);
+    super(`Invalid config for "${field}": ${message}`);
     this.name = 'InvalidConfigError';
     this.field = field;
   }

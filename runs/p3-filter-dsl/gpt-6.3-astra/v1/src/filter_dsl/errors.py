@@ -1,8 +1,8 @@
 class FilterError(Exception):
-    """Base class for filter errors."""
+    """Base class for filter failures."""
 
 
-class _SourceError(FilterError):
+class LexError(FilterError):
     message: str
     position: int
 
@@ -12,12 +12,14 @@ class _SourceError(FilterError):
         super().__init__(f"{message} at position {position}")
 
 
-class LexError(_SourceError):
-    """Invalid token in a filter."""
+class ParseError(FilterError):
+    message: str
+    position: int
 
-
-class ParseError(_SourceError):
-    """Unexpected token in a filter."""
+    def __init__(self, message: str, position: int) -> None:
+        self.message = message
+        self.position = position
+        super().__init__(f"{message} at position {position}")
 
 
 class EvalError(FilterError):

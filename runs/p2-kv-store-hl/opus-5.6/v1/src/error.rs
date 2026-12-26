@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
-/// Reasons a store operation can fail. A failed operation never changes the store.
+/// The reasons a store operation can fail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KvError {
     EmptyKey,
@@ -9,7 +9,7 @@ pub enum KvError {
     VersionMismatch {
         key: String,
         expected: u64,
-        /// Version of the live entry, or `None` if the key has no live entry.
+        /// The live entry's version, or `None` if the key has no live entry.
         actual: Option<u64>,
     },
     KeyAlreadyExists {
@@ -41,8 +41,8 @@ impl fmt::Display for KvError {
                 formatter,
                 "version mismatch for key {key:?}: expected {expected}, but the key does not exist"
             ),
-            Self::KeyAlreadyExists { key } => write!(formatter, "key already exists: {key:?}"),
-            Self::KeyNotFound { key } => write!(formatter, "key not found: {key:?}"),
+            Self::KeyAlreadyExists { key } => write!(formatter, "key {key:?} already exists"),
+            Self::KeyNotFound { key } => write!(formatter, "key {key:?} not found"),
         }
     }
 }

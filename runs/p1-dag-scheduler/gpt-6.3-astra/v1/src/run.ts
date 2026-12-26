@@ -1,8 +1,34 @@
-import { createGraph } from './graph.ts';
-import { waitForRetry } from './retry.ts';
+import { createReadyQueue } from './dependencies.ts';
 import type { FailureMode, RunEvent, RunSummary, TaskDefinition, TaskResult } from './types.ts';
 
-export function runTasks(
+function waitForRetry(delayMs: number, signal: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    let timer: ReturnType<typeof setTimeout>;
+
+    function finish() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    }
+
+    // Node clamps delays above the signed 32-bit limit to one millisecond.
+    function schedule(remaining: number) {
+      const chunk = Math.min(remaining, 2_147_483_647);
+      timer = setTimeout(() => {
+        if (remaining > chunk) {
+          schedule(remaining - chunk);
+        } else {
+          finish();
+        }
+      }, chunk);
+    }
+
+    signal.addEventListener('abort', finish, { once: true });
+    schedule(Math.ceil(delayMs));
+  });
+}
+
+export function runGraph(
   tasks: ReadonlyMap<string, TaskDefinition>,
   concurrency: number,
   failureMode: FailureMode,
@@ -11,15 +37,13 @@ export function runTasks(
 ): Promise<RunSummary> {
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, ...externalSignals]);
-  const { ready, dependents, releaseDependents } = createGraph([...tasks.values()]);
+  const ready = createReadyQueue([...tasks.values()]);
   const pending = new Set(tasks.keys());
   const results = new Map<string, TaskResult>();
   const order: string[] = [];
   let active = 0;
-  let dispatchScheduled = false;
-  let successCount = 0;
 
-  function record(result: TaskResult): void {
+  function complete(result: TaskResult) {
     const { id, status, attempts } = result;
     results.set(id, result);
     if (status === 'succeeded' || status === 'failed') {
@@ -28,122 +52,109 @@ export function runTasks(
     emit({ type: 'task:complete', taskId: id, status, attempts });
   }
 
-  function cancelPending(): void {
-    for (const id of pending) {
-      pending.delete(id);
-      record({ id, status: 'cancelled', attempts: 0 });
-    }
-    requestDispatch();
-  }
-
-  function skipDependents(failedId: string): void {
-    const queue = [failedId];
-    for (const parent of queue) {
-      for (const id of dependents.get(parent) ?? []) {
-        if (!pending.delete(id)) {
-          continue;
+  function skipDependents(failedId: string) {
+    const blocked = [failedId];
+    for (const parent of blocked) {
+      for (const id of ready.dependents.get(parent) ?? []) {
+        if (signal.aborted) {
+          return;
         }
-        record({ id, status: 'skipped', attempts: 0 });
-        queue.push(id);
+        if (pending.delete(id)) {
+          blocked.push(id);
+          complete({ id, status: 'skipped', attempts: 0 });
+        }
       }
     }
   }
 
-  function complete(result: TaskResult): void {
-    active--;
-    if (result.status === 'succeeded') {
-      successCount++;
-      releaseDependents(result.id);
-    }
-
-    record(result);
-    if (result.status === 'failed') {
-      if (failureMode === 'fail-fast') {
-        controller.abort();
-      } else {
-        skipDependents(result.id);
-      }
-    }
-    requestDispatch();
-  }
-
-  async function execute(task: TaskDefinition): Promise<void> {
+  async function execute(task: TaskDefinition) {
     const { id, retry } = task;
+    const dependencies = new Map<string, unknown>();
+    for (const dep of task.deps ?? []) {
+      dependencies.set(dep, results.get(dep)!.value);
+    }
+
     let attempts = 0;
     while (!signal.aborted) {
-      const inputs = new Map<string, unknown>();
-      for (const dependency of task.deps ?? []) {
-        inputs.set(dependency, results.get(dependency)!.value);
-      }
-
-      emit({ type: 'task:start', taskId: id, attempt: attempts + 1 });
+      const attempt = attempts + 1;
+      emit({ type: 'task:start', taskId: id, attempt });
       if (signal.aborted) {
         break;
       }
-      attempts++;
+
+      attempts = attempt;
       let value: unknown;
       try {
-        const output = task.run({ taskId: id, attempt: attempts, signal, results: inputs });
-        // Keep synchronous returns in order with synchronous throws.
-        value = typeof (output as PromiseLike<unknown> | null)?.then === 'function'
-          ? await output
-          : output;
+        value = task.run({ taskId: id, attempt, signal, results: dependencies });
+        // Awaiting plain values would let a later synchronous throw settle first.
+        if (typeof (value as PromiseLike<unknown> | null)?.then === 'function') {
+          value = await value;
+        }
       } catch (error) {
         if (signal.aborted) {
           break;
         }
-        if (!retry || attempts > retry.maxRetries) {
-          complete({ id, status: 'failed', attempts, error });
-          return;
+        if (retry && attempt <= retry.maxRetries) {
+          emit({ type: 'task:retry', taskId: id, attempt, error });
+          if (!signal.aborted) {
+            await waitForRetry(retry.delayMs ?? 0, signal);
+          }
+          continue;
         }
-        emit({ type: 'task:retry', taskId: id, attempt: attempts, error });
-        await waitForRetry(retry.delayMs ?? 0, signal);
-        continue;
+
+        if (failureMode === 'fail-fast') {
+          controller.abort();
+        }
+        complete({ id, status: 'failed', attempts, error });
+        if (failureMode === 'continue-on-error') {
+          skipDependents(id);
+        }
+        return;
       }
 
       complete({ id, status: 'succeeded', attempts, value });
+      ready.release(id);
       return;
     }
+
     complete({ id, status: 'cancelled', attempts });
   }
 
-  // Batch slot releases from promise reactions without recursively dispatching sync tasks.
-  function requestDispatch(): void {
-    if (!dispatchScheduled) {
-      dispatchScheduled = true;
+  return new Promise((resolve, reject) => {
+    function dispatch() {
+      while (!signal.aborted && active < concurrency) {
+        const id = ready.take();
+        if (id === undefined) {
+          break;
+        }
+        pending.delete(id);
+        active++;
+        execute(tasks.get(id)!).then(() => {
+          active--;
+          dispatch();
+        }, reject);
+      }
+
+      if (signal.aborted) {
+        for (const id of pending) {
+          pending.delete(id);
+          complete({ id, status: 'cancelled', attempts: 0 });
+        }
+      }
+
+      if (active === 0) {
+        signal.removeEventListener('abort', onAbort);
+        const succeeded = [...results.values()].every(result => result.status === 'succeeded');
+        resolve({ succeeded, results, order });
+      }
+    }
+
+    function onAbort() {
+      // Let the current event finish before delivering cancellation events.
       queueMicrotask(dispatch);
     }
-  }
 
-  let resolveRun: (summary: RunSummary) => void;
-  const summary = new Promise<RunSummary>(resolve => {
-    resolveRun = resolve;
-  });
-
-  function dispatch(): void {
-    dispatchScheduled = true;
-    while (!signal.aborted && active < concurrency) {
-      const id = ready.pop();
-      if (id === undefined) {
-        break;
-      }
-      pending.delete(id);
-      active++;
-      void execute(tasks.get(id)!);
-    }
-    dispatchScheduled = false;
-
-    if (results.size === tasks.size) {
-      signal.removeEventListener('abort', cancelPending);
-      resolveRun({ succeeded: successCount === tasks.size, results, order });
-    }
-  }
-
-  if (signal.aborted) {
-    cancelPending();
-  } else {
-    signal.addEventListener('abort', cancelPending, { once: true });
+    signal.addEventListener('abort', onAbort, { once: true });
     dispatch();
-  }
-  return summary;
+  });
 }

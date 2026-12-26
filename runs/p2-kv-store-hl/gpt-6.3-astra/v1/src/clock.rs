@@ -1,11 +1,12 @@
 use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub trait Clock {
     fn now_ms(&self) -> u64;
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub struct SystemClock;
 
 impl Clock for SystemClock {
@@ -13,33 +14,36 @@ impl Clock for SystemClock {
         let elapsed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
-        elapsed.as_millis() as u64
+        u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
     }
 }
 
-#[derive(Debug)]
+/// Clones share a single timestamp.
+#[derive(Debug, Clone)]
 pub struct ManualClock {
-    timestamp: Cell<u64>,
+    timestamp_ms: Rc<Cell<u64>>,
 }
 
 impl ManualClock {
     pub fn new(timestamp_ms: u64) -> Self {
         Self {
-            timestamp: Cell::new(timestamp_ms),
+            timestamp_ms: Rc::new(Cell::new(timestamp_ms)),
         }
     }
 
-    pub fn set(&self, timestamp_ms: u64) {
-        self.timestamp.set(timestamp_ms);
+    pub fn advance(&self, ms: u64) -> u64 {
+        let next = self.now_ms().saturating_add(ms);
+        self.set(next);
+        next
     }
 
-    pub fn advance(&self, elapsed_ms: u64) {
-        self.set(self.now_ms().saturating_add(elapsed_ms));
+    pub fn set(&self, timestamp_ms: u64) {
+        self.timestamp_ms.set(timestamp_ms);
     }
 }
 
 impl Clock for ManualClock {
     fn now_ms(&self) -> u64 {
-        self.timestamp.get()
+        self.timestamp_ms.get()
     }
 }

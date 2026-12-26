@@ -1,33 +1,26 @@
+import operator
 from collections.abc import Mapping
 from dataclasses import dataclass
-from operator import ge, gt, le, lt
-from typing import TypeAlias
+from typing import TypeGuard
 
 from .errors import FilterEvaluationError
 
+Scalar = str | int | float | bool | None
 
-Scalar: TypeAlias = str | int | float | bool | None
 _MISSING = object()
-_ORDERING = {"<": lt, "<=": le, ">": gt, ">=": ge}
+_ORDERING = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge}
 
 
-def _resolve(record: Mapping[str, object], path: tuple[str, ...]) -> object:
-    current: object = record
-    for key in path:
-        if not isinstance(current, Mapping):
-            return _MISSING
-        current = current.get(key, _MISSING)
-    return current
+def _is_number(candidate: object) -> TypeGuard[int | float]:
+    return isinstance(candidate, (int, float)) and not isinstance(candidate, bool)
 
 
-def _equal(field: object, literal: Scalar) -> bool:
-    if isinstance(field, bool) or isinstance(literal, bool) or literal is None:
+def _equals(field: object, literal: Scalar) -> bool:
+    if literal is None or isinstance(literal, bool):
         return field is literal
-    return bool(field == literal)
-
-
-def _is_number(operand: object) -> bool:
-    return isinstance(operand, (int, float)) and not isinstance(operand, bool)
+    if isinstance(literal, str):
+        return isinstance(field, str) and field == literal
+    return _is_number(field) and field == literal
 
 
 def _contains(field: object, literal: Scalar) -> bool:
@@ -36,8 +29,8 @@ def _contains(field: object, literal: Scalar) -> bool:
             raise FilterEvaluationError("String containment requires a string literal")
         return literal in field
     if isinstance(field, (list, tuple)):
-        return any(_equal(element, literal) for element in field)
-    raise FilterEvaluationError("CONTAINS requires a string, list or tuple field")
+        return any(_equals(element, literal) for element in field)
+    raise FilterEvaluationError("CONTAINS requires a string, list, or tuple field")
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,21 +40,29 @@ class Comparison:
     operand: Scalar | tuple[Scalar, ...]
 
     def matches(self, record: Mapping[str, object]) -> bool:
-        field = _resolve(record, self.path)
-        if field is _MISSING:
-            return self.operator == "!="
+        field: object = record
+        for key in self.path:
+            if not isinstance(field, Mapping):
+                return self.operator == "!="
+            field = field.get(key, _MISSING)
+            if field is _MISSING:
+                return self.operator == "!="
 
-        if isinstance(self.operand, tuple):
-            # Only IN accepts a list of literals.
-            return any(_equal(field, literal) for literal in self.operand)
+        operand = self.operand
+        if isinstance(operand, tuple):
+            # Only IN takes a list of literals.
+            return any(_equals(field, literal) for literal in operand)
         if self.operator == "==":
-            return _equal(field, self.operand)
+            return _equals(field, operand)
         if self.operator == "!=":
-            return not _equal(field, self.operand)
+            return not _equals(field, operand)
         if self.operator == "CONTAINS":
-            return _contains(field, self.operand)
+            return _contains(field, operand)
 
-        both_strings = isinstance(field, str) and isinstance(self.operand, str)
-        if both_strings or (_is_number(field) and _is_number(self.operand)):
-            return bool(_ORDERING[self.operator](field, self.operand))
-        raise FilterEvaluationError(f"{self.operator} requires two numbers or two strings")
+        if (_is_number(field) and _is_number(operand)) or (
+            isinstance(field, str) and isinstance(operand, str)
+        ):
+            return _ORDERING[self.operator](field, operand)
+        raise FilterEvaluationError(
+            f"{self.operator} requires two numbers or two strings"
+        )

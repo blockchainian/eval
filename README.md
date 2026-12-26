@@ -6,55 +6,55 @@
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra<sup>★</sup> | medium | 4m 24s | 452 | 445 | [0/0/3](reviews/p1-dag-scheduler/gpt-6.3-astra/v2/summary.md) | 6.6 |
-| Opus 5.6 | medium | 3m 40s | 569 | 904 | [0/0/4](reviews/p1-dag-scheduler/opus-5.6/v2/summary.md) | 7.0 |
+| GPT-6.3-Astra<sup>★</sup> | medium | 4m 24s | 452 | 445 | [0/0/3](reviews/p1-dag-scheduler/gpt-6.3-astra/v1/summary.md) | 6.6 |
+| Opus 5.6 | medium | 3m 40s | 569 | 904 | [0/0/4](reviews/p1-dag-scheduler/opus-5.6/v1/summary.md) | 7.0 |
 | Sonnet 5.6 | medium | 2m 33s | 511 | 637 | [0/1/4](reviews/p1-dag-scheduler/sonnet-5.6/v1/summary.md) | 9.8 |
-| Gemini-4-neon | medium | 5m 37s | 801 | 1,057 | [1/2/1](reviews/p1-dag-scheduler/gemini-4-neon/v2/summary.md) | 5.0 |
+| Gemini-4-neon | medium | 5m 37s | 801 | 1,057 | [1/2/1](reviews/p1-dag-scheduler/gemini-4-neon/v1/summary.md) | 5.0 |
 
 ## `p1-dag-scheduler-hl`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra<sup>★</sup> | medium | 3m 48s | 478 | 430 | [0/0/4](reviews/p1-dag-scheduler-hl/gpt-6.3-astra/v2/summary.md) | 8.4 |
-| Opus 5.6 | medium | 4m 4s | 571 | 809 | [0/1/1](reviews/p1-dag-scheduler-hl/opus-5.6/v2/summary.md) | 3.5 |
+| GPT-6.3-Astra<sup>★</sup> | medium | 3m 48s | 478 | 430 | [0/0/4](reviews/p1-dag-scheduler-hl/gpt-6.3-astra/v1/summary.md) | 8.4 |
+| Opus 5.6 | medium | 4m 4s | 571 | 809 | [0/1/1](reviews/p1-dag-scheduler-hl/opus-5.6/v1/summary.md) | 3.5 |
 | Sonnet 5.6 | medium | 3m 3s | 474 | 786 | [0/1/7](reviews/p1-dag-scheduler-hl/sonnet-5.6/v1/summary.md) | 16.9 |
-| Gemini-4-neon | medium | 4m 27s | 1,071 | 1,069 | [0/1/5](reviews/p1-dag-scheduler-hl/gemini-4-neon/v2/summary.md) | 5.6 |
+| Gemini-4-neon | medium | 4m 27s | 1,071 | 1,069 | [0/1/5](reviews/p1-dag-scheduler-hl/gemini-4-neon/v1/summary.md) | 5.6 |
 
 ## `p2-kv-store`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra | medium | 2m 25s | 298 | 307 | [0/0/2](reviews/p2-kv-store/gpt-6.3-astra/v2/summary.md) | 6.7 |
-| Opus 5.6<sup>★</sup> | medium | 2m 9s | 371 | 873 | [0/0/2](reviews/p2-kv-store/opus-5.6/v2/summary.md) | 5.4 |
+| GPT-6.3-Astra | medium | 2m 25s | 298 | 307 | [0/0/2](reviews/p2-kv-store/gpt-6.3-astra/v1/summary.md) | 6.7 |
+| Opus 5.6<sup>★</sup> | medium | 2m 9s | 371 | 873 | [0/0/2](reviews/p2-kv-store/opus-5.6/v1/summary.md) | 5.4 |
 | Sonnet 5.6 | medium | 2m 23s | 356 | 771 | [0/0/2](reviews/p2-kv-store/sonnet-5.6/v1/summary.md) | 5.6 |
-| Gemini-4-neon | medium | 4m 7s | 490 | 1,135 | [0/0/4](reviews/p2-kv-store/gemini-4-neon/v2/summary.md) | 8.2 |
+| Gemini-4-neon | medium | 4m 7s | 490 | 1,135 | [0/0/4](reviews/p2-kv-store/gemini-4-neon/v1/summary.md) | 8.2 |
 
 ## `p2-kv-store-hl`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra | medium | 2m 21s | 309 | 356 | [0/0/2](reviews/p2-kv-store-hl/gpt-6.3-astra/v2/summary.md) | 6.5 |
-| Opus 5.6<sup>★</sup> | medium | 2m 53s | 449 | 1,159 | [0/0/1](reviews/p2-kv-store-hl/opus-5.6/v2/summary.md) | 2.2 |
+| GPT-6.3-Astra | medium | 2m 21s | 309 | 356 | [0/0/2](reviews/p2-kv-store-hl/gpt-6.3-astra/v1/summary.md) | 6.5 |
+| Opus 5.6<sup>★</sup> | medium | 2m 53s | 449 | 1,159 | [0/0/1](reviews/p2-kv-store-hl/opus-5.6/v1/summary.md) | 2.2 |
 | Sonnet 5.6 | medium | 2m 17s | 417 | 632 | [0/0/2](reviews/p2-kv-store-hl/sonnet-5.6/v1/summary.md) | 4.8 |
-| Gemini-4-neon | medium | 4m 13s | 625 | 813 | [0/0/3](reviews/p2-kv-store-hl/gemini-4-neon/v2/summary.md) | 4.8 |
+| Gemini-4-neon | medium | 4m 13s | 625 | 813 | [0/0/3](reviews/p2-kv-store-hl/gemini-4-neon/v1/summary.md) | 4.8 |
 
 ## `p3-filter-dsl`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra | medium | 2m 12s | 383 | 235 | [0/0/1](reviews/p3-filter-dsl/gpt-6.3-astra/v2/summary.md) | 2.6 |
-| Opus 5.6<sup>★</sup> | medium | 2m 6s | 504 | 602 | [0/0/0](reviews/p3-filter-dsl/opus-5.6/v2/summary.md) | 0.0 |
+| GPT-6.3-Astra | medium | 2m 12s | 383 | 235 | [0/0/1](reviews/p3-filter-dsl/gpt-6.3-astra/v1/summary.md) | 2.6 |
+| Opus 5.6<sup>★</sup> | medium | 2m 6s | 504 | 602 | [0/0/0](reviews/p3-filter-dsl/opus-5.6/v1/summary.md) | 0.0 |
 | Sonnet 5.6 | medium | 2m 46s | 446 | 444 | [0/0/3](reviews/p3-filter-dsl/sonnet-5.6/v1/summary.md) | 6.7 |
-| Gemini-4-neon | medium | 3m 56s | 563 | 522 | [0/1/1](reviews/p3-filter-dsl/gemini-4-neon/v2/summary.md) | 3.6 |
+| Gemini-4-neon | medium | 3m 56s | 563 | 522 | [0/1/1](reviews/p3-filter-dsl/gemini-4-neon/v1/summary.md) | 3.6 |
 
 ## `p3-filter-dsl-hl`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC |
 | --- | --- | ---: | ---: | ---: | --- | ---: |
-| GPT-6.3-Astra<sup>★</sup> | medium | 2m 5s | 258 | 216 | [0/0/2](reviews/p3-filter-dsl-hl/gpt-6.3-astra/v2/summary.md) | 7.8 |
-| Opus 5.6 | medium | 2m 58s | 356 | 638 | [0/0/2](reviews/p3-filter-dsl-hl/opus-5.6/v2/summary.md) | 5.6 |
+| GPT-6.3-Astra<sup>★</sup> | medium | 2m 5s | 258 | 216 | [0/0/2](reviews/p3-filter-dsl-hl/gpt-6.3-astra/v1/summary.md) | 7.8 |
+| Opus 5.6 | medium | 2m 58s | 356 | 638 | [0/0/2](reviews/p3-filter-dsl-hl/opus-5.6/v1/summary.md) | 5.6 |
 | Sonnet 5.6 | medium | 2m 31s | 285 | 406 | [0/0/3](reviews/p3-filter-dsl-hl/sonnet-5.6/v1/summary.md) | 10.5 |
-| Gemini-4-neon | medium | 5m 31s | 612 | 481 | [0/2/0](reviews/p3-filter-dsl-hl/gemini-4-neon/v2/summary.md) | 3.3 |
+| Gemini-4-neon | medium | 5m 31s | 612 | 481 | [0/2/0](reviews/p3-filter-dsl-hl/gemini-4-neon/v1/summary.md) | 3.3 |
 
 ## `p4-event-ticket`
 

@@ -1,5 +1,5 @@
 ## Verification
-- `PYTHONPATH=src python3 -m unittest discover -s tests -v`:退出码 0,`Ran 27 tests in 0.032s`,`OK`,27 个全部通过。
+- `PYTHONPATH=src python3 -m unittest discover -s tests -v`: passed, `Ran 27 tests in 0.013s`, `OK`, exit code 0, with 0 failures and 0 errors.
 
 ## Findings
 
@@ -7,13 +7,15 @@
 None.
 
 ### Medium
-1. **超长整数字面量会抛出未包装的 `ValueError`** (`src/filter_dsl/parser.py:182`)
-   - **Evidence**: `_parse_literal` 直接调用 `int(token.value)`，超过 Python 3.11+ 默认 4300 位限制会抛出未包装的 `ValueError` 而非 `FilterError` 子类。
-   - **Impact**: 语法合法的超长数字输入泄露非库异常。
+None.
 
 ### Low
-1. **`_evaluate_ordering` 里四个运算符的分发写了两遍** (`src/filter_dsl/evaluator.py:46-64`)
-   - **Evidence**: 数值分支与字符串分支各写了一遍相同的 `<`/`<=`/`>`/`>=` 判断链。
-   - **Impact**: 局部可避免重复，不影响行为。
+1. **Boolean layer is an explicit-stack state machine, not recursive descent** (`src/filter_dsl/parser.py:75`)
+   - **Evidence**: `_parse_expression` (lines 75-132) parses `or_expr` / `and_expr` / `not_expr` / `primary` in one loop, using a mutable `_ExprFrame` stack (lines 28-35) with `not_count`, `and_left` and `or_left`. Only `comparison`, `field_ref`, the literal and the list have their own descent functions.
+   - **Impact**: `SPEC.md` line 5 says the implementation "must use a … recursive descent parser". The resulting AST, precedence, associativity and error positions all match the grammar, so this is a non-behavioral discrepancy.
 
-COUNTS: H=0 M=1 L=1
+2. **Very long integer literal leaks a `ValueError` instead of a `FilterError`** (`src/filter_dsl/parser.py:178`)
+   - **Evidence**: `int(token.value)` is called with no guard on any `NUMBER` token without a `.`. On Python 3.11+ the default integer string conversion limit is 4300 digits, so a grammar-valid literal such as `x == ` followed by 5000 digits raises a bare `ValueError` out of `parse()` and `compile_filter()`. This is inferred statically, not run.
+   - **Impact**: `SPEC.md` defines `FilterError` as the base for all library errors, and callers catching it will miss this one. It is an extreme boundary that `SPEC.md` does not constrain.
+
+COUNTS: H=0 M=0 L=2

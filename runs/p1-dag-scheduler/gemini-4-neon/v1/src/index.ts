@@ -1,24 +1,24 @@
 export {
-  CycleDetectedError,
-  DuplicateTaskError,
-  InvalidConfigError,
   SchedulerError,
+  DuplicateTaskError,
   UnknownDependencyError,
+  CycleDetectedError,
+  InvalidConfigError,
 } from './errors.ts';
 
 export type {
   FailureMode,
-  RetryPolicy,
-  RunEvent,
-  RunSummary,
-  SchedulerOptions,
-  TaskContext,
-  TaskDefinition,
-  TaskResult,
   TaskStatus,
   TerminalTaskStatus,
+  RetryPolicy,
+  TaskContext,
+  TaskDefinition,
+  SchedulerOptions,
+  TaskResult,
+  RunEvent,
+  RunSummary,
 } from './types.ts';
 
-export { topologicalSort, validateGraph } from './graph.ts';
+export { validateGraph, topologicalSort } from './graph.ts';
 
 export { DagScheduler } from './scheduler.ts';

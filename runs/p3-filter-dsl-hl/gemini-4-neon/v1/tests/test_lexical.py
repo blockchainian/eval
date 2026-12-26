@@ -1,143 +1,113 @@
-"""Tests for query filter DSL lexical analysis and lexical error reporting."""
-
 from __future__ import annotations
 
 import unittest
 
-from filter_dsl import FilterError, FilterSyntaxError, compile_filter, evaluate_filter
+from filter_dsl import FilterSyntaxError, compile_filter, evaluate_filter
 
 
-class TestLexicalTokens(unittest.TestCase):
-    """Valid lexical constructs: whitespace, keywords, strings, and numbers."""
+class KeywordLexingTests(unittest.TestCase):
+    """Tests for case-insensitive keywords and reserved identifier rejection."""
 
     def test_case_insensitive_keywords(self) -> None:
-        record = {
-            "active": True,
-            "deleted": False,
-            "note": None,
-            "tags": ["alpha", "beta"],
-            "role": "admin",
-        }
-        expression = (
-            "active == TRUE aNd deleted == FaLsE "
-            "AnD note == NuLl "
-            "aNd role iN ['admin', 'ops'] "
-            "AnD tags CoNtAiNs 'alpha' "
-            "oR nOt active == true"
-        )
-
-        self.assertTrue(evaluate_filter(expression, record))
-
-    def test_ascii_whitespace_variants_are_ignored(self) -> None:
-        expression = " \t\n\r a \t == \r\n 1 \t AND \n b != 'x' \r "
-        self.assertTrue(evaluate_filter(expression, {"a": 1, "b": "y"}))
-
-    def test_single_and_double_quoted_strings_with_escapes(self) -> None:
-        cases = [
-            (r'text == "hello\nworld\t!"', "hello\nworld\t!"),
-            (r"text == 'hello\nworld\t!'", "hello\nworld\t!"),
-            (r'text == "a\\b\"c\'d"', "a\\b\"c'd"),
-            (r"text == 'a\\b\"c\'d'", "a\\b\"c'd"),
-            ('text == ""', ""),
-            ("text == ''", ""),
-            ('''text == "it's ok"''', "it's ok"),
-            ('''text == 'say "hi"' ''', 'say "hi"'),
+        cases: list[tuple[str, dict[str, object], bool]] = [
+            ("a == 1 AND b == 2", {"a": 1, "b": 2}, True),
+            ("a == 1 and b == 2", {"a": 1, "b": 2}, True),
+            ("a == 1 AnD b == 2", {"a": 1, "b": 2}, True),
+            ("a == 1 OR b == 2", {"a": 0, "b": 2}, True),
+            ("a == 1 or b == 2", {"a": 0, "b": 2}, True),
+            ("NOT a == 1", {"a": 2}, True),
+            ("not a == 1", {"a": 2}, True),
+            ("a IN [1, 2]", {"a": 2}, True),
+            ("a in [1, 2]", {"a": 2}, True),
+            ("name CONTAINS 'foo'", {"name": "foobar"}, True),
+            ("name contains 'foo'", {"name": "foobar"}, True),
+            ("flag == TRUE", {"flag": True}, True),
+            ("flag == true", {"flag": True}, True),
+            ("flag == FALSE", {"flag": False}, True),
+            ("flag == false", {"flag": False}, True),
+            ("missing == NULL", {"missing": None}, True),
+            ("missing == null", {"missing": None}, True),
         ]
 
-        for expression, expected in cases:
+        for expression, record, expected in cases:
             with self.subTest(expression=expression):
-                self.assertTrue(evaluate_filter(expression, {"text": expected}))
+                self.assertEqual(evaluate_filter(expression, record), expected)
 
-    def test_numeric_literals_int_and_float(self) -> None:
-        cases = [
+    def test_reserved_keywords_rejected_as_field_identifiers(self) -> None:
+        reserved_keywords = ("AND", "or", "NoT", "in", "CONTAINS", "true", "FALSE", "null")
+
+        for keyword in reserved_keywords:
+            with self.subTest(keyword=keyword):
+                with self.assertRaises(FilterSyntaxError) as context:
+                    compile_filter(f"{keyword} == 1")
+                expected_offset = 0 if keyword.lower() != "not" else len(keyword) + 1
+                self.assertEqual(context.exception.offset, expected_offset)
+
+
+class StringLiteralTests(unittest.TestCase):
+    """Tests for single- and double-quoted strings and supported escapes."""
+
+    def test_quoted_strings_and_escape_sequences(self) -> None:
+        cases: list[tuple[str, str]] = [
+            ('s == ""', ""),
+            ("s == ''", ""),
+            ('s == "it\'s fine"', "it's fine"),
+            ("s == 'say \"hi\"'", 'say "hi"'),
+            (r's == "a\\b"', "a\\b"),
+            (r's == "line1\nline2\tend"', "line1\nline2\tend"),
+            (r"s == 'quote\'and\"and\\slash\n\t'", "quote'and\"and\\slash\n\t"),
+        ]
+
+        for expression, expected_value in cases:
+            with self.subTest(expression=expression):
+                self.assertTrue(evaluate_filter(expression, {"s": expected_value}))
+
+
+class NumericLiteralAndWhitespaceTests(unittest.TestCase):
+    """Tests for numeric literals and ASCII whitespace handling."""
+
+    def test_positive_and_negative_int_and_float_literals(self) -> None:
+        cases: list[tuple[str, int | float]] = [
             ("n == 0", 0),
             ("n == 42", 42),
             ("n == -7", -7),
             ("n == 3.14", 3.14),
             ("n == -0.5", -0.5),
-            ("n == 0.0", 0.0),
         ]
 
-        for expression, record_value in cases:
+        for expression, expected_value in cases:
             with self.subTest(expression=expression):
-                self.assertTrue(evaluate_filter(expression, {"n": record_value}))
+                self.assertTrue(evaluate_filter(expression, {"n": expected_value}))
+
+    def test_ascii_whitespace_is_ignored(self) -> None:
+        expression = " \t\n\r a \t == \r\n 1 \t AND \n b \r in \t [ 1 , \n 2 ] \r\n "
+        self.assertTrue(evaluate_filter(expression, {"a": 1, "b": 2}))
 
 
-class TestLexicalErrors(unittest.TestCase):
-    """Exact 0-based error offsets for invalid lexical input."""
+class LexicalErrorOffsetTests(unittest.TestCase):
+    """Tests for exact 0-based offsets on lexical errors."""
 
-    def _assert_syntax_error_offset(self, expression: str, expected_offset: int) -> None:
-        with self.assertRaises(FilterSyntaxError) as ctx:
-            compile_filter(expression)
-
-        error = ctx.exception
-        self.assertIsInstance(error, FilterError)
-        self.assertEqual(error.offset, expected_offset)
-        self.assertTrue(error.message)
-
-    def test_unterminated_strings(self) -> None:
-        cases = [
-            ('a == "hello', 5),
-            ("a == 'world", 5),
-            ('a == "trailing\\', 5),
-        ]
-
-        for expression, expected_offset in cases:
-            with self.subTest(expression=expression):
-                self._assert_syntax_error_offset(expression, expected_offset)
-
-    def test_invalid_escape_sequences(self) -> None:
-        cases = [
-            (r'a == "\x"', 6),
-            (r"a == 'ok\r'", 8),
-            (r'a == "\a"', 6),
+    def test_lexical_errors_report_exact_offset(self) -> None:
+        cases: list[tuple[str, int]] = [
+            ('x == "unterminated', 5),
+            ("x == 'unterminated", 5),
+            ('x == "trailing\\', 5),
+            (r'x == "bad\q"', 9),
+            ("x = 1", 2),
+            ("x ! 1", 2),
+            ("x == -", 5),
+            ("x == -a", 5),
+            ("x == 3.", 6),
+            ("x == 3. + 1", 6),
+            ("x ==\u00a01", 4),
+            ("x == @", 5),
         ]
 
         for expression, expected_offset in cases:
             with self.subTest(expression=expression):
-                self._assert_syntax_error_offset(expression, expected_offset)
-
-    def test_lone_equals_and_bang(self) -> None:
-        cases = [
-            ("a = 1", 2),
-            ("a =", 2),
-            ("!a == 1", 0),
-            ("a ! 1", 2),
-            ("a !", 2),
-        ]
-
-        for expression, expected_offset in cases:
-            with self.subTest(expression=expression):
-                self._assert_syntax_error_offset(expression, expected_offset)
-
-    def test_invalid_numbers(self) -> None:
-        cases = [
-            ("a == -", 5),
-            ("a == - 1", 5),
-            ("a == -a", 5),
-            ("a == 3.", 6),
-            ("a == -3.", 7),
-            ("a == 3. ", 6),
-            ("a == 3.a", 6),
-        ]
-
-        for expression, expected_offset in cases:
-            with self.subTest(expression=expression):
-                self._assert_syntax_error_offset(expression, expected_offset)
-
-    def test_unexpected_characters(self) -> None:
-        cases = [
-            ("a == 1 @", 7),
-            ("$a == 1", 0),
-            ("a == 1 && b == 2", 7),
-            ("a == 1 || b == 2", 7),
-            ("a\u00a0== 1", 1),
-            ("a\x0b== 1", 1),
-        ]
-
-        for expression, expected_offset in cases:
-            with self.subTest(expression=expression):
-                self._assert_syntax_error_offset(expression, expected_offset)
+                with self.assertRaises(FilterSyntaxError) as context:
+                    compile_filter(expression)
+                self.assertEqual(context.exception.offset, expected_offset)
 
 
 if __name__ == "__main__":

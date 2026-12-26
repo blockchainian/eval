@@ -1,14 +1,14 @@
-"""The flat, executable form of a boolean filter expression.
+"""Flat instruction program that a filter expression compiles to.
 
-Instructions share one boolean result. A flat sequence needs no recursion, so
-nesting depth is not bounded by the interpreter's call stack.
+Running instructions in a loop, instead of walking a tree recursively, keeps
+deeply nested expressions clear of the interpreter's recursion limit.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TypeAlias
 
-from .comparisons import Comparison
+from .comparison import Comparison, MembershipComparison, ScalarComparison
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,31 +18,32 @@ class Negate:
 
 @dataclass(frozen=True, slots=True)
 class SkipRightOperand:
-    """Continue at `target` when the left operand already decided the result."""
+    """Jump to `target` when the current result already decides an AND or OR."""
 
     deciding_result: bool
     target: int
 
 
 Instruction: TypeAlias = Comparison | Negate | SkipRightOperand
-Program: TypeAlias = tuple[Instruction, ...]
+Program: TypeAlias =tuple[Instruction, ...]
 
 
 def run_program(program: Program, record: Mapping[str, object]) -> bool:
+    """Run the program; the last result computed is the expression's result."""
     result = False
-    index = 0
+    position = 0
 
-    while index < len(program):
-        instruction = program[index]
-        index += 1
+    while position < len(program):
+        instruction = program[position]
+        position += 1
 
         match instruction:
-            case Comparison():
+            case ScalarComparison() | MembershipComparison():
                 result = instruction.evaluate(record)
             case Negate():
                 result = not result
             case SkipRightOperand(deciding_result, target):
                 if result == deciding_result:
-                    index = target
+                    position = target
 
     return result

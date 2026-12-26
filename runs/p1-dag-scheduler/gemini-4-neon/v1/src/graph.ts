@@ -6,18 +6,14 @@ import {
 } from './errors.ts';
 import type { RetryPolicy, TaskDefinition } from './types.ts';
 
-export function compareTaskIds(left: string, right: string): number {
-  if (left < right) {
-    return -1;
-  }
-  if (left > right) {
-    return 1;
-  }
-  return 0;
+interface DfsFrame {
+  readonly taskId: string;
+  readonly deps: readonly string[];
+  depIndex: number;
 }
 
-export function validateTaskId(taskId: unknown): void {
-  if (typeof taskId !== 'string' || taskId.trim().length === 0) {
+export function validateTaskId(id: string): void {
+  if (typeof id !== 'string' || id.trim().length === 0) {
     throw new InvalidConfigError('id', 'Task ID must be a non-empty string');
   }
 }
@@ -27,238 +23,266 @@ export function validateRetryPolicy(retry: RetryPolicy | undefined): void {
     return;
   }
 
-  if (typeof retry.maxRetries !== 'number' || !Number.isInteger(retry.maxRetries) || retry.maxRetries < 0) {
-    throw new InvalidConfigError('retry', 'maxRetries must be a finite integer >= 0');
+  if (
+    typeof retry.maxRetries !== 'number' ||
+    !Number.isInteger(retry.maxRetries) ||
+    retry.maxRetries < 0
+  ) {
+    throw new InvalidConfigError(
+      'retry',
+      'maxRetries must be a finite integer >= 0',
+    );
   }
 
-  if (retry.delayMs !== undefined) {
-    if (typeof retry.delayMs !== 'number' || !Number.isFinite(retry.delayMs) || retry.delayMs < 0) {
-      throw new InvalidConfigError('retry', 'delayMs must be a finite number >= 0');
-    }
+  if (
+    retry.delayMs !== undefined &&
+    (typeof retry.delayMs !== 'number' ||
+      !Number.isFinite(retry.delayMs) ||
+      retry.delayMs < 0)
+  ) {
+    throw new InvalidConfigError(
+      'retry',
+      'delayMs must be a finite number >= 0',
+    );
   }
 }
 
-export class MinTaskIdHeap {
-  readonly #items: string[] = [];
+export class StringMinHeap {
+  private readonly entries: string[] = [];
 
   get size(): number {
-    return this.#items.length;
+    return this.entries.length;
   }
 
-  push(taskId: string): void {
-    this.#items.push(taskId);
-    this.#siftUp(this.#items.length - 1);
+  push(value: string): void {
+    this.entries.push(value);
+    this.siftUp(this.entries.length - 1);
   }
 
   pop(): string | undefined {
-    if (this.#items.length === 0) {
+    const smallest = this.entries[0];
+    if (smallest === undefined) {
       return undefined;
     }
 
-    const smallest = this.#items[0];
-    const last = this.#items.pop();
-
-    if (this.#items.length > 0 && last !== undefined) {
-      this.#items[0] = last;
-      this.#siftDown(0);
+    const last = this.entries.pop();
+    if (this.entries.length > 0 && last !== undefined) {
+      this.entries[0] = last;
+      this.siftDown(0);
     }
 
     return smallest;
   }
 
   clear(): void {
-    this.#items.length = 0;
+    this.entries.length = 0;
   }
 
-  #siftUp(index: number): void {
-    let currentIndex = index;
+  private siftUp(startIndex: number): void {
+    let index = startIndex;
 
-    while (currentIndex > 0) {
-      const parentIndex = Math.floor((currentIndex - 1) / 2);
-      const current = this.#items[currentIndex]!;
-      const parent = this.#items[parentIndex]!;
+    while (index > 0) {
+      const parentIndex = Math.floor((index - 1) / 2);
+      const current = this.entries[index];
+      const parent = this.entries[parentIndex];
 
-      if (compareTaskIds(current, parent) >= 0) {
+      if (current === undefined || parent === undefined || !(current < parent)) {
         break;
       }
 
-      this.#items[currentIndex] = parent;
-      this.#items[parentIndex] = current;
-      currentIndex = parentIndex;
+      this.entries[index] = parent;
+      this.entries[parentIndex] = current;
+      index = parentIndex;
     }
   }
 
-  #siftDown(index: number): void {
-    let currentIndex = index;
-    const length = this.#items.length;
+  private siftDown(startIndex: number): void {
+    let index = startIndex;
+    const length = this.entries.length;
 
     while (true) {
-      const leftChildIndex = currentIndex * 2 + 1;
-      const rightChildIndex = leftChildIndex + 1;
-      let smallestIndex = currentIndex;
+      const leftIndex = index * 2 + 1;
+      const rightIndex = leftIndex + 1;
+      let smallestIndex = index;
 
+      const left = this.entries[leftIndex];
+      const currentSmallest = this.entries[smallestIndex];
       if (
-        leftChildIndex < length &&
-        compareTaskIds(this.#items[leftChildIndex]!, this.#items[smallestIndex]!) < 0
+        leftIndex < length &&
+        left !== undefined &&
+        currentSmallest !== undefined &&
+        left < currentSmallest
       ) {
-        smallestIndex = leftChildIndex;
+        smallestIndex = leftIndex;
       }
 
+      const right = this.entries[rightIndex];
+      const nextSmallest = this.entries[smallestIndex];
       if (
-        rightChildIndex < length &&
-        compareTaskIds(this.#items[rightChildIndex]!, this.#items[smallestIndex]!) < 0
+        rightIndex < length &&
+        right !== undefined &&
+        nextSmallest !== undefined &&
+        right < nextSmallest
       ) {
-        smallestIndex = rightChildIndex;
+        smallestIndex = rightIndex;
       }
 
-      if (smallestIndex === currentIndex) {
+      if (smallestIndex === index) {
         break;
       }
 
-      const current = this.#items[currentIndex]!;
-      this.#items[currentIndex] = this.#items[smallestIndex]!;
-      this.#items[smallestIndex] = current;
-      currentIndex = smallestIndex;
-    }
-  }
-}
-
-interface TraversalFrame {
-  readonly taskId: string;
-  depIndex: number;
-}
-
-function assertAcyclic(
-  taskIds: readonly string[],
-  depsByTaskId: ReadonlyMap<string, readonly string[]>,
-): void {
-  const visitState = new Map<string, 1 | 2>();
-  const activePath: string[] = [];
-  const activePathIndex = new Map<string, number>();
-
-  for (const startTaskId of taskIds) {
-    if (visitState.has(startTaskId)) {
-      continue;
-    }
-
-    const stack: TraversalFrame[] = [{ taskId: startTaskId, depIndex: 0 }];
-    visitState.set(startTaskId, 1);
-    activePathIndex.set(startTaskId, activePath.length);
-    activePath.push(startTaskId);
-
-    while (stack.length > 0) {
-      const frame = stack[stack.length - 1]!;
-      const deps = depsByTaskId.get(frame.taskId) ?? [];
-
-      if (frame.depIndex < deps.length) {
-        const depId = deps[frame.depIndex]!;
-        frame.depIndex += 1;
-
-        const depState = visitState.get(depId);
-
-        if (depState === 1) {
-          const cycleStartIndex = activePathIndex.get(depId)!;
-          const cycle = [...activePath.slice(cycleStartIndex), depId];
-          throw new CycleDetectedError(cycle);
-        }
-
-        if (depState === undefined) {
-          visitState.set(depId, 1);
-          activePathIndex.set(depId, activePath.length);
-          activePath.push(depId);
-          stack.push({ taskId: depId, depIndex: 0 });
-        }
-      } else {
-        stack.pop();
-        activePath.pop();
-        activePathIndex.delete(frame.taskId);
-        visitState.set(frame.taskId, 2);
+      const current = this.entries[index];
+      const target = this.entries[smallestIndex];
+      if (current === undefined || target === undefined) {
+        break;
       }
+
+      this.entries[index] = target;
+      this.entries[smallestIndex] = current;
+      index = smallestIndex;
     }
   }
 }
 
 export function validateGraph(tasks: readonly TaskDefinition[]): void {
-  const registeredIds = new Set<string>();
-  const taskIds: string[] = [];
-  const depsByTaskId = new Map<string, readonly string[]>();
+  const tasksById = new Map<string, TaskDefinition>();
 
-  // Validate task definitions and uniqueness before checking edges.
   for (const task of tasks) {
     validateTaskId(task.id);
 
-    if (registeredIds.has(task.id)) {
+    if (tasksById.has(task.id)) {
       throw new DuplicateTaskError(task.id);
     }
 
     validateRetryPolicy(task.retry);
-
-    registeredIds.add(task.id);
-    taskIds.push(task.id);
+    tasksById.set(task.id, task);
   }
 
-  // Validate that every declared dependency exists.
   for (const task of tasks) {
-    const rawDeps = task.deps ?? [];
-    const uniqueDeps: string[] = [];
-    const seenDeps = new Set<string>();
-
-    for (const depId of rawDeps) {
-      if (!registeredIds.has(depId)) {
+    for (const depId of task.deps ?? []) {
+      if (!tasksById.has(depId)) {
         throw new UnknownDependencyError(task.id, depId);
       }
-
-      if (!seenDeps.has(depId)) {
-        seenDeps.add(depId);
-        uniqueDeps.push(depId);
-      }
     }
-
-    depsByTaskId.set(task.id, uniqueDeps);
   }
 
-  assertAcyclic(taskIds, depsByTaskId);
+  detectCycle(tasks, tasksById);
+}
+
+function detectCycle(
+  tasks: readonly TaskDefinition[],
+  tasksById: ReadonlyMap<string, TaskDefinition>,
+): void {
+  const visitState = new Map<string, number>();
+  const stackIndex = new Map<string, number>();
+  const stack: DfsFrame[] = [];
+
+  for (const task of tasks) {
+    if (visitState.get(task.id) !== undefined) {
+      continue;
+    }
+
+    visitState.set(task.id, 1);
+    stackIndex.set(task.id, 0);
+    stack.push({
+      taskId: task.id,
+      deps: task.deps ?? [],
+      depIndex: 0,
+    });
+
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1];
+      if (frame === undefined) {
+        break;
+      }
+
+      if (frame.depIndex >= frame.deps.length) {
+        stack.pop();
+        stackIndex.delete(frame.taskId);
+        visitState.set(frame.taskId, 2);
+        continue;
+      }
+
+      const depId = frame.deps[frame.depIndex];
+      frame.depIndex += 1;
+      if (depId === undefined) {
+        continue;
+      }
+
+      const depState = visitState.get(depId);
+      if (depState === 1) {
+        const cycleStart = stackIndex.get(depId) ?? 0;
+        const cycle: string[] = [];
+
+        for (let i = cycleStart; i < stack.length; i += 1) {
+          const stackFrame = stack[i];
+          if (stackFrame !== undefined) {
+            cycle.push(stackFrame.taskId);
+          }
+        }
+
+        cycle.push(depId);
+        throw new CycleDetectedError(cycle);
+      }
+
+      if (depState === undefined) {
+        const depTask = tasksById.get(depId);
+        visitState.set(depId, 1);
+        stackIndex.set(depId, stack.length);
+        stack.push({
+          taskId: depId,
+          deps: depTask?.deps ?? [],
+          depIndex: 0,
+        });
+      }
+    }
+  }
 }
 
 export function topologicalSort(tasks: readonly TaskDefinition[]): string[] {
   validateGraph(tasks);
 
-  const inDegreeByTaskId = new Map<string, number>();
-  const dependentsByTaskId = new Map<string, string[]>();
+  const dependents = new Map<string, string[]>();
+  const inDegree = new Map<string, number>();
 
   for (const task of tasks) {
-    inDegreeByTaskId.set(task.id, 0);
-    dependentsByTaskId.set(task.id, []);
+    dependents.set(task.id, []);
+    inDegree.set(task.id, 0);
   }
 
   for (const task of tasks) {
     const uniqueDeps = new Set(task.deps ?? []);
-    inDegreeByTaskId.set(task.id, uniqueDeps.size);
+    inDegree.set(task.id, uniqueDeps.size);
 
     for (const depId of uniqueDeps) {
-      dependentsByTaskId.get(depId)!.push(task.id);
+      const dependentList = dependents.get(depId);
+      if (dependentList !== undefined) {
+        dependentList.push(task.id);
+      }
     }
   }
 
-  const readyHeap = new MinTaskIdHeap();
-
-  for (const [taskId, inDegree] of inDegreeByTaskId) {
-    if (inDegree === 0) {
+  const readyHeap = new StringMinHeap();
+  for (const [taskId, degree] of inDegree) {
+    if (degree === 0) {
       readyHeap.push(taskId);
     }
   }
 
   const sortedOrder: string[] = [];
-
   while (readyHeap.size > 0) {
-    const nextTaskId = readyHeap.pop()!;
-    sortedOrder.push(nextTaskId);
+    const taskId = readyHeap.pop();
+    if (taskId === undefined) {
+      break;
+    }
 
-    for (const dependentId of dependentsByTaskId.get(nextTaskId)!) {
-      const updatedInDegree = inDegreeByTaskId.get(dependentId)! - 1;
-      inDegreeByTaskId.set(dependentId, updatedInDegree);
+    sortedOrder.push(taskId);
 
-      if (updatedInDegree === 0) {
+    for (const dependentId of dependents.get(taskId) ?? []) {
+      const remaining = (inDegree.get(dependentId) ?? 0) - 1;
+      inDegree.set(dependentId, remaining);
+
+      if (remaining === 0) {
         readyHeap.push(dependentId);
       }
     }

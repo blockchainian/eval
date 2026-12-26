@@ -1,6 +1,6 @@
-# 评审汇总：p3-filter-dsl-hl / gpt-6.3-astra (v1)
+# 评审汇总：p3-filter-dsl-hl / gpt-6.3-astra v1
 
-- **去重校准后问题数**：`0/0/4`
+- **去重校准后问题数**：`0/0/2`
 - **原始报告**：[astra.md](astra.md) · [fable.md](fable.md)
 
 ## High
@@ -13,7 +13,12 @@ None.
 
 ## Low
 
-1. `_resolve` 调用 `Mapping.get()`，对自定义 `__missing__` 的 `UserDict` 会把缺失字段当成显式值 (astra)
-2. `FilterSyntaxError` 冗余存储 `position` 与 `offset` 两个可变属性 (fable)
-3. `Comparison.operator` 与 `Token.kind` 使用裸 `str`，存在内部类型安全缺口 (fable)
-4. 不可变性测试只尝试覆盖 `matches` 方法，未验证冻结字段 `_instructions` 的不可变性 (astra)
+1. 排序运算符未限制取值，分派表返回值也缺少明确的布尔类型约束。 — Fable L1
+2. 验证编译结果的实际状态不可修改。 — Astra L1
+
+## 评审统计
+
+| 评审 | 耗时 | 边界情况 | 误报 | 定级偏高 |
+| --- | ---: | --- | --- | --- |
+| Astra | 31.1s | — | — | — |
+| Fable | 200.8s | — | — | — |

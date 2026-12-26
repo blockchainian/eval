@@ -1,268 +1,182 @@
 import {
-  CycleDetectedError,
-  DuplicateTaskError,
+  CyclicDependencyError,
+  DuplicateTaskIdError,
   InvalidConfigurationError,
   UnknownDependencyError,
 } from './errors.ts';
-import { LexicographicalMinHeap } from './min-heap.ts';
+import { LexicographicalMinHeap, compareTaskIds } from './priority-queue.ts';
 import type {
   FailureMode,
+  NormalizedRetryPolicy,
+  RetryPolicy,
   SchedulerOptions,
   TaskDefinition,
-  ValidatedGraphSummary,
+  ValidatedSchedulerOptions,
+  ValidatedTaskGraph,
+  ValidatedTaskNode,
 } from './types.ts';
 
-export interface NormalizedTask {
+interface PendingTaskRecord {
   readonly id: string;
   readonly dependencies: readonly string[];
-  readonly maxRetries: number;
-  readonly retryDelayMs: number;
+  readonly retry: NormalizedRetryPolicy;
   readonly run: TaskDefinition['run'];
 }
 
-export interface NormalizedSchedulerOptions {
-  readonly concurrency: number;
-  readonly failureMode: FailureMode;
-  readonly signal: AbortSignal | undefined;
+interface CycleSearchFrame {
+  readonly taskId: string;
+  nextDependencyIndex: number;
 }
 
-export interface ValidatedTaskGraph {
-  readonly tasksById: ReadonlyMap<string, NormalizedTask>;
-  readonly dependentsByTaskId: ReadonlyMap<string, readonly string[]>;
-  readonly topologicalOrder: readonly string[];
-}
+const VISIT_UNVISITED = 0;
+const VISIT_ACTIVE = 1;
+const VISIT_DONE = 2;
 
-const VALID_FAILURE_MODES: ReadonlySet<string> = new Set([
-  'fail-fast',
-  'continue-on-error',
-]);
-
-export function normalizeSchedulerOptions(
-  options: SchedulerOptions = {}
-): NormalizedSchedulerOptions {
-  const concurrency = options.concurrency ?? Infinity;
-  const isValidConcurrency =
-    concurrency === Infinity ||
-    (typeof concurrency === 'number' && Number.isInteger(concurrency) && concurrency >= 1);
-
-  if (!isValidConcurrency) {
+export function validateSchedulerOptions(
+  options?: SchedulerOptions
+): ValidatedSchedulerOptions {
+  if (options !== undefined && (typeof options !== 'object' || options === null)) {
     throw new InvalidConfigurationError(
-      'concurrency',
-      'must be Infinity or a positive integer >= 1'
+      'options',
+      'Scheduler options must be an object when provided'
     );
   }
 
-  const failureMode = options.failureMode ?? 'fail-fast';
+  const concurrency = options?.concurrency ?? Infinity;
 
-  if (typeof failureMode !== 'string' || !VALID_FAILURE_MODES.has(failureMode)) {
+  if (
+    typeof concurrency !== 'number' ||
+    (concurrency !== Infinity &&
+      (!Number.isInteger(concurrency) || concurrency < 1))
+  ) {
+    throw new InvalidConfigurationError(
+      'concurrency',
+      'Concurrency must be Infinity or a positive integer >= 1'
+    );
+  }
+
+  const failureMode: FailureMode = options?.failureMode ?? 'fail-fast';
+
+  if (failureMode !== 'fail-fast' && failureMode !== 'continue-on-error') {
     throw new InvalidConfigurationError(
       'failureMode',
-      'must be "fail-fast" or "continue-on-error"'
+      'Failure mode must be "fail-fast" or "continue-on-error"'
     );
+  }
+
+  const signal = options?.signal;
+
+  if (signal !== undefined) {
+    return {
+      concurrency,
+      failureMode,
+      signal,
+    };
   }
 
   return {
     concurrency,
-    failureMode: failureMode as FailureMode,
-    signal: options.signal,
+    failureMode,
   };
 }
 
-function normalizeTask(task: TaskDefinition): NormalizedTask {
-  if (typeof task.id !== 'string' || task.id.trim().length === 0) {
-    throw new InvalidConfigurationError('task.id', 'must be a non-empty, non-whitespace string');
+export function validateTaskGraph(
+  tasks: readonly TaskDefinition[],
+  options?: SchedulerOptions
+): ValidatedTaskGraph {
+  const validatedOptions = validateSchedulerOptions(options);
+
+  if (!Array.isArray(tasks)) {
+    throw new InvalidConfigurationError(
+      'tasks',
+      'Tasks must be provided as an array'
+    );
   }
 
-  if (typeof task.run !== 'function') {
-    throw new InvalidConfigurationError('task.run', `task "${task.id}" must provide a run function`);
-  }
-
-  let maxRetries = 0;
-  let retryDelayMs = 0;
-
-  if (task.retry !== undefined) {
-    if (typeof task.retry !== 'object' || task.retry === null || Array.isArray(task.retry)) {
-      throw new InvalidConfigurationError(
-        'retry',
-        `task "${task.id}" retry policy must be an object`
-      );
-    }
-
-    const configuredMaxRetries = task.retry.maxRetries;
-
-    if (
-      typeof configuredMaxRetries !== 'number' ||
-      !Number.isInteger(configuredMaxRetries) ||
-      configuredMaxRetries < 0
-    ) {
-      throw new InvalidConfigurationError(
-        'retry.maxRetries',
-        `task "${task.id}" maxRetries must be a finite integer >= 0`
-      );
-    }
-
-    maxRetries = configuredMaxRetries;
-
-    if (task.retry.delayMs !== undefined) {
-      const configuredDelayMs = task.retry.delayMs;
-
-      if (
-        typeof configuredDelayMs !== 'number' ||
-        !Number.isFinite(configuredDelayMs) ||
-        configuredDelayMs < 0
-      ) {
-        throw new InvalidConfigurationError(
-          'retry.delayMs',
-          `task "${task.id}" delayMs must be a finite number >= 0`
-        );
-      }
-
-      retryDelayMs = configuredDelayMs;
-    }
-  }
-
-  const uniqueDependencies: string[] = [];
-  const seenDependencies = new Set<string>();
-
-  if (task.dependencies !== undefined) {
-    if (!Array.isArray(task.dependencies)) {
-      throw new InvalidConfigurationError(
-        'task.dependencies',
-        `task "${task.id}" dependencies must be an array`
-      );
-    }
-
-    for (const dependencyId of task.dependencies) {
-      if (typeof dependencyId !== 'string' || dependencyId.trim().length === 0) {
-        throw new InvalidConfigurationError(
-          'task.dependencies',
-          `task "${task.id}" contains an empty or whitespace dependency identifier`
-        );
-      }
-
-      if (!seenDependencies.has(dependencyId)) {
-        seenDependencies.add(dependencyId);
-        uniqueDependencies.push(dependencyId);
-      }
-    }
-  }
-
-  return {
-    id: task.id,
-    dependencies: Object.freeze(uniqueDependencies),
-    maxRetries,
-    retryDelayMs,
-    run: task.run,
-  };
-}
-
-function findCycle(tasksById: ReadonlyMap<string, NormalizedTask>): readonly string[] {
-  const sortedTaskIds = [...tasksById.keys()].sort((left, right) =>
-    left < right ? -1 : left > right ? 1 : 0
-  );
-
-  // 0 = unvisited, 1 = on active path, 2 = fully explored
-  const visitState = new Map<string, number>();
-
-  for (const startId of sortedTaskIds) {
-    if (visitState.get(startId) !== undefined) {
-      continue;
-    }
-
-    const path: string[] = [startId];
-    const pathIndex = new Map<string, number>([[startId, 0]]);
-    const stack: Array<{ readonly taskId: string; readonly neighbors: readonly string[]; nextIndex: number }> = [
-      {
-        taskId: startId,
-        neighbors: [...tasksById.get(startId)!.dependencies].sort((left, right) =>
-          left < right ? -1 : left > right ? 1 : 0
-        ),
-        nextIndex: 0,
-      },
-    ];
-    visitState.set(startId, 1);
-
-    while (stack.length > 0) {
-      const frame = stack[stack.length - 1]!;
-
-      if (frame.nextIndex >= frame.neighbors.length) {
-        visitState.set(frame.taskId, 2);
-        pathIndex.delete(frame.taskId);
-        path.pop();
-        stack.pop();
-        continue;
-      }
-
-      const dependencyId = frame.neighbors[frame.nextIndex]!;
-      frame.nextIndex += 1;
-
-      const state = visitState.get(dependencyId);
-
-      if (state === 1) {
-        const cycleStartIndex = pathIndex.get(dependencyId)!;
-        return [...path.slice(cycleStartIndex), dependencyId];
-      }
-
-      if (state === 2) {
-        continue;
-      }
-
-      visitState.set(dependencyId, 1);
-      pathIndex.set(dependencyId, path.length);
-      path.push(dependencyId);
-      stack.push({
-        taskId: dependencyId,
-        neighbors: [...tasksById.get(dependencyId)!.dependencies].sort((left, right) =>
-          left < right ? -1 : left > right ? 1 : 0
-        ),
-        nextIndex: 0,
-      });
-    }
-  }
-
-  // Unreachable when called after Kahn's algorithm detects a cycle
-  throw new Error('Cycle detection failed to locate a cycle');
-}
-
-export function buildValidatedTaskGraph(tasks: readonly TaskDefinition[]): ValidatedTaskGraph {
-  const tasksById = new Map<string, NormalizedTask>();
+  const pendingRecords = new Map<string, PendingTaskRecord>();
 
   for (const task of tasks) {
-    const normalized = normalizeTask(task);
-
-    if (tasksById.has(normalized.id)) {
-      throw new DuplicateTaskError(normalized.id);
+    if (typeof task !== 'object' || task === null) {
+      throw new InvalidConfigurationError(
+        'task',
+        'Each task definition must be a non-null object'
+      );
     }
 
-    tasksById.set(normalized.id, normalized);
+    if (typeof task.id !== 'string' || task.id.trim().length === 0) {
+      throw new InvalidConfigurationError(
+        'task.id',
+        'Task ID must be a non-empty, non-whitespace string'
+      );
+    }
+
+    if (pendingRecords.has(task.id)) {
+      throw new DuplicateTaskIdError(task.id);
+    }
+
+    if (typeof task.run !== 'function') {
+      throw new InvalidConfigurationError(
+        'task.run',
+        `Task "${task.id}" must provide a run function`,
+        task.id
+      );
+    }
+
+    const normalizedRetry = normalizeRetryPolicy(task.retry, task.id);
+    const normalizedDependencies = normalizeDependencies(
+      task.dependencies,
+      task.id
+    );
+
+    pendingRecords.set(task.id, {
+      id: task.id,
+      dependencies: normalizedDependencies,
+      retry: normalizedRetry,
+      run: task.run,
+    });
   }
 
-  // Validate dependencies and construct adjacency lists
-  const dependentsMutable = new Map<string, string[]>();
-  const inDegree = new Map<string, number>();
+  // Verify every declared dependency refers to a defined task and build adjacency lists.
+  const dependentsByTaskId = new Map<string, string[]>();
+  const remainingInDegree = new Map<string, number>();
 
-  for (const taskId of tasksById.keys()) {
-    dependentsMutable.set(taskId, []);
-    inDegree.set(taskId, 0);
+  for (const taskId of pendingRecords.keys()) {
+    dependentsByTaskId.set(taskId, []);
   }
 
-  for (const task of tasksById.values()) {
-    for (const dependencyId of task.dependencies) {
-      if (!tasksById.has(dependencyId)) {
-        throw new UnknownDependencyError(task.id, dependencyId);
+  for (const record of pendingRecords.values()) {
+    for (const dependencyId of record.dependencies) {
+      const dependents = dependentsByTaskId.get(dependencyId);
+
+      if (dependents === undefined) {
+        throw new UnknownDependencyError(record.id, dependencyId);
       }
 
-      dependentsMutable.get(dependencyId)!.push(task.id);
+      dependents.push(record.id);
     }
 
-    inDegree.set(task.id, task.dependencies.length);
+    remainingInDegree.set(record.id, record.dependencies.length);
   }
 
-  // Compute deterministic topological order via Kahn's algorithm with min-heap tie-breaking
+  const nodes = new Map<string, ValidatedTaskNode>();
+
+  for (const record of pendingRecords.values()) {
+    const dependents = dependentsByTaskId.get(record.id) ?? [];
+
+    nodes.set(record.id, {
+      id: record.id,
+      dependencies: Object.freeze([...record.dependencies]),
+      dependents: Object.freeze([...dependents]),
+      retry: record.retry,
+      run: record.run,
+    });
+  }
+
+  // Compute deterministic topological order using Kahn's algorithm with lexicographical tie-breaking.
   const readyHeap = new LexicographicalMinHeap();
 
-  for (const [taskId, degree] of inDegree) {
-    if (degree === 0) {
+  for (const [taskId, inDegree] of remainingInDegree.entries()) {
+    if (inDegree === 0) {
       readyHeap.push(taskId);
     }
   }
@@ -270,49 +184,209 @@ export function buildValidatedTaskGraph(tasks: readonly TaskDefinition[]): Valid
   const topologicalOrder: string[] = [];
 
   while (readyHeap.size > 0) {
-    const currentId = readyHeap.pop()!;
-    topologicalOrder.push(currentId);
+    const currentTaskId = readyHeap.pop();
 
-    for (const dependentId of dependentsMutable.get(currentId)!) {
-      const nextDegree = inDegree.get(dependentId)! - 1;
-      inDegree.set(dependentId, nextDegree);
+    if (currentTaskId === undefined) {
+      break;
+    }
 
-      if (nextDegree === 0) {
+    topologicalOrder.push(currentTaskId);
+
+    const currentNode = nodes.get(currentTaskId);
+
+    if (currentNode === undefined) {
+      continue;
+    }
+
+    for (const dependentId of currentNode.dependents) {
+      const nextInDegree = (remainingInDegree.get(dependentId) ?? 0) - 1;
+      remainingInDegree.set(dependentId, nextInDegree);
+
+      if (nextInDegree === 0) {
         readyHeap.push(dependentId);
       }
     }
   }
 
-  if (topologicalOrder.length < tasksById.size) {
-    throw new CycleDetectedError(findCycle(tasksById));
-  }
+  if (topologicalOrder.length < nodes.size) {
+    const remainingTaskIds: string[] = [];
 
-  const dependentsByTaskId = new Map<string, readonly string[]>();
+    for (const [taskId, inDegree] of remainingInDegree.entries()) {
+      if (inDegree > 0) {
+        remainingTaskIds.push(taskId);
+      }
+    }
 
-  for (const [taskId, dependents] of dependentsMutable) {
-    dependents.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
-    dependentsByTaskId.set(taskId, Object.freeze(dependents));
+    remainingTaskIds.sort(compareTaskIds);
+    const cycle = findDependencyCycle(nodes, remainingTaskIds);
+    throw new CyclicDependencyError(cycle);
   }
 
   return {
-    tasksById,
-    dependentsByTaskId,
+    nodes,
     topologicalOrder: Object.freeze(topologicalOrder),
+    options: validatedOptions,
   };
 }
 
-export function validateTaskGraph(
-  tasks: readonly TaskDefinition[],
-  options?: SchedulerOptions
-): ValidatedGraphSummary {
-  normalizeSchedulerOptions(options);
-  const graph = buildValidatedTaskGraph(tasks);
-
-  return {
-    topologicalOrder: graph.topologicalOrder,
-  };
+export function computeTopologicalOrder(
+  tasks: readonly TaskDefinition[]
+): string[] {
+  const graph = validateTaskGraph(tasks);
+  return [...graph.topologicalOrder];
 }
 
-export function getTopologicalOrder(tasks: readonly TaskDefinition[]): readonly string[] {
-  return buildValidatedTaskGraph(tasks).topologicalOrder;
+function normalizeRetryPolicy(
+  retry: RetryPolicy | undefined,
+  taskId: string
+): NormalizedRetryPolicy {
+  if (retry === undefined) {
+    return Object.freeze({
+      maxRetries: 0,
+      delayMs: 0,
+    });
+  }
+
+  if (typeof retry !== 'object' || retry === null) {
+    throw new InvalidConfigurationError(
+      'retry',
+      `Task "${taskId}" retry policy must be a non-null object`,
+      taskId
+    );
+  }
+
+  const { maxRetries } = retry;
+
+  if (
+    typeof maxRetries !== 'number' ||
+    !Number.isInteger(maxRetries) ||
+    maxRetries < 0
+  ) {
+    throw new InvalidConfigurationError(
+      'retry.maxRetries',
+      `Task "${taskId}" retry.maxRetries must be a finite integer >= 0`,
+      taskId
+    );
+  }
+
+  const delayMs = retry.delayMs ?? 0;
+
+  if (
+    typeof delayMs !== 'number' ||
+    !Number.isFinite(delayMs) ||
+    delayMs < 0
+  ) {
+    throw new InvalidConfigurationError(
+      'retry.delayMs',
+      `Task "${taskId}" retry.delayMs must be a finite number >= 0`,
+      taskId
+    );
+  }
+
+  return Object.freeze({
+    maxRetries,
+    delayMs,
+  });
+}
+
+function normalizeDependencies(
+  dependencies: readonly string[] | undefined,
+  taskId: string
+): readonly string[] {
+  if (dependencies === undefined) {
+    return [];
+  }
+
+  if (!Array.isArray(dependencies)) {
+    throw new InvalidConfigurationError(
+      'task.dependencies',
+      `Task "${taskId}" dependencies must be an array of task IDs`,
+      taskId
+    );
+  }
+
+  const seenDependencies = new Set<string>();
+  const deduplicated: string[] = [];
+
+  for (const dependencyId of dependencies) {
+    if (typeof dependencyId !== 'string') {
+      throw new InvalidConfigurationError(
+        'task.dependencies',
+        `Task "${taskId}" dependencies must contain only string task IDs`,
+        taskId
+      );
+    }
+
+    if (!seenDependencies.has(dependencyId)) {
+      seenDependencies.add(dependencyId);
+      deduplicated.push(dependencyId);
+    }
+  }
+
+  return deduplicated;
+}
+
+function findDependencyCycle(
+  nodes: ReadonlyMap<string, ValidatedTaskNode>,
+  candidateTaskIds: readonly string[]
+): string[] {
+  const visitState = new Map<string, number>();
+  const activePath: string[] = [];
+  const activePathIndex = new Map<string, number>();
+  const stack: CycleSearchFrame[] = [];
+
+  for (const startTaskId of candidateTaskIds) {
+    if ((visitState.get(startTaskId) ?? VISIT_UNVISITED) !== VISIT_UNVISITED) {
+      continue;
+    }
+
+    visitState.set(startTaskId, VISIT_ACTIVE);
+    activePathIndex.set(startTaskId, activePath.length);
+    activePath.push(startTaskId);
+    stack.push({ taskId: startTaskId, nextDependencyIndex: 0 });
+
+    while (stack.length > 0) {
+      const topFrame = stack[stack.length - 1];
+
+      if (topFrame === undefined) {
+        break;
+      }
+
+      const currentNode = nodes.get(topFrame.taskId);
+
+      if (
+        currentNode !== undefined &&
+        topFrame.nextDependencyIndex < currentNode.dependencies.length
+      ) {
+        const dependencyId =
+          currentNode.dependencies[topFrame.nextDependencyIndex];
+        topFrame.nextDependencyIndex += 1;
+
+        if (dependencyId === undefined) {
+          continue;
+        }
+
+        const dependencyState = visitState.get(dependencyId) ?? VISIT_UNVISITED;
+
+        if (dependencyState === VISIT_ACTIVE) {
+          const cycleStartIndex = activePathIndex.get(dependencyId) ?? 0;
+          return [...activePath.slice(cycleStartIndex), dependencyId];
+        }
+
+        if (dependencyState === VISIT_UNVISITED) {
+          visitState.set(dependencyId, VISIT_ACTIVE);
+          activePathIndex.set(dependencyId, activePath.length);
+          activePath.push(dependencyId);
+          stack.push({ taskId: dependencyId, nextDependencyIndex: 0 });
+        }
+      } else {
+        stack.pop();
+        activePath.pop();
+        activePathIndex.delete(topFrame.taskId);
+        visitState.set(topFrame.taskId, VISIT_DONE);
+      }
+    }
+  }
+
+  return [];
 }

@@ -2,7 +2,7 @@
 
 
 class FilterError(Exception):
-    """Base class for all filter DSL errors."""
+    """Base class for every error raised by this library."""
 
 
 class LexError(FilterError):
@@ -36,7 +36,7 @@ class ParseError(FilterError):
 
 
 class EvalError(FilterError):
-    """An expression cannot be applied to the values in a record."""
+    """A record's value has a type the filter's operator does not support."""
 
     message: str
 

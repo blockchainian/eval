@@ -1,6 +1,6 @@
-"""Query filter DSL: tokenize, parse and evaluate filters over mapping records."""
+"""Query filter DSL: tokenize, parse and evaluate filters against mapping records."""
 
-from .ast_nodes import (
+from filter_dsl.ast_nodes import (
     BinaryExpr,
     ComparisonExpr,
     Expr,
@@ -9,10 +9,10 @@ from .ast_nodes import (
     Literal,
     UnaryExpr,
 )
-from .errors import EvalError, FilterError, LexError, ParseError
-from .evaluator import CompiledFilter, compile_filter, evaluate
-from .lexer import Token, TokenType, tokenize
-from .parser import parse
+from filter_dsl.errors import EvalError, FilterError, LexError, ParseError
+from filter_dsl.evaluator import CompiledFilter, compile_filter, evaluate
+from filter_dsl.lexer import Token, TokenType, tokenize
+from filter_dsl.parser import parse
 
 __all__ = [
     "FilterError",

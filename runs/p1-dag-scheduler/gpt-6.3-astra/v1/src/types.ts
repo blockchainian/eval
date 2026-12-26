@@ -45,7 +45,12 @@ export interface TaskResult<T = unknown> {
 
 export type RunEvent =
   | { readonly type: 'task:start'; readonly taskId: string; readonly attempt: number }
-  | { readonly type: 'task:retry'; readonly taskId: string; readonly attempt: number; readonly error: unknown }
+  | {
+      readonly type: 'task:retry';
+      readonly taskId: string;
+      readonly attempt: number;
+      readonly error: unknown;
+    }
   | {
       readonly type: 'task:complete';
       readonly taskId: string;

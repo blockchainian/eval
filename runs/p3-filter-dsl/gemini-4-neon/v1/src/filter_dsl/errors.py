@@ -1,5 +1,3 @@
-"""Exception hierarchy for the query filter DSL."""
-
 from __future__ import annotations
 
 
@@ -10,32 +8,24 @@ class FilterError(Exception):
 class LexError(FilterError):
     """Raised when the lexer encounters invalid input."""
 
-    message: str
-    position: int
-
     def __init__(self, message: str, position: int) -> None:
-        self.message = message
-        self.position = position
+        self.message: str = message
+        self.position: int = position
         super().__init__(f"{message} at position {position}")
 
 
 class ParseError(FilterError):
-    """Raised when the parser encounters a syntax error."""
-
-    message: str
-    position: int
+    """Raised when the parser encounters an invalid token sequence."""
 
     def __init__(self, message: str, position: int) -> None:
-        self.message = message
-        self.position = position
+        self.message: str = message
+        self.position: int = position
         super().__init__(f"{message} at position {position}")
 
 
 class EvalError(FilterError):
-    """Raised when evaluating an expression against a record fails."""
-
-    message: str
+    """Raised when evaluating an expression fails due to invalid operand types."""
 
     def __init__(self, message: str) -> None:
-        self.message = message
+        self.message: str = message
         super().__init__(message)

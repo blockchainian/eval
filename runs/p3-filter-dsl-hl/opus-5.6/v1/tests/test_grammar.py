@@ -1,236 +1,181 @@
-"""Grammar behavior: precedence, nesting, operands, and syntax error offsets."""
-
-import pickle
 import unittest
 
-from filter_dsl import FilterError, FilterSyntaxError, evaluate_filter
+from filter_dsl import FilterError, FilterSyntaxError, compile_filter, evaluate
 
-# Fields for building boolean expressions out of known operands.
-BOOLEAN_RECORD: dict[str, object] = {"t": True, "f": False}
-TRUE = "t == true"
-FALSE = "f == true"
+DEEP_INPUT_SIZE = 100_000
 
 
 class PrecedenceTests(unittest.TestCase):
-    def assert_results(self, cases: tuple[tuple[str, bool], ...]) -> None:
+    def test_not_binds_tighter_than_and(self) -> None:
+        # Grouping as NOT (a AND b) would give True.
+        self.assertFalse(evaluate("NOT a == 1 AND b == 1", {"a": 0, "b": 0}))
+
+    def test_not_binds_tighter_than_or(self) -> None:
+        # Grouping as NOT (a OR b) would give False.
+        self.assertTrue(evaluate("NOT a == 1 OR b == 1", {"a": 1, "b": 1}))
+
+    def test_and_binds_tighter_than_preceding_or(self) -> None:
+        # Grouping as (a OR b) AND c would give False.
+        self.assertTrue(evaluate("a == 1 OR b == 1 AND c == 1", {"a": 1, "b": 1, "c": 0}))
+
+    def test_and_binds_tighter_than_following_or(self) -> None:
+        # Grouping as a AND (b OR c) would give False.
+        self.assertTrue(evaluate("a == 1 AND b == 1 OR c == 1", {"a": 0, "b": 1, "c": 1}))
+
+
+class AssociativityTests(unittest.TestCase):
+    def test_and_chain_is_decided_by_leftmost_false_operand(self) -> None:
+        record: dict[str, object] = {"a": 1, "b": 0, "invalid": None}
+
+        self.assertFalse(evaluate("a == 1 AND b == 1 AND invalid < 1", record))
+
+    def test_or_chain_is_decided_by_leftmost_true_operand(self) -> None:
+        record: dict[str, object] = {"a": 0, "b": 1, "invalid": None}
+
+        self.assertTrue(evaluate("a == 1 OR b == 1 OR invalid < 1", record))
+
+
+class ParenthesesTests(unittest.TestCase):
+    def test_parentheses_override_and_over_or(self) -> None:
+        self.assertFalse(evaluate("(a == 1 OR b == 1) AND c == 1", {"a": 1, "b": 1, "c": 0}))
+
+    def test_not_applies_to_whole_parenthesized_group(self) -> None:
+        self.assertTrue(evaluate("NOT (a == 1 AND b == 1)", {"a": 0, "b": 0}))
+
+    def test_nested_parentheses_group_from_the_inside_out(self) -> None:
+        # Dropping either the inner or the outer group would give False.
+        expression = "NOT ((a == 1 OR b == 1) AND c == 1)"
+
+        self.assertTrue(evaluate(expression, {"a": 1, "b": 1, "c": 0}))
+
+
+class ChainedNotTests(unittest.TestCase):
+    def test_each_not_negates_the_rest_of_the_chain(self) -> None:
+        cases = (
+            ("NOT a == 1", False),
+            ("NOT NOT a == 1", True),
+            ("NOT NOT NOT a == 1", False),
+        )
+
         for expression, expected_result in cases:
             with self.subTest(expression=expression):
-                self.assertIs(evaluate_filter(expression, BOOLEAN_RECORD), expected_result)
-
-    def test_and_binds_tighter_than_or(self) -> None:
-        self.assert_results(
-            (
-                (f"{TRUE} OR {TRUE} AND {FALSE}", True),
-                (f"{FALSE} AND {TRUE} OR {TRUE}", True),
-                (f"({TRUE} OR {TRUE}) AND {FALSE}", False),
-                (f"{FALSE} AND ({TRUE} OR {TRUE})", False),
-            )
-        )
-
-    def test_not_binds_tighter_than_and_and_or(self) -> None:
-        self.assert_results(
-            (
-                (f"NOT {FALSE} AND {FALSE}", False),
-                (f"NOT ({FALSE} AND {FALSE})", True),
-                (f"NOT {TRUE} OR {TRUE}", True),
-                (f"NOT ({TRUE} OR {TRUE})", False),
-                (f"{TRUE} AND NOT {FALSE}", True),
-            )
-        )
-
-    def test_not_chains(self) -> None:
-        self.assert_results(
-            (
-                (f"NOT {TRUE}", False),
-                (f"NOT NOT {TRUE}", True),
-                (f"NOT NOT NOT {TRUE}", False),
-                (f"NOT (NOT {FALSE})", False),
-            )
-        )
-
-    def test_operator_chains_combine_every_operand(self) -> None:
-        self.assert_results(
-            (
-                (f"{TRUE} AND {TRUE} AND {TRUE}", True),
-                (f"{TRUE} AND {TRUE} AND {FALSE}", False),
-                (f"{FALSE} OR {FALSE} OR {TRUE}", True),
-                (f"{FALSE} OR {FALSE} OR {FALSE}", False),
-            )
-        )
-
-    def test_nested_parentheses(self) -> None:
-        self.assert_results(
-            (
-                (f"((({TRUE})))", True),
-                (f"(({FALSE} OR {TRUE}) AND ({TRUE} AND ({FALSE} OR {TRUE})))", True),
-                (f"NOT (({FALSE} OR {TRUE}) AND NOT ({FALSE}))", False),
-            )
-        )
+                self.assertIs(evaluate(expression, {"a": 1}), expected_result)
 
 
-class OperandTests(unittest.TestCase):
-    def test_dotted_path_allows_any_depth(self) -> None:
-        record = {"a": {"b": {"c": {"d": 1}}}}
+class ListLiteralTests(unittest.TestCase):
+    def test_list_accepts_every_scalar_literal_kind(self) -> None:
+        compiled = compile_filter("x in ['a', -1, 2.5, true, null]")
 
-        self.assertTrue(evaluate_filter("a.b.c.d == 1", record))
+        for member in ("a", -1, 2.5, True, None):
+            with self.subTest(member=member):
+                self.assertTrue(compiled.matches({"x": member}))
 
-    def test_in_list_accepts_every_scalar_kind(self) -> None:
-        for field_value in ("s", 1, -2.5, True, None):
-            with self.subTest(field_value=field_value):
-                result = evaluate_filter("x in ['s', 1, -2.5, true, null]", {"x": field_value})
-
-                self.assertTrue(result)
-
-    def test_empty_in_list_matches_nothing(self) -> None:
-        for expression in ("x in []", "x in [ ]"):
-            with self.subTest(expression=expression):
-                self.assertFalse(evaluate_filter(expression, {"x": 1}))
+    def test_empty_list_matches_nothing(self) -> None:
+        self.assertFalse(evaluate("x in []", {"x": 1}))
 
 
-class LargeExpressionTests(unittest.TestCase):
-    SIZE = 50_000
+class DeepInputTests(unittest.TestCase):
+    def test_deeply_nested_parentheses_do_not_exhaust_recursion(self) -> None:
+        compiled = compile_filter("(" * DEEP_INPUT_SIZE + "x == 1" + ")" * DEEP_INPUT_SIZE)
 
-    def test_deeply_nested_parentheses(self) -> None:
-        expression = "(" * self.SIZE + "x == 1" + ")" * self.SIZE
+        self.assertTrue(compiled.matches({"x": 1}))
 
-        self.assertTrue(evaluate_filter(expression, {"x": 1}))
+    def test_long_not_chain_does_not_exhaust_recursion(self) -> None:
+        compiled = compile_filter("NOT " * DEEP_INPUT_SIZE + "x == 1")
 
-    def test_long_not_chain(self) -> None:
-        even_chain = "NOT " * self.SIZE + "x == 1"
+        self.assertTrue(compiled.matches({"x": 1}))
 
-        self.assertTrue(evaluate_filter(even_chain, {"x": 1}))
-        self.assertFalse(evaluate_filter("NOT " + even_chain, {"x": 1}))
+    def test_long_and_chain_does_not_exhaust_recursion(self) -> None:
+        compiled = compile_filter("x == 1 AND " * (DEEP_INPUT_SIZE - 1) + "last == 1")
 
-    def test_long_and_chain(self) -> None:
-        matching_chain = " AND ".join(["x == 1"] * self.SIZE)
-
-        self.assertTrue(evaluate_filter(matching_chain, {"x": 1}))
-        self.assertFalse(evaluate_filter(matching_chain + " AND x == 2", {"x": 1}))
+        self.assertTrue(compiled.matches({"x": 1, "last": 1}))
+        self.assertFalse(compiled.matches({"x": 1, "last": 0}))
 
 
-class SyntaxErrorPositionTests(unittest.TestCase):
-    def assert_error_positions(self, cases: tuple[tuple[str, int], ...]) -> None:
-        for expression, expected_position in cases:
+class SyntaxErrorTests(unittest.TestCase):
+    def assert_syntax_error_offsets(self, cases: tuple[tuple[str, int], ...]) -> None:
+        for expression, expected_offset in cases:
             with self.subTest(expression=expression):
                 with self.assertRaises(FilterSyntaxError) as caught:
-                    evaluate_filter(expression, {})
+                    compile_filter(expression)
 
-                self.assertEqual(caught.exception.position, expected_position)
+                self.assertEqual(caught.exception.offset, expected_offset)
 
-    def test_empty_input(self) -> None:
-        self.assert_error_positions((("", 0), ("   ", 3), ("\t\r\n ", 4)))
+    def test_syntax_error_is_a_filter_error_with_a_message(self) -> None:
+        with self.assertRaises(FilterError) as caught:
+            evaluate("x ==", {"x": 1})
 
-    def test_missing_operand(self) -> None:
-        self.assert_error_positions(
+        self.assertIsInstance(caught.exception, FilterSyntaxError)
+        self.assertTrue(caught.exception.message)
+
+    def test_blank_input_is_reported_at_end_of_input(self) -> None:
+        self.assert_syntax_error_offsets((("", 0), (" \t\n", 3)))
+
+    def test_missing_operand_at_end_is_reported_at_input_length(self) -> None:
+        self.assert_syntax_error_offsets(
             (
                 ("x", 1),
+                ("x.", 2),
                 ("x ==", 4),
                 ("x ==  ", 6),
                 ("x in", 4),
-                ("x contains", 10),
-                ("== 1", 0),
                 ("NOT", 3),
                 ("x == 1 AND", 10),
                 ("x == 1 OR ", 10),
+            )
+        )
+
+    def test_missing_operand_is_reported_at_the_token_in_its_place(self) -> None:
+        self.assert_syntax_error_offsets(
+            (
+                ("== 1", 0),
                 ("AND x == 1", 0),
-                ("x == 1 AND OR x == 2", 11),
-                ("x == AND", 5),
+                ("x. == 1", 3),
+                ("x == 1 AND OR y == 1", 11),
+                ("(x ==)", 5),
                 ("()", 1),
             )
         )
 
-    def test_wrong_operand_kind(self) -> None:
-        self.assert_error_positions(
+    def test_literal_is_rejected_as_left_operand(self) -> None:
+        self.assert_syntax_error_offsets((("1 == x", 0),))
+
+    def test_wrong_right_operand_kind_is_reported_at_the_operand(self) -> None:
+        self.assert_syntax_error_offsets(
             (
                 ("x == [1]", 5),
                 ("x < [1]", 4),
                 ("x contains [1]", 11),
-                ("x in 1", 5),
-                ("x in 'abc'", 5),
-                ("x in (1)", 5),
                 ("x == y", 5),
-                ("1 == x", 0),
-                ("true == x", 0),
+                ("x in 1", 5),
                 ("x in [y]", 6),
                 ("x in [[1]]", 6),
             )
         )
 
-    def test_malformed_field_path(self) -> None:
-        self.assert_error_positions(
-            (
-                (".x == 1", 0),
-                ("x. == 1", 3),
-                ("x..y == 1", 2),
-                ("x.1 == 1", 2),
-                ("x.", 2),
-            )
-        )
-
-    def test_malformed_list(self) -> None:
-        self.assert_error_positions(
+    def test_misplaced_list_separator_is_reported_at_the_offending_token(self) -> None:
+        self.assert_syntax_error_offsets(
             (
                 ("x in [1,]", 8),
                 ("x in [,1]", 6),
                 ("x in [1 2]", 8),
-                ("x in [1,,2]", 8),
             )
         )
 
-    def test_unclosed_delimiter_points_at_end_of_input(self) -> None:
-        self.assert_error_positions(
-            (
-                ("(x == 1", 7),
-                ("((x == 1)", 9),
-                ("(x == 1 ", 8),
-                ("(", 1),
-                ("x in [", 6),
-                ("x in [1", 7),
-                ("x in [1,", 8),
-            )
-        )
+    def test_unclosed_bracket_is_reported_at_input_length(self) -> None:
+        self.assert_syntax_error_offsets((("x in [", 6), ("x in [1", 7), ("x in [1, ", 9)))
 
-    def test_mismatched_delimiter_points_at_wrong_token(self) -> None:
-        self.assert_error_positions((("(x == 1]", 7), ("x in [1)", 7)))
+    def test_unclosed_parenthesis_is_reported_at_input_length(self) -> None:
+        self.assert_syntax_error_offsets((("(x == 1", 7), ("((x == 1) ", 10)))
 
-    def test_trailing_token(self) -> None:
-        self.assert_error_positions(
+    def test_trailing_token_is_reported_at_its_position(self) -> None:
+        self.assert_syntax_error_offsets(
             (
+                ("x == 1 y", 7),
                 ("x == 1)", 6),
-                ("x == 1 2", 7),
-                ("x == 1 y == 2", 7),
-                ("x == 1 == 2", 7),
-                ("x == 1 NOT x == 2", 7),
-                ("x in [1] ]", 9),
-                ("x == 1e5", 6),
-                ("(x) == 1", 2),
+                ("x == 1 == 1", 7),
             )
         )
-
-
-class SyntaxErrorStructureTests(unittest.TestCase):
-    def catch_syntax_error(self) -> FilterSyntaxError:
-        with self.assertRaises(FilterSyntaxError) as caught:
-            evaluate_filter("x == [1]", {})
-
-        return caught.exception
-
-    def test_error_is_a_filter_error_with_a_message(self) -> None:
-        error = self.catch_syntax_error()
-
-        self.assertIsInstance(error, FilterError)
-        self.assertIsInstance(error.message, str)
-        self.assertNotEqual(error.message, "")
-
-    def test_error_survives_pickle_round_trip(self) -> None:
-        error = self.catch_syntax_error()
-
-        restored_error = pickle.loads(pickle.dumps(error))
-
-        self.assertIs(type(restored_error), FilterSyntaxError)
-        self.assertEqual(restored_error.message, error.message)
-        self.assertEqual(restored_error.position, error.position)
-        self.assertEqual(str(restored_error), str(error))
 
 
 if __name__ == "__main__":

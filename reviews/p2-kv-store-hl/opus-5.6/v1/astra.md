@@ -1,21 +1,6 @@
-## Verification
-- `cargo test` 通过。集成测试 106 个通过，0 个失败，0 个忽略。单元测试和文档测试均为 0 个。编译无警告。
+未发现明确的功能缺陷或运行时约束违规。`cargo test` 的 71 个集成测试全部通过，无编译警告，仅存在一处轻微的测试覆盖缺口。
 
-## Findings
+Review comment:
 
-### High
-None.
-
-### Medium
-None.
-
-### Low
-1. **缺少过期键组合写入条件的测试** (`tests/kv_store/conditional_writes.rs:155`)
-   - **Evidence**: 第 155–240 行的组合条件测试只覆盖了存活键和不存在的键。过期键仅在第 60、99、146 行分别测试了单个条件。
-   - **Impact**: `SPEC.md:69` 明确要求覆盖过期键的组合条件。
-
-2. **系统时钟测试不兼容 Unix 纪元之前的时间** (`tests/kv_store/clocks.rs:88`)
-   - **Evidence**: 测试辅助函数对 `duration_since(UNIX_EPOCH)` 直接调用 `unwrap()`，系统时间早于 Unix 纪元时会 panic。
-   - **Impact**: 实现已正确处理，但测试会在该环境下误报失败。
-
-COUNTS: H=0 M=0 L=2
+- [P3] 补充过期键上的组合写入前置条件测试 — tests/kv_store/conditional_writes.rs:193-201
+  `SPEC.md:69` 明确要求覆盖过期键上的组合前置条件。当前 `combined_options` 只覆盖了存活键和不存在的键，过期键仅测试了各个独立条件。建议使用 `new_store_with_expired_key`，同时设置 `only_if_present()` 和 `expected_version(1)`，断言优先返回 `KeyNotFound`，并通过后续清理计数确认失败写入没有改变原条目。

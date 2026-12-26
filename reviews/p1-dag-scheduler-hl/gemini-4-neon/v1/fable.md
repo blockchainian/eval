@@ -1,7 +1,5 @@
 ## Verification
-- `npm run typecheck`:通过(exit 0,`tsc --noEmit` 无输出)。
-- `npm test`:通过(exit 0,30 个测试、16 个 suite,全部 pass,0 fail)。
-- manifest 里只有 `src/index.ts` 被改过,其余模板文件没动,无外部依赖,相对导入都带 `.ts`。
+- `npm run typecheck && npm test`:退出码 0。`tsc --noEmit` 无报错;`node --test` 31 个测试、11 个 suite,全部通过,0 失败。
 
 ## Findings
 
@@ -9,27 +7,32 @@
 None.
 
 ### Medium
-None.
+1. **`skipDependents` 每次失败都重走整个下游闭包** (`src/scheduler.ts:376`)
+   - **Evidence**: `visited` 是每次调用新建的(383-384 行)。遇到已 skipped 的节点仍继续展开它的 `dependents`(395-414 行),没有"已结算就不再下钻"的剪枝。
+   - **Impact**: continue-on-error 下,F 个失败任务共享同一段大小为 N 的下游时,同步开销是 O(F×N),不是 O(V+E)。行为没错,但会随失败数超线性变慢,并阻塞事件循环。
 
 ### Low
-1. **空白依赖 ID 被归成配置错误,而不是未知依赖** (`src/graph.ts:136`)
-   - **Evidence**: `normalizeTask` 对 `dependencies: ['']` 或 `['  ']` 抛 `InvalidConfigurationError('task.dependencies', …)`。
-   - **Impact**: SPEC 第 1 条列出的配置错误不含依赖 ID，属于边界歧义。
+1. **`task:start` 监听器里取消后,任务仍被调用** (`src/scheduler.ts:219`)
+   - **Evidence**: 发出 `task:start`(219-223 行)后直接 `await node.run(context)`(230 行),没有复查 `runCancelled`。而 `task:retry` 之后是复查了的(254 行),两处不一致。
+   - **Impact**: 监听器在 start 事件里同步 abort 外部信号时,运行已取消,该任务(包括重试的下一次尝试)仍会被执行。SPEC 没明确这个边界,算边界歧义。
 
-2. **`concurrency: null` 和 `failureMode: null` 被静默当成默认值** (`src/graph.ts:43`, `src/graph.ts:55`)
-   - **Evidence**: 两处用 `??` 取默认值，`null` 直接变成 `Infinity` / `'fail-fast'`，与 `retry: null` 处理不一致。
-   - **Impact**: 无类型调用方传 `null` 未抛 `InvalidConfigurationError`。
+2. **`null` 配置值被当成默认值放行** (`src/graph.ts:45`)
+   - **Evidence**: `options?.concurrency ?? Infinity`(45 行)、`options?.failureMode ?? 'fail-fast'`(58 行)、`retry.delayMs ?? 0`(272 行)都把 `null` 当成未设置。而 `retry: null`、`dependencies: null` 会被拒绝。
+   - **Impact**: JS 调用方传 `concurrency: null` 这类非法值时,不会得到 `InvalidConfigurationError`。这在类型契约之外,属于次要的校验不一致。
 
-3. **超大重试延迟通过校验,但实际不会等待** (`src/execution.ts:69`, `src/graph.ts:109`)
-   - **Evidence**: 超过 2147483647 ms 的 `delayMs` 原样传给 `setTimeout` 会被 Node 改为 1 ms。
-   - **Impact**: 极端值边界下提前重试。
+3. **`run()` 里重复的结算逻辑和不可达的防御代码** (`src/scheduler.ts:515`)
+   - **Evidence**:
+     - 空图分支(515-521 行)和预取消分支(526-551 行)重写了 `SchedulerRun.cancel()` 加 `finishIfDone()` 已有的结算、发事件、组装 summary(147-167、448-469 行)。零节点时 `start()` 本来就会立即返回同样结果。
+     - `subscribe` 的 `isActive` 标志和 `SubscriptionEntry` 包装(497-509 行)与 `Set.delete` 自带的幂等重复。
+     - `dispatchReadyTasks` 的 190-198 行分支不可达。
+     - `findDependencyCycle` 结尾的 `return []`(`src/graph.ts:391`)不可达。
+   - **Impact**: 局部多余复杂度。预取消的结算和事件有两份实现,改一处容易漏另一处。
 
-4. **局部的死代码、重复状态和重复逻辑** (`src/execution.ts:271`)
-   - **Evidence**: `execution.ts:271-278` 与 `:386` 不可达守卫；`task-start` 后未复查 abort；`activeCount`/`settledCount`/`outputs` 状态重复；字符串比较器重复四遍；`createDeferred` 在三个测试文件重复。
-   - **Impact**: 多余复杂度与可避免重复。
+4. **测试的次要缺口** (`tests/validation-and-ordering.test.ts:166`)
+   - **Evidence**:
+     - 非法并发数、失败模式、重试策略的用例只断言 `err.setting.length > 0`(166、182、207 行),没断言具体是哪个设置。
+     - 预取消和 fail-fast 路径下,`task:complete` 对 cancelled 任务"恰好一次"没有断言。
+     - 退订只测了运行前退订(`tests/retries-failures-cancellation.test.ts:486`)。
+   - **Impact**: SPEC 要求"指出哪个设置非法"和"完成事件恰好一次",这两点在取消路径上没被测试锁住。主要需求覆盖充分。
 
-5. **测试的小缺口** (`tests/cancellation-and-lifecycle.test.ts:150`)
-   - **Evidence**: 生命周期测试未断言事件负载字段；预取消完成事件未测；复用测试未断言原定义不变。
-   - **Impact**: 第 9 条事件负载与第 3 条不变性缺少细节断言。
-
-COUNTS: H=0 M=0 L=5
+COUNTS: H=0 M=1 L=4
