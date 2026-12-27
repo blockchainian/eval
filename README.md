@@ -2,7 +2,7 @@
 
 <!-- Keep the original document format. DO NOT add anything else. -->
 
-<sup>†</sup> Not current
+<sup>†</sup> Not current · <sup>‡</sup> 6x in parallel
 
 ## `p1-dag-scheduler`
 
@@ -62,19 +62,19 @@
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC | Visual |
 | --- | --- | ---: | ---: | ---: | --- | ---: | --- |
-| GPT-6.3-Astra<sup>★</sup> | medium | 6m 33s | 1,155 | 235 | [0/2/4](reviews/p4-event-ticket/gpt-6.3-astra/v1/summary.md)<sup>†</sup> | 5.7<sup>†</sup> | [0/2/11](reviews/p4-event-ticket/gpt-6.3-astra/v1/visual-summary.md)<sup>†</sup> |
-| Opus 5.6<sup>♥</sup> | medium | 7m 36s | 1,909 | 332 | [0/3/6](reviews/p4-event-ticket/opus-5.6/v1/summary.md)<sup>†</sup> | 4.9<sup>†</sup> | [0/2/8](reviews/p4-event-ticket/opus-5.6/v1/visual-summary.md)<sup>†</sup> |
-| Sonnet 5.6 | medium | 4m 37s | 1,443 | 278 | [0/6/7](reviews/p4-event-ticket/sonnet-5.6/v1/summary.md)<sup>†</sup> | 9.9<sup>†</sup> | [0/5/8](reviews/p4-event-ticket/sonnet-5.6/v1/visual-summary.md)<sup>†</sup> |
-| Gemini-4-neon | medium | 11m 2s | 2,024 | 292 | [1/8/7](reviews/p4-event-ticket/gemini-4-neon/v1/summary.md)<sup>†</sup> | 7.6<sup>†</sup> | [0/11/5](reviews/p4-event-ticket/gemini-4-neon/v1/visual-summary.md)<sup>†</sup> |
+| GPT-6.3-Astra<sup>★</sup> | medium | 5m 57s | 1,049 | 205 | [0/2/4](reviews/p4-event-ticket/gpt-6.3-astra/v1/summary.md)<sup>†</sup> | 5.7<sup>†</sup> | [0/2/11](reviews/p4-event-ticket/gpt-6.3-astra/v1/visual-summary.md)<sup>†</sup> |
+| Opus 5.6<sup>♥</sup> | medium | 8m 37s<sup>‡</sup> | 1,862 | 387 | [0/3/6](reviews/p4-event-ticket/opus-5.6/v1/summary.md)<sup>†</sup> | 4.9<sup>†</sup> | [0/2/8](reviews/p4-event-ticket/opus-5.6/v1/visual-summary.md)<sup>†</sup> |
+| Sonnet 5.6 | medium | 5m 13s<sup>‡</sup> | 1,476 | 263 | [0/6/7](reviews/p4-event-ticket/sonnet-5.6/v1/summary.md)<sup>†</sup> | 9.9<sup>†</sup> | [0/5/8](reviews/p4-event-ticket/sonnet-5.6/v1/visual-summary.md)<sup>†</sup> |
+| Gemini-4-neon | medium | 12m 29s<sup>‡</sup> | 2,118 | 400 | [1/8/7](reviews/p4-event-ticket/gemini-4-neon/v1/summary.md)<sup>†</sup> | 7.6<sup>†</sup> | [0/11/5](reviews/p4-event-ticket/gemini-4-neon/v1/visual-summary.md)<sup>†</sup> |
 
 ## `p5-music-discovery`
 
 | Model | Effort | Time | Source | Tests | Issues | Issues / KLOC | Visual |
 | --- | --- | ---: | ---: | ---: | --- | ---: | --- |
-| GPT-6.3-Astra | medium | 6m 28s | 1,434 | 284 | [0/5/5](reviews/p5-music-discovery/gpt-6.3-astra/v1/summary.md)<sup>†</sup> | 7.5<sup>†</sup> | [0/3/9](reviews/p5-music-discovery/gpt-6.3-astra/v1/visual-summary.md)<sup>†</sup> |
-| Opus 5.6<sup>★♥</sup> | medium | 8m 3s | 2,729 | 481 | [0/2/7](reviews/p5-music-discovery/opus-5.6/v1/summary.md)<sup>†</sup> | 3.3<sup>†</sup> | [0/2/11](reviews/p5-music-discovery/opus-5.6/v1/visual-summary.md)<sup>†</sup> |
-| Sonnet 5.6 | medium | 7m 22s | 2,578 | 494 | [0/6/6](reviews/p5-music-discovery/sonnet-5.6/v1/summary.md)<sup>†</sup> | 4.7<sup>†</sup> | [0/5/10](reviews/p5-music-discovery/sonnet-5.6/v1/visual-summary.md)<sup>†</sup> |
-| Gemini-4-neon | medium | 10m 37s | 3,473 | 703 | [1/8/6](reviews/p5-music-discovery/gemini-4-neon/v1/summary.md)<sup>†</sup> | 4.3<sup>†</sup> | [0/10/6](reviews/p5-music-discovery/gemini-4-neon/v1/visual-summary.md)<sup>†</sup> |
+| GPT-6.3-Astra | medium | 6m 20s | 1,511 | 289 | [0/5/5](reviews/p5-music-discovery/gpt-6.3-astra/v1/summary.md)<sup>†</sup> | 7.5<sup>†</sup> | [0/3/9](reviews/p5-music-discovery/gpt-6.3-astra/v1/visual-summary.md)<sup>†</sup> |
+| Opus 5.6<sup>★♥</sup> | medium | 9m 30s<sup>‡</sup> | 2,811 | 735 | [0/2/7](reviews/p5-music-discovery/opus-5.6/v1/summary.md)<sup>†</sup> | 3.3<sup>†</sup> | [0/2/11](reviews/p5-music-discovery/opus-5.6/v1/visual-summary.md)<sup>†</sup> |
+| Sonnet 5.6 | medium | 11m 33s<sup>‡</sup> | 2,375 | 600 | [0/6/6](reviews/p5-music-discovery/sonnet-5.6/v1/summary.md)<sup>†</sup> | 4.7<sup>†</sup> | [0/5/10](reviews/p5-music-discovery/sonnet-5.6/v1/visual-summary.md)<sup>†</sup> |
+| Gemini-4-neon | medium | 9m 56s<sup>‡</sup> | 3,227 | 560 | [1/8/6](reviews/p5-music-discovery/gemini-4-neon/v1/summary.md)<sup>†</sup> | 4.3<sup>†</sup> | [0/10/6](reviews/p5-music-discovery/gemini-4-neon/v1/visual-summary.md)<sup>†</sup> |
 
 ## Reviewers
 

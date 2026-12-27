@@ -1,0 +1,6 @@
+{
+  "cmd": "node scripts/dev.mjs --port {port}",
+  "readyPath": "/",
+  "distDir": ".next",
+  "clearOnPanic": true
+}

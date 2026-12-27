@@ -1,0 +1,27 @@
+{
+  "toolchain": "node",
+  "checks": [
+    {
+      "name": "typecheck",
+      "cmd": ["tsc", "--noEmit"]
+    },
+    {
+      "name": "lint",
+      "cmd": ["eslint", "."]
+    },
+    {
+      "name": "test:api",
+      "cmd": ["node", "--test", "mock-api/*.test.ts"]
+    },
+    {
+      "name": "test:app",
+      "cmd": ["jest", "--ci"]
+    },
+    {
+      "name": "build",
+      "cmd": ["expo", "export", "--platform", "ios"],
+      "fullOnly": true,
+      "outputs": ["dist"]
+    }
+  ]
+}
