@@ -1,0 +1,16 @@
+{
+  "target": {
+    "host": "127.0.0.1",
+    "bundleId": "auto",
+    "autoResume": true
+  },
+  "execution": {
+    "concurrency": null,
+    "timeoutMs": 8000,
+    "pollIntervalMs": 30
+  },
+  "defaults": {
+    "inspectLimit": 100,
+    "screenshotType": "jpeg"
+  }
+}

@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+:root {
+  --surface-canvas: #f3f5f7;
+  --surface-card: #f8f8fa;
+  --surface-elevated: #ffffff;
+  --surface-control: #f0eff2;
+  --surface-chip: #eceef0;
+  --surface-backdrop: rgba(186, 188, 189, 0.655);
+  --text-primary: #0f151a;
+  --text-secondary: #5d6165;
+  --text-tertiary: #989a9c;
+  --border-subtle: #e5e7e9;
+  --accent-countdown: #e96d23;
+}
+
+@theme inline {
+  --color-canvas: var(--surface-canvas);
+  --color-card: var(--surface-card);
+  --color-elevated: var(--surface-elevated);
+  --color-control: var(--surface-control);
+  --color-chip: var(--surface-chip);
+  --color-backdrop: var(--surface-backdrop);
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-tertiary: var(--text-tertiary);
+  --color-subtle: var(--border-subtle);
+  --color-countdown: var(--accent-countdown);
+}
+
+body {
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
