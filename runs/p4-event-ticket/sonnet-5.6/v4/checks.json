@@ -1,0 +1,31 @@
+{
+  "toolchain": "node",
+  "ignore": [
+    "playwright-report",
+    "test-results"
+  ],
+  "globalTriggers": [
+    "postcss.config.*",
+    "playwright.config.*"
+  ],
+  "checks": [
+    {
+      "name": "typecheck",
+      "cmd": ["tsc", "--noEmit"]
+    },
+    {
+      "name": "lint",
+      "cmd": ["eslint", "."]
+    },
+    {
+      "name": "test:api",
+      "cmd": ["node", "--test", "mock-api/*.test.ts"]
+    },
+    {
+      "name": "build",
+      "cmd": ["next", "build"],
+      "fullOnly": true,
+      "outputs": [".next"]
+    }
+  ]
+}
